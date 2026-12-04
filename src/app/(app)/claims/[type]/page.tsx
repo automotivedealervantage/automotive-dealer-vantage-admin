@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { ListLayout } from "@/components/ListLayout";
-import { canDelete } from "@/lib/permissions";
+import { ButtonLink } from "@/components/ui";
+import { canDelete, isSuperAdmin } from "@/lib/permissions";
 import { CLAIM_STATUSES, DELIVERY_STATUSES } from "@/lib/rules";
 import { requireModule } from "@/server/auth/dal";
 import { formScope, readSP } from "@/server/common";
@@ -19,6 +20,13 @@ export default async function ClaimsPage({ params, searchParams }: { params: Pro
   const [{ rows, stats }, scope] = await Promise.all([listClaims(user, kind.type, kind.slug, sp), formScope(user)]);
   return (
     <ListLayout
+      extraActions={
+        isSuperAdmin(user) ? (
+          <ButtonLink href={`/uploads/${kind.slug}`} icon="upload">
+            Bulk upload
+          </ButtonLink>
+        ) : undefined
+      }
       title={kind.title}
       description={`${kind.type} claims with automatic numbers (${kind.prefix}-01, ${kind.prefix}-02 …) per branch. Pending = claim − credit − rejection.`}
       path={`/claims/${kind.slug}`}

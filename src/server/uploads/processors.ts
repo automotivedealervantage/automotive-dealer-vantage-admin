@@ -1,0 +1,431 @@
+import "server-only";
+import { todayIST } from "@/lib/dates";
+import { normalizeFrame } from "@/lib/format";
+import type { SessionUser } from "@/lib/permissions";
+import { ACCIDENT_STATUSES, autoClaimStatus, serviceDueDates, serviceType, validateAccidentShares } from "@/lib/rules";
+import type { Branch, Claim, ClaimType, Dealer, ServiceVehicle, Vehicle } from "@/lib/types";
+import type { UploadKey, UploadRowResult } from "@/lib/uploads";
+import { STOCK_LOCATIONS, syncServiceTracker } from "@/server/modules/vehicles";
+import { getStore, type DataStore } from "@/server/store";
+import { amount, code, date, mobile, required, RowError, text, type SheetRow } from "./excel";
+
+export interface UploadContext {
+  user: SessionUser;
+  dealer: Dealer;
+  /** null for dealer-wide uploads (RTO) */
+  branch: Branch | null;
+}
+
+type Processor = (rows: SheetRow[], ctx: UploadContext) => Promise<UploadRowResult[]>;
+
+const ok = (row: number, ref: string, status: UploadRowResult["status"], message: string): UploadRowResult => ({ row, ref: ref || "—", status, message });
+
+function failMessage(err: unknown): string {
+  if (err instanceof RowError) return err.message;
+  console.error(err);
+  return "This row could not be saved. Please try again.";
+}
+
+/** Rows of all-or-nothing uploads are saved in chunks (Firestore allows 500 writes per transaction). */
+async function inChunks<T>(items: T[], size: number, fn: (chunk: T[], tx: DataStore) => Promise<void>): Promise<void> {
+  for (let i = 0; i < items.length; i += size) {
+    const chunk = items.slice(i, i + size);
+    await getStore().transaction((tx) => fn(chunk, tx));
+  }
+}
+
+// ---------------------------------------------------------------------------
+// PDI: create STOCK vehicles; duplicates skipped (never overwritten)
+// ---------------------------------------------------------------------------
+
+function stockLocation(value: string): string {
+  const known = STOCK_LOCATIONS.find((l) => l.toLowerCase() === value.toLowerCase());
+  return known ?? value;
+}
+
+const pdi: Processor = async (rows, { dealer, branch }) => {
+  const existing = await getStore().list("vehicles", { dealerId: dealer.id });
+  const chassisTaken = new Set(existing.map((v) => normalizeFrame(v.chassisNo)));
+  const engineTaken = new Set(existing.map((v) => normalizeFrame(v.engineNo)).filter(Boolean));
+  const seen = new Set<string>();
+  const results: UploadRowResult[] = [];
+
+  for (const r of rows) {
+    const chassisNo = code(r.get("chassisNo"), 30);
+    try {
+      required(chassisNo, "Chassis Number");
+      if (seen.has(chassisNo)) {
+        results.push(ok(r.row, chassisNo, "Skipped", "Same chassis number appears earlier in this file."));
+        continue;
+      }
+      const tvsmInvoiceNo = required(code(r.get("tvsmInvoiceNo")), "TVSM Invoice Number");
+      const modelDescription = required(text(r.get("modelDescription"), 120), "Model / Part Description");
+      const location = required(text(r.get("stockLocation"), 60), "Stock Location");
+      const purchaseRaw = text(r.get("purchaseType")).toUpperCase();
+      const purchaseType = purchaseRaw === "TVSM" ? "TVSM" : purchaseRaw === "DEALER" ? "DEALER" : null;
+      if (!purchaseType) throw new RowError("Purchase Type must be TVSM or Dealer.");
+      const purchaseDealerName = purchaseType === "DEALER" ? required(text(r.get("purchaseDealerName"), 120), "Purchase Dealer Name (Purchase Type is Dealer)") : "";
+      const billingDate = date(r.get("billingDate"), "Billing Date", { required: true, notFuture: true });
+      const engineNo = code(r.get("engineNo"), 30);
+      seen.add(chassisNo);
+
+      if (chassisTaken.has(chassisNo)) {
+        results.push(ok(r.row, chassisNo, "Skipped", "Chassis number already exists in this dealer's vehicles; not added again."));
+        continue;
+      }
+      if (engineNo && engineTaken.has(engineNo)) {
+        results.push(ok(r.row, chassisNo, "Skipped", `Engine number ${engineNo} already exists in this dealer's vehicles.`));
+        continue;
+      }
+      await getStore().create("vehicles", {
+        dealerId: dealer.id,
+        branchId: branch!.id,
+        chassisNo,
+        engineNo,
+        batterySlNo: code(r.get("batterySlNo")),
+        tvsmInvoiceNo,
+        billingDate,
+        modelDescription,
+        stockLocation: stockLocation(location),
+        purchaseType,
+        purchaseDealerName,
+        status: "STOCK",
+        remark: "",
+        customerName: "",
+        mobileNo: "",
+        registrationDate: "",
+        salesBranchName: "",
+        customerType: "",
+        insuranceCompany: "",
+        insuranceExpiryDate: "",
+        insuranceHistory: [],
+        receivingDealerName: "",
+        receivingDealerLocation: "",
+        dealerSaleDate: "",
+      });
+      chassisTaken.add(chassisNo);
+      if (engineNo) engineTaken.add(engineNo);
+      results.push(ok(r.row, chassisNo, "Added", "Saved as STOCK."));
+    } catch (err) {
+      results.push(ok(r.row, chassisNo, "Failed", failMessage(err)));
+    }
+  }
+  return results;
+};
+
+// ---------------------------------------------------------------------------
+// RTO: existing vehicle -> SOLD + Service Tracker (services 1-6)
+// ---------------------------------------------------------------------------
+
+const rto: Processor = async (rows, { user, dealer }) => {
+  const store = getStore();
+  const [vehicles, customerTypes] = await Promise.all([store.list("vehicles", { dealerId: dealer.id }), store.list("customerTypes", { dealerId: dealer.id })]);
+  const visible = user.role === "BRANCH" ? vehicles.filter((v) => v.branchId === user.branchId) : vehicles;
+  const byChassis = new Map<string, Vehicle>(visible.map((v) => [normalizeFrame(v.chassisNo), v]));
+  const seen = new Set<string>();
+  const results: UploadRowResult[] = [];
+
+  for (const r of rows) {
+    const chassisNo = code(r.get("chassisNo"), 30);
+    try {
+      required(chassisNo, "Chassis Number");
+      if (seen.has(chassisNo)) throw new RowError("Same chassis number appears earlier in this file.");
+      seen.add(chassisNo);
+      const customerName = required(text(r.get("customerName"), 120), "Customer Name");
+      const mobileNo = mobile(r.get("mobileNo"), "Mobile Number", { required: true });
+      const salesBranchName = required(text(r.get("salesBranchName"), 120), "Sales Branch");
+      const registrationDate = date(r.get("registrationDate"), "Registration Date", { required: true, notFuture: true });
+      const customerTypeRaw = text(r.get("customerType"), 60);
+      const insuranceCompany = text(r.get("insuranceCompany"), 120);
+      const insuranceExpiryDate = date(r.get("insuranceExpiryDate"), "Insurance Expiry Date");
+
+      const vehicle = byChassis.get(chassisNo);
+      if (!vehicle) throw new RowError("Chassis number not found in Vehicle Master. Add the PDI entry first.");
+      if (vehicle.status === "OTHER DEALER SOLD") {
+        results.push(ok(r.row, chassisNo, "Skipped", "Sold to another dealer; not processed as a retail RTO."));
+        continue;
+      }
+      if (vehicle.status === "SOLD") {
+        results.push(ok(r.row, chassisNo, "Skipped", "Vehicle is already SOLD; not updated again."));
+        continue;
+      }
+      if (vehicle.billingDate && registrationDate < vehicle.billingDate) throw new RowError("Registration Date cannot be before the TVSM billing date.");
+      let customerType = "";
+      if (customerTypeRaw) {
+        const match = customerTypes.find((c) => c.active && c.branchId === vehicle.branchId && c.name.toLowerCase() === customerTypeRaw.toLowerCase());
+        if (!match) throw new RowError(`Customer Type "${customerTypeRaw}" is not set up for this vehicle's branch.`);
+        customerType = match.name;
+      }
+
+      await store.transaction(async (tx) => {
+        const current = await tx.get("vehicles", vehicle.id);
+        if (!current || current.status !== "STOCK") throw new RowError("Vehicle is no longer in STOCK.");
+        const updated = await tx.update("vehicles", vehicle.id, {
+          status: "SOLD",
+          customerName,
+          mobileNo,
+          customerType,
+          registrationDate,
+          salesBranchName,
+          insuranceCompany,
+          insuranceExpiryDate,
+        });
+        await syncServiceTracker(tx, updated);
+      });
+      vehicle.status = "SOLD";
+      results.push(ok(r.row, chassisNo, "Updated", "RTO saved: vehicle SOLD and added to Service Tracker."));
+    } catch (err) {
+      results.push(ok(r.row, chassisNo, "Failed", failMessage(err)));
+    }
+  }
+  return results;
+};
+
+// ---------------------------------------------------------------------------
+// Warranty / FSC claims (Super Admin; all-or-nothing)
+// ---------------------------------------------------------------------------
+
+function claimProcessor(type: ClaimType): Processor {
+  return async (rows, { dealer, branch }) => {
+    const existing = await getStore().list("claims", { dealerId: dealer.id, branchId: branch!.id, claimType: type });
+    const byRef = new Map(existing.map((c) => [c.invoiceNo.trim().toUpperCase(), c]));
+    const seen = new Set<string>();
+    const results: UploadRowResult[] = [];
+    const prepared: { row: number; ref: string; existing?: Claim; data: Omit<Claim, "id" | "createdAt" | "updatedAt"> }[] = [];
+
+    for (const r of rows) {
+      const ref = text(r.get("invoiceNo"), 40).toUpperCase();
+      try {
+        required(ref, "Ref No");
+        if (seen.has(ref)) throw new RowError(`Ref No ${ref} appears more than once in this file.`);
+        seen.add(ref);
+        const invoiceDate = date(r.get("invoiceDate"), "Date", { required: true, notFuture: true });
+        const claimValue = amount(r.get("claimValue"), "Claim Value", { required: true });
+        const creditValue = amount(r.get("creditValue"), "Credit Value");
+        const current = byRef.get(ref);
+        if (current && type === "Warranty") throw new RowError(`Ref No ${ref} already exists for this branch.`);
+        const rejectionValue = current?.rejectionValue ?? 0;
+        const deliveryDate = date(r.get("deliveryDate"), "Delivery Date", { notFuture: true });
+        const notes = [text(r.get("excelClaimType"), 80) && `Excel claim type: ${text(r.get("excelClaimType"), 80)}`, text(r.get("excelStatus"), 60) && `Excel status: ${text(r.get("excelStatus"), 60)}`]
+          .filter(Boolean)
+          .join("; ");
+        prepared.push({
+          row: r.row,
+          ref,
+          existing: current,
+          data: {
+            dealerId: dealer.id,
+            branchId: branch!.id,
+            claimType: type,
+            invoiceNo: ref,
+            invoiceDate,
+            sapRsoNo: code(r.get("sapRsoNo")),
+            lrNo: code(r.get("lrNo")),
+            lrDate: date(r.get("lrDate"), "LR Date", { notFuture: true }),
+            courierName: text(r.get("courierName"), 80),
+            claimValue,
+            deliveryStatus: deliveryDate ? "Delivered" : "On The Way",
+            deliveryDate,
+            creditDate: date(r.get("creditDate"), "Credit Date", { notFuture: true }),
+            creditValue,
+            rejectionValue,
+            status: autoClaimStatus(claimValue, creditValue, rejectionValue),
+            holdReason: "",
+            remarks: current ? (notes ? `${current.remarks ? `${current.remarks}\n` : ""}${notes}` : current.remarks) : notes,
+          },
+        });
+        results.push(ok(r.row, ref, current ? "Updated" : "Added", current ? "Existing claim updated." : `Saved as ${autoClaimStatus(claimValue, creditValue, rejectionValue)}.`));
+      } catch (err) {
+        results.push(ok(r.row, ref, "Failed", failMessage(err)));
+      }
+    }
+
+    if (results.some((x) => x.status === "Failed")) return blockAll(results);
+
+    await inChunks(prepared, 200, async (chunk, tx) => {
+      for (const p of chunk) {
+        if (p.existing) {
+          await tx.update("claims", p.existing.id, p.data);
+        } else {
+          const clash = await tx.list("claims", { dealerId: dealer.id, branchId: branch!.id, claimType: type, invoiceNo: p.ref });
+          if (clash.length) throw new RowError(`Ref No ${p.ref} was added by someone else meanwhile. Upload again.`);
+          await tx.create("claims", p.data);
+        }
+      }
+    });
+    return results;
+  };
+}
+
+/** All-or-nothing: when any row failed, nothing is saved and valid rows are reported as not saved. */
+function blockAll(results: UploadRowResult[]): UploadRowResult[] {
+  return results.map((x) => (x.status === "Failed" ? x : { ...x, status: "Skipped", message: "Not saved: fix the failed rows and upload the file again." }));
+}
+
+// ---------------------------------------------------------------------------
+// Accident claims (Super Admin; all-or-nothing)
+// ---------------------------------------------------------------------------
+
+const accident: Processor = async (rows, { dealer, branch }) => {
+  const existing = await getStore().list("accidentClaims", { dealerId: dealer.id, branchId: branch!.id });
+  const taken = new Set(existing.map((a) => a.claimNo.trim().toUpperCase()));
+  const seen = new Set<string>();
+  const results: UploadRowResult[] = [];
+  const prepared: Parameters<DataStore["create"]>[1][] = [];
+  const today = todayIST();
+
+  for (const r of rows) {
+    const claimNo = text(r.get("claimNo"), 40).toUpperCase();
+    try {
+      required(claimNo, "Claim ID");
+      if (seen.has(claimNo)) throw new RowError(`Claim ID ${claimNo} appears more than once in this file.`);
+      seen.add(claimNo);
+      if (taken.has(claimNo)) throw new RowError(`Claim ID ${claimNo} already exists for this branch.`);
+      const statusRaw = text(r.get("status"), 60) || "Claim Intimated";
+      const status = ACCIDENT_STATUSES.find((s) => s.toLowerCase() === statusRaw.toLowerCase());
+      if (!status) throw new RowError(`Invalid Claim Status "${statusRaw}". Use one of: ${ACCIDENT_STATUSES.join(", ")}.`);
+      const intimationDate = date(r.get("intimationDate"), "Intimation Date", { notFuture: true });
+      const finalBillAmount = amount(r.get("finalBillAmount"), "Final Bill Amount");
+      const hasShares = text(r.get("insuranceShareAmount")) !== "" || text(r.get("customerShareAmount")) !== "";
+      const insuranceShareAmount = hasShares ? amount(r.get("insuranceShareAmount"), "Insurance Share") : finalBillAmount;
+      const customerShareAmount = hasShares ? amount(r.get("customerShareAmount"), "Customer Share") : 0;
+      const shareError = validateAccidentShares({ finalBillAmount, insuranceShareAmount, customerShareAmount });
+      if (shareError) throw new RowError(shareError);
+      prepared.push({
+        dealerId: dealer.id,
+        branchId: branch!.id,
+        claimNo,
+        registrationNo: code(r.get("registrationNo"), 20),
+        frameNo: code(r.get("frameNo"), 30),
+        jobCardNo: code(r.get("jobCardNo"), 30),
+        vehicleInDate: date(r.get("vehicleInDate"), "Vehicle In Date", { notFuture: true }) || intimationDate || today,
+        customerName: text(r.get("customerName"), 120),
+        customerMobile: mobile(r.get("customerMobile"), "Customer Mobile"),
+        customerType: text(r.get("customerType"), 60),
+        insuranceCompany: text(r.get("insuranceCompany"), 120),
+        policyNo: text(r.get("policyNo"), 60),
+        insuranceClaimNo: text(r.get("insuranceClaimNo"), 60),
+        intimationDate,
+        surveyorName: text(r.get("surveyorName"), 120),
+        surveyorMobile: mobile(r.get("surveyorMobile"), "Surveyor Mobile"),
+        surveyDate: date(r.get("surveyDate"), "Survey Date", { notFuture: true }),
+        status,
+        estimateAmount: amount(r.get("estimateAmount"), "Estimate Amount"),
+        finalBillNo: "",
+        finalBillDate: "",
+        finalBillAmount,
+        gstAmount: 0,
+        insuranceShareAmount,
+        customerShareAmount,
+        insurancePayAmount: amount(r.get("insurancePayAmount"), "Insurance Pay Amount"),
+        customerPayAmount: amount(r.get("customerPayAmount"), "Customer Pay Amount"),
+        deliveryDate: date(r.get("deliveryDate"), "Delivery Date", { notFuture: true }),
+        remarks: text(r.get("remarks"), 1000),
+      } as never);
+      results.push(ok(r.row, claimNo, "Added", `Saved as ${status}.`));
+    } catch (err) {
+      results.push(ok(r.row, claimNo, "Failed", failMessage(err)));
+    }
+  }
+
+  if (results.some((x) => x.status === "Failed")) return blockAll(results);
+  await inChunks(prepared, 200, async (chunk, tx) => {
+    for (const data of chunk) await tx.create("accidentClaims", data as never);
+  });
+  return results;
+};
+
+// ---------------------------------------------------------------------------
+// Service Tracker import: create or update by frame no (per branch)
+// ---------------------------------------------------------------------------
+
+async function createServices(tx: DataStore, sv: ServiceVehicle): Promise<void> {
+  for (let n = 1; n <= 6; n++) {
+    await tx.create("serviceEntries", {
+      dealerId: sv.dealerId,
+      branchId: sv.branchId,
+      vehicleId: sv.id,
+      serviceNo: n,
+      ...serviceDueDates(sv.saleDate, n),
+      serviceType: serviceType(n),
+      appointmentDate: "",
+      completedDate: "",
+      billAmount: 0,
+      paymentStatus: "Pending",
+      serviceInvoiceNo: "",
+      serviceCenter: "",
+      advisorName: "",
+      remarks: "",
+    });
+  }
+}
+
+const service: Processor = async (rows, { dealer, branch }) => {
+  const store = getStore();
+  const existing = await store.list("serviceVehicles", { dealerId: dealer.id, branchId: branch!.id });
+  const byFrame = new Map(existing.map((v) => [normalizeFrame(v.frameNo), v]));
+  const seen = new Set<string>();
+  const results: UploadRowResult[] = [];
+
+  for (const r of rows) {
+    const frameNo = code(r.get("frameNo"), 30);
+    try {
+      required(frameNo, "Frame No");
+      if (seen.has(frameNo)) throw new RowError("Duplicate Frame No in this file.");
+      seen.add(frameNo);
+      const saleDate = date(r.get("saleDate"), "Sale Date", { required: true, notFuture: true });
+      const data = {
+        tvsmBillingDate: date(r.get("tvsmBillingDate"), "TVSM Billing Date", { notFuture: true }),
+        tvsmInvoiceNo: code(r.get("tvsmInvoiceNo")),
+        partDesc: text(r.get("partDesc"), 120),
+        saleDate,
+        customerName: text(r.get("customerName"), 120),
+        mobileNumber: mobile(r.get("mobileNumber"), "Mobile Number"),
+        frameNo,
+        engNo: code(r.get("engNo"), 30),
+      };
+      if (data.tvsmBillingDate && saleDate < data.tvsmBillingDate) throw new RowError("Sale Date cannot be before the TVSM Billing Date.");
+      const current = byFrame.get(frameNo);
+      if (current?.sourceVehicleId) {
+        results.push(ok(r.row, frameNo, "Skipped", "Linked to Vehicle Master (RTO); update it from the vehicle instead."));
+        continue;
+      }
+      await store.transaction(async (tx) => {
+        if (current) {
+          await tx.update("serviceVehicles", current.id, data);
+          if (current.saleDate !== saleDate) {
+            for (const e of await tx.list("serviceEntries", { vehicleId: current.id })) {
+              if (!e.completedDate) await tx.update("serviceEntries", e.id, serviceDueDates(saleDate, e.serviceNo));
+            }
+          }
+        } else {
+          const sv = await tx.create("serviceVehicles", {
+            dealerId: dealer.id,
+            branchId: branch!.id,
+            ...data,
+            customerType: "",
+            purchaseType: "",
+            purchaseDealerName: "",
+            assignedCre: "",
+            sourceVehicleId: "",
+          });
+          await createServices(tx, sv);
+          byFrame.set(frameNo, sv);
+        }
+      });
+      results.push(ok(r.row, frameNo, current ? "Updated" : "Added", current ? "Vehicle details updated." : "Added with services 1-6."));
+    } catch (err) {
+      results.push(ok(r.row, frameNo, "Failed", failMessage(err)));
+    }
+  }
+  return results;
+};
+
+export const PROCESSORS: Record<UploadKey, Processor> = {
+  pdi,
+  rto,
+  warranty: claimProcessor("Warranty"),
+  fsc: claimProcessor("FSC"),
+  accident,
+  service,
+};

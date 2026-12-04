@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { ListLayout } from "@/components/ListLayout";
+import { ButtonLink } from "@/components/ui";
 import { todayIST } from "@/lib/dates";
 import { requireModule } from "@/server/auth/dal";
 import { formScope, readSP } from "@/server/common";
@@ -18,6 +19,11 @@ export default async function SoldVehiclesPage({ searchParams }: { searchParams:
       path="/vehicles/sold"
       sp={sp}
       exportKey="vehicles-sold"
+      extraActions={
+        <ButtonLink href="/uploads/rto" icon="upload">
+          Bulk RTO update
+        </ButtonLink>
+      }
       stats={stats}
       scopeMode={scope.mode}
       scope={scope.options}

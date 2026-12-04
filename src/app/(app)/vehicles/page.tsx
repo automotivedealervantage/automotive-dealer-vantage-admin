@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { ListLayout } from "@/components/ListLayout";
+import { ButtonLink } from "@/components/ui";
 import { todayIST } from "@/lib/dates";
 import { canDelete } from "@/lib/permissions";
 import { requireModule } from "@/server/auth/dal";
@@ -22,6 +23,16 @@ export default async function VehiclesPage({ searchParams }: { searchParams: Pro
       exportKey="vehicles"
       newHref="/vehicles/new"
       newLabel="PDI entry"
+      extraActions={
+        <>
+          <ButtonLink href="/uploads/pdi" icon="upload">
+            Bulk PDI upload
+          </ButtonLink>
+          <ButtonLink href="/uploads/rto" icon="upload">
+            Bulk RTO update
+          </ButtonLink>
+        </>
+      }
       stats={stats}
       scopeMode={scope.mode}
       scope={scope.options}

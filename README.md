@@ -104,6 +104,27 @@ The full matrix is in `src/lib/permissions.ts`.
 - Activity feeds and email history hide entries from modules the user cannot access.
 - Failed logins are rate-limited per login ID. Every create, update, delete, export, login and password change is written to the audit log.
 
+## Bulk Excel uploads
+
+These are the same uploads as the client's app. Open them from the list pages ("Bulk upload" / "Import Excel") or at `/uploads/<key>`. Each upload page has a **Download template** button.
+
+| Upload | Who | What happens |
+| --- | --- | --- |
+| `pdi` | Vehicle Master users | New STOCK vehicles. Existing chassis numbers in the dealer, and repeats in the file, are skipped. |
+| `rto` | Vehicle Master users | Existing STOCK vehicles become SOLD and are added to Service Tracker (services 1-6). Already sold and other-dealer vehicles are skipped. |
+| `warranty` | Super Admin | New claims. Any error, including a Ref No that already exists, saves nothing. |
+| `fsc` | Super Admin | New claims, plus updates to existing ones matched by Ref No (the rejection value is kept). Any error saves nothing. |
+| `accident` | Super Admin | New claims. Any error, including a Claim ID that already exists, saves nothing. |
+| `service` | Service Tracker users | Vehicles are added (with services 1-6) or updated, matched by Frame No in the branch. |
+
+Every upload has the same limits and behaviour:
+- **Limits:** `.xlsx` files only, at most 5 MB and 2,000 rows.
+- **Headings:** matched ignoring case, spaces and punctuation, and the client's alternative headings are accepted.
+- **Dates:** accepted as Excel dates, `DD-MM-YYYY` or `YYYY-MM-DD`.
+- **Results:** shown row by row as Added, Updated, Skipped or Failed, with the reason.
+- **Audit:** each upload writes one audit-log entry.
+- **Claim status:** worked out from the amounts, as in the client's code.
+
 ## Project structure
 
 ```
@@ -117,7 +138,9 @@ src/
       claims/[type]/            warranty | fsc  (HOS- / FSC- running numbers per branch)
       other-claims, accident-claims, tat, service-tracker, credit-bills, motor-chassis
       email-followups/          pending-claims composer, settings, history
+      uploads/[key]/            bulk Excel uploads (PDI, RTO, Warranty, FSC, Accident, Service Tracker)
     api/export/[key]            Excel exports
+    api/upload-template/[key]   blank upload templates
   components/                   AppShell, DataTable, EntityForm, FilterBar, ScopeSelects, ui
   lib/                          types, permissions, business rules, form + table definitions (shared client/server)
   server/
@@ -132,5 +155,4 @@ src/
 - [ ] Data migration from the existing system
 - [ ] SMTP sending for claim follow-up emails (they are saved as *Queued* for now)
 - [ ] SMS gateway for password-reset OTPs (the demo shows the OTP on screen)
-- [ ] Bulk Excel import for PDI and RTO
 - [ ] End existing sessions when a password is changed or reset

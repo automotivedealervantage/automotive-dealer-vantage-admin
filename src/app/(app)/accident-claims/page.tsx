@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { ListLayout } from "@/components/ListLayout";
-import { canDelete } from "@/lib/permissions";
+import { ButtonLink } from "@/components/ui";
+import { canDelete, isSuperAdmin } from "@/lib/permissions";
 import { ACCIDENT_STATUSES } from "@/lib/rules";
 import { requireModule } from "@/server/auth/dal";
 import { formScope, readSP } from "@/server/common";
@@ -15,6 +16,13 @@ export default async function AccidentClaimsPage({ searchParams }: { searchParam
   const [{ rows, stats }, scope] = await Promise.all([listAccidents(user, sp), formScope(user)]);
   return (
     <ListLayout
+      extraActions={
+        isSuperAdmin(user) ? (
+          <ButtonLink href="/uploads/accident" icon="upload">
+            Bulk upload
+          </ButtonLink>
+        ) : undefined
+      }
       title="Accident Claim"
       description="Insurance accident repairs from intimation and survey to final bill, payment and delivery. Claim numbers ACC01, ACC02 … per branch."
       path="/accident-claims"
