@@ -9,11 +9,13 @@
     "start": "next start -p 3001",
     "lint": "eslint .",
     "typecheck": "tsc --noEmit",
-    "reset-demo": "node -e \"require('fs').rmSync('.data',{recursive:true,force:true});console.log('Demo data removed. It is re-created on next start.')\""
+    "reset-demo": "node -e \"require('fs').rmSync('.data',{recursive:true,force:true});console.log('Demo data removed. It is re-created on next start.')\"",
+    "firebase:env": "node scripts/firebase-env.mjs"
   },
   "dependencies": {
     "bcryptjs": "3.0.3",
     "exceljs": "4.4.0",
+    "firebase-admin": "14.5.1",
     "jose": "6.2.19",
     "next": "16.5.0",
     "react": "19.3.1",

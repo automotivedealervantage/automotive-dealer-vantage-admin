@@ -13,6 +13,7 @@ import { findAccount, mobileFor, passwordHashFor, sessionUserFor, type Account, 
 import { getSessionUser } from "./dal";
 import { hashPassword, passwordProblem, verifyPassword } from "./password";
 import { createSession, deleteSession } from "./session";
+import { SuperAdminSetupError } from "./superadmin";
 
 const MAX_ATTEMPTS = 4;
 const LOCK_MINUTES = 15;
@@ -73,7 +74,13 @@ export async function loginAction(_prev: ActionState, formData: FormData): Promi
     return { error: "Account temporarily locked after 4 incorrect attempts. Try again after 15 minutes or use Forgot Password." };
   }
 
-  const account = await findAccount(loginType, username);
+  let account: Account | null;
+  try {
+    account = await findAccount(loginType, username);
+  } catch (err) {
+    if (err instanceof SuperAdminSetupError) return { error: err.message };
+    throw err;
+  }
   const hash = account ? passwordHashFor(account, department) : null;
   if (account && !hash && loginType !== "SUPER_ADMIN") {
     // Keep timing similar, then report the missing department password.
@@ -106,7 +113,7 @@ export async function lookupIdentity(loginType: string, username: string): Promi
   if (!["SUPER_ADMIN", "DEALER", "BRANCH"].includes(loginType)) return { found: false };
   const id = String(username ?? "").trim();
   if (!id || id.length > 40) return { found: false };
-  const account = await findAccount(loginType as LoginType, id);
+  const account = await findAccount(loginType as LoginType, id).catch(() => null);
   if (!account) return { found: false };
   if (account.kind === "SUPER_ADMIN") return { found: true, label: "Super Admin" };
   if (account.kind === "DEALER") return { found: true, label: account.dealer.name };
@@ -148,7 +155,7 @@ export async function requestOtpAction(_prev: ActionState, formData: FormData): 
     ok: true,
     message: "If the ID and registered mobile number match, an OTP has been sent to that mobile number.",
   };
-  const account: Account | null = await findAccount(loginType, username);
+  const account: Account | null = await findAccount(loginType, username).catch(() => null);
   const mobile = digits(parsed.data.mobile).slice(-10);
   if (!account || digits(mobileFor(account)).slice(-10) !== mobile) return generic;
 

@@ -48,17 +48,10 @@ export async function seedDemoData(store: DataStore): Promise<void> {
   const fakeMobile = () => `90000${String(int(10000, 99999))}`;
   const name = () => `${pick(FIRST)} ${pick(LAST)}`;
 
-  // Optional fixed demo passwords (e.g. for a Vercel preview where the local
-  // file cannot be read). Otherwise random ones are generated.
-  const superAdminPassword = process.env.DEMO_SUPERADMIN_PASSWORD || demoPassword();
+  // Optional fixed demo password for dealer/branch logins (e.g. for a Vercel
+  // preview where the local file cannot be read); otherwise a random one.
+  // The Super Admin is not seeded: it is created from SUPERADMIN_* env vars.
   const dealerPassword = process.env.DEMO_USER_PASSWORD || demoPassword();
-
-  await store.create("superAdmins", {
-    username: "SUPERADMIN",
-    passwordHash: await hashPassword(superAdminPassword),
-    mobile: "9000000001",
-    active: true,
-  });
 
   const deptHash = await hashPassword(dealerPassword);
   const passwords: DepartmentPasswords = { sales: deptHash, service: deptHash, admin: deptHash };
@@ -384,7 +377,7 @@ export async function seedDemoData(store: DataStore): Promise<void> {
     "",
     "| Login as | ID | Department | Password |",
     "|---|---|---|---|",
-    `| Super Admin | SUPERADMIN | - | ${superAdminPassword} |`,
+    "| Super Admin | SUPERADMIN_ID in .env.local | - | SUPERADMIN_PASSWORD in .env.local (first login) |",
     ...dealerDefs.map((d) => `| Dealer | ${d.code} | Sales / Service / Admin | ${dealerPassword} |`),
     ...dealerDefs.flatMap((d) => d.branches.map(([code]) => `| Branch | ${code} | Sales / Service / Admin | ${dealerPassword} |`)),
     "",

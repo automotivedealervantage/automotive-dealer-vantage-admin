@@ -5,9 +5,9 @@ The Dealer Management System (DMS) for Automotive Dealer Vantage. It runs on its
 
 - **Stack:** Next.js 16 (App Router), React 19 and TypeScript, with plain CSS (no UI framework).
 - **Auth:** a signed, HTTP-only session cookie (JWT, HS256). Passwords are hashed with bcrypt.
-- **Data:** goes through a `DataStore` interface.
-  - Today it uses a **local JSON store** with demo data (`DATA_STORE=local`).
-  - A Firebase (Firestore) adapter will be added once the credentials are available.
+- **Data:** goes through a `DataStore` interface with two implementations:
+  - `DATA_STORE=local`: fake demo data in `.data/store.json`, for development only.
+  - `DATA_STORE=firebase`: Cloud Firestore through the Firebase Admin SDK (server only). Production uses this.
 - **Excel exports:** generated server-side with `exceljs`.
 
 ## Getting started
@@ -18,8 +18,11 @@ cp .env.example .env.local      # then set SESSION_SECRET (see the file for a ge
 npm run dev                     # http://localhost:3001
 ```
 
-On first start, demo data is created in `.data/store.json`. The demo login IDs and passwords are written to
-`.data/DEMO_LOGINS.md`. The `.data/` folder is git-ignored; never commit it or share those passwords.
+Set `SUPERADMIN_PASSWORD` (and optionally `SUPERADMIN_ID` / `SUPERADMIN_MOBILE`) in `.env.local`.
+The Super Admin account is created from these values the first time someone logs in as Super Admin.
+
+With `DATA_STORE=local`, demo dealers, branches and records are created in `.data/store.json` on first start.
+The demo dealer/branch login IDs and password are written to `.data/DEMO_LOGINS.md`. The `.data/` folder is git-ignored; never commit it or share those passwords.
 To start the demo data over, run `npm run reset-demo` and restart.
 
 | Script | Purpose |
@@ -33,13 +36,30 @@ To start the demo data over, run `npm run reset-demo` and restart.
 > The local JSON store is for development and demos only. Vercel's file system is read-only and not shared
 > between instances, so production must use `DATA_STORE=firebase` once the Firebase adapter is connected.
 
+## Connecting Firebase
+
+1. **Create the database:** in Firebase Console, open **Firestore Database → Create database**. Choose location **asia-south1 (Mumbai)**, which cannot be changed later, and **production mode**.
+2. **Lock down direct access:** set the Firestore **Rules** to deny all browser access. Only this server, using the service account, reads and writes data:
+   ```
+   rules_version = '2';
+   service cloud.firestore { match /databases/{database}/documents { match /{document=**} { allow read, write: if false; } } }
+   ```
+3. **Download a key:** go to **Project settings → Service accounts → Generate new private key** and save the JSON file. Never commit it, and never share it in chat or email.
+4. **Save the key and check the connection:** run `npm run firebase:env -- "<path to the .json>"`. This copies the key into `.env.local` and checks that Firestore can be reached.
+5. **Switch to Firebase:** set `DATA_STORE=firebase` and restart. Log in as Super Admin with the `SUPERADMIN_*` values, then create the dealers and branches with their department passwords.
+
+On Vercel, add `FIREBASE_PROJECT_ID`, `FIREBASE_CLIENT_EMAIL` and `FIREBASE_PRIVATE_KEY` (the value written to `.env.local`) under Environment Variables.
+
+The Firebase **web** config (`apiKey`, `appId` and so on) is not needed. Browsers never talk to Firebase directly.
+
 ## Environment variables
 
 See `.env.example`.
 
-- **Required:** `SESSION_SECRET` (32+ random characters).
+- **Required:** `SESSION_SECRET` (32+ random characters) and `SUPERADMIN_PASSWORD`.
+- **Firebase:** `DATA_STORE=firebase` plus `FIREBASE_PROJECT_ID`, `FIREBASE_CLIENT_EMAIL` and `FIREBASE_PRIVATE_KEY`.
 - **Optional:** `SESSION_HOURS` and `NEXT_PUBLIC_WEBSITE_URL`.
-- **Reserved for later:** the `FIREBASE_*` and `MAIL_*` variables.
+- **Reserved for later:** the `MAIL_*` variables.
 
 On the website, set `NEXT_PUBLIC_DMS_LOGIN_URL` to this app's `/login` URL so the "DMS Login" button points here.
 
@@ -47,11 +67,11 @@ On the website, set `NEXT_PUBLIC_DMS_LOGIN_URL` to this app's `/login` URL so th
 
 | Login type | Login ID | Department | Sees |
 | --- | --- | --- | --- |
-| **Super Admin** | Super Admin username | — | Every dealer and branch, plus admin setup |
+| **Super Admin** | `SUPERADMIN_ID` (default `SUPERADMIN`) | — | Every dealer and branch, plus admin setup |
 | **Dealer** | Dealer code (e.g. `DEMO01`) | Sales / Service / Admin | All branches of that dealer |
 | **Branch** | Branch code (e.g. `DEMO01-HQ`) | Sales / Service / Admin | Only that branch |
 
-Each dealer and branch has a separate password for each department. The department chosen at login decides the modules:
+This is the same login flow as the client's original app. Super Admin creates each dealer and branch and sets a separate password for each department. The department chosen at login decides the modules:
 
 | Module | Sales | Service | Admin | Super Admin |
 | --- | :-: | :-: | :-: | :-: |
@@ -108,7 +128,8 @@ src/
 
 ## Still to do
 
-- [ ] Firebase / Firestore `DataStore` adapter and data migration from the existing system
+- [ ] Test the Firestore adapter against the real project (needs the service-account key)
+- [ ] Data migration from the existing system
 - [ ] SMTP sending for claim follow-up emails (they are saved as *Queued* for now)
 - [ ] SMS gateway for password-reset OTPs (the demo shows the OTP on screen)
 - [ ] Bulk Excel import for PDI and RTO

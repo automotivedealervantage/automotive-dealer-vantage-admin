@@ -3,6 +3,7 @@ import type { SessionUser } from "@/lib/permissions";
 import type { Branch, Dealer, Department, SuperAdminUser } from "@/lib/types";
 import { normalizeCode } from "@/lib/format";
 import { getStore } from "@/server/store";
+import { ensureSuperAdmin } from "./superadmin";
 
 export type LoginType = "SUPER_ADMIN" | "DEALER" | "BRANCH";
 
@@ -17,6 +18,7 @@ export async function findAccount(loginType: LoginType, rawId: string): Promise<
   if (!id) return null;
   const store = getStore();
   if (loginType === "SUPER_ADMIN") {
+    await ensureSuperAdmin();
     const admin = (await store.list("superAdmins")).find((a) => normalizeCode(a.username) === id);
     return admin?.active ? { kind: "SUPER_ADMIN", admin } : null;
   }
