@@ -1,0 +1,35 @@
+{
+  "name": "automotive-dealer-vantage-admin",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Automotive Dealer Vantage Management - DMS admin panel (Super Admin, Dealer, Branch)",
+  "scripts": {
+    "dev": "next dev -p 3001",
+    "build": "next build",
+    "start": "next start -p 3001",
+    "lint": "eslint .",
+    "typecheck": "tsc --noEmit",
+    "reset-demo": "node -e \"require('fs').rmSync('.data',{recursive:true,force:true});console.log('Demo data removed. It is re-created on next start.')\""
+  },
+  "dependencies": {
+    "bcryptjs": "3.0.3",
+    "exceljs": "4.4.0",
+    "jose": "6.2.19",
+    "next": "16.5.0",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "server-only": "0.0.1",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "24.19.4",
+    "@types/react": "19.3.3",
+    "@types/react-dom": "19.3.0",
+    "eslint": "10.16.0",
+    "eslint-config-next": "16.5.0",
+    "typescript": "5.9.3"
+  },
+  "engines": {
+    "node": ">=20.9.0"
+  }
+}

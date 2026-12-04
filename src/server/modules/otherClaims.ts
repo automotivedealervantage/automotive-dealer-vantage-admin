@@ -1,0 +1,127 @@
+import "server-only";
+import { todayIST } from "@/lib/dates";
+import { moneyShort } from "@/lib/format";
+import type { FormSection } from "@/lib/forms";
+import { otherClaimDepartmentFilter, type SessionUser } from "@/lib/permissions";
+import { CLAIM_DEPARTMENTS, otherClaimView } from "@/lib/rules";
+import type { Column, Row, Stat } from "@/lib/table";
+import type { OtherClaim } from "@/lib/types";
+import { dateFilter, loadScoped, matches, type SP } from "@/server/common";
+import { nameMaps } from "@/server/scope";
+
+export const OTHER_CLAIM_TYPES = ["Sales Promotion", "Exchange Bonus", "Service Camp", "Display Support", "Activity Claim", "Other"] as const;
+export const OTHER_CLAIM_STATUSES = ["Pending", "Processing", "Credited"] as const;
+
+/** Departments the user may create/see: Sales users -> Sales only, Service users -> Service only. */
+export function allowedDepartments(user: SessionUser): string[] {
+  const only = otherClaimDepartmentFilter(user);
+  return only ? [only] : [...CLAIM_DEPARTMENTS];
+}
+
+export function otherClaimSections(user: SessionUser): FormSection[] {
+  const depts = allowedDepartments(user);
+  return [
+    {
+      title: "Claim",
+      fields: [
+        { name: "claimDate", label: "Claim date", type: "date", required: true, notFuture: true },
+        { name: "documentsNo", label: "Document no.", uppercase: true, maxLength: 40 },
+        { name: "claimType", label: "Claim type", type: "select", options: OTHER_CLAIM_TYPES, required: true },
+        { name: "claimDepartment", label: "Department", type: "select", options: depts, required: true, readOnly: depts.length === 1 },
+        { name: "activityClaim", label: "Activity claim", type: "select", options: ["No", "Yes"], required: true },
+        { name: "claimDescription", label: "Description", type: "textarea", required: true, maxLength: 1000 },
+      ],
+    },
+    {
+      title: "Submission",
+      fields: [
+        { name: "claimValue", label: "Claim value (₹)", type: "money", required: true, min: 0.01 },
+        { name: "claimSent", label: "Claim sent to company", type: "select", options: ["No", "Yes"], required: true },
+        { name: "claimSentDate", label: "Claim sent date", type: "date", notFuture: true, showIf: { field: "claimSent", in: ["Yes"] }, requiredIf: { field: "claimSent", in: ["Yes"] } },
+      ],
+    },
+    {
+      title: "Credit",
+      fields: [
+        { name: "creditValue", label: "Credit value (₹)", type: "money" },
+        { name: "creditDate", label: "Credit date", type: "date", notFuture: true },
+        { name: "rejectionValue", label: "Rejection value (₹)", type: "money" },
+        { name: "remarks", label: "Remarks", type: "textarea", maxLength: 1000 },
+      ],
+    },
+  ];
+}
+
+export const otherClaimColumns: Column[] = [
+  { key: "claimDate", label: "Claim date", type: "date", link: true },
+  { key: "documentsNo", label: "Document no." },
+  { key: "claimType", label: "Type" },
+  { key: "claimDepartment", label: "Dept." },
+  { key: "claimValue", label: "Claim value", type: "money", total: true },
+  { key: "creditValue", label: "Credit", type: "money", total: true },
+  { key: "rejectionValue", label: "Rejection", type: "money", total: true },
+  { key: "pendingValue", label: "Pending", type: "money", total: true },
+  { key: "claimStatus", label: "Status", type: "badge" },
+  { key: "noOfDays", label: "Days", type: "days" },
+  { key: "branch", label: "Branch" },
+  { key: "dealer", label: "Dealer", exportOnly: true },
+  { key: "claimDescription", label: "Description", exportOnly: true },
+  { key: "activityClaim", label: "Activity claim", exportOnly: true },
+  { key: "claimSent", label: "Claim sent", exportOnly: true },
+  { key: "claimSentDate", label: "Sent date", type: "date", exportOnly: true },
+  { key: "creditDate", label: "Credit date", type: "date", exportOnly: true },
+  { key: "extraCreditValue", label: "Extra credit", type: "money", exportOnly: true },
+  { key: "remarks", label: "Remarks", exportOnly: true },
+];
+
+/** Other claims visible to the user (scope + department restriction). */
+export async function visibleOtherClaims(user: SessionUser, sp: SP): Promise<OtherClaim[]> {
+  const { rows } = await loadScoped(user, "otherClaims", sp);
+  const dept = otherClaimDepartmentFilter(user);
+  return dept ? rows.filter((c) => c.claimDepartment === dept) : rows;
+}
+
+export async function listOtherClaims(user: SessionUser, sp: SP): Promise<{ rows: Row[]; stats: Stat[] }> {
+  const [all, names] = await Promise.all([visibleOtherClaims(user, sp), nameMaps()]);
+  const today = todayIST();
+  const viewed = all.map((c) => ({ c, v: otherClaimView(c, today) }));
+  const list = viewed
+    .filter(({ c }) => !sp.department || c.claimDepartment === sp.department)
+    .filter(({ c }) => !sp.type || c.claimType === sp.type)
+    .filter(({ v }) => !sp.status || v.claimStatus === sp.status)
+    .filter(({ c }) => dateFilter(sp, c.claimDate))
+    .filter(({ c }) => matches(sp.q, c.documentsNo, c.claimType, c.claimDescription, c.remarks))
+    .sort((a, b) => b.c.claimDate.localeCompare(a.c.claimDate));
+  const rows: Row[] = list.map(({ c, v }) => ({
+    id: c.id,
+    href: `/other-claims/${c.id}`,
+    claimDate: c.claimDate,
+    documentsNo: c.documentsNo,
+    claimType: c.claimType,
+    claimDepartment: c.claimDepartment,
+    claimDescription: c.claimDescription,
+    activityClaim: c.activityClaim,
+    claimSent: c.claimSent,
+    claimSentDate: c.claimSentDate,
+    claimValue: c.claimValue,
+    creditValue: c.creditValue,
+    creditDate: c.creditDate,
+    rejectionValue: c.rejectionValue,
+    pendingValue: v.pendingValue,
+    extraCreditValue: v.extraCreditValue,
+    claimStatus: v.claimStatus,
+    noOfDays: c.claimSent === "Yes" ? v.noOfDays : null,
+    remarks: c.remarks,
+    branch: names.branch.get(c.branchId) ?? "—",
+    dealer: names.dealer.get(c.dealerId) ?? "—",
+  }));
+  const sum = (f: (x: (typeof list)[number]) => number) => list.reduce((s, x) => s + f(x), 0);
+  const by = (s: string) => list.filter((x) => x.v.claimStatus === s).length;
+  const stats: Stat[] = [
+    { label: "Other claims", value: String(list.length), tone: "blue", sub: `Value ${moneyShort(sum((x) => x.c.claimValue))}` },
+    { label: "Credited", value: moneyShort(sum((x) => x.c.creditValue)), tone: "green", sub: `${by("Credited")} credited` },
+    { label: "Pending value", value: moneyShort(sum((x) => x.v.pendingValue)), tone: "orange", sub: `${by("Pending")} not sent · ${by("Processing")} processing` },
+    { label: "Extra credit", value: moneyShort(sum((x) => x.v.extraCreditValue)), tone: "teal" },
+  ];
+  return { rows, stats };
+}

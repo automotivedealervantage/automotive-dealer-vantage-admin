@@ -1,0 +1,148 @@
+import type { Metadata } from "next";
+import Link from "next/link";
+import { ActionButton } from "@/components/ActionButton";
+import { EntityForm } from "@/components/EntityForm";
+import { Badge, Card, Details, Notice, PageHeader } from "@/components/ui";
+import { formatDate, todayIST } from "@/lib/dates";
+import { money } from "@/lib/format";
+import { valuesFrom, type FormSection } from "@/lib/forms";
+import { canAccess } from "@/lib/permissions";
+import { serviceLabel, serviceStatus } from "@/lib/rules";
+import { requireModule } from "@/server/auth/dal";
+import { customerTypeOptions, readSP } from "@/server/common";
+import { callSections, serviceVehicleSections } from "@/server/modules/service";
+import { addCallAction, addNextServiceAction, updateServiceVehicleAction } from "@/server/modules/service.actions";
+import { ensureVisible, nameMaps } from "@/server/scope";
+import { getStore } from "@/server/store";
+
+export const metadata: Metadata = { title: "Service history" };
+
+const LINKED_LOCKED = new Set(["frameNo", "engNo", "partDesc", "tvsmInvoiceNo", "tvsmBillingDate", "purchaseType", "purchaseDealerName", "saleDate"]);
+
+export default async function ServiceVehiclePage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<Record<string, string | string[] | undefined>> }) {
+  const user = await requireModule("serviceTracker");
+  const { id } = await params;
+  const sp = await readSP(searchParams);
+  const store = getStore();
+  const sv = ensureVisible(user, await store.get("serviceVehicles", id));
+  const [entries, calls, names, customerTypes] = await Promise.all([
+    store.list("serviceEntries", { vehicleId: sv.id }),
+    store.list("serviceCalls", { vehicleId: sv.id }),
+    nameMaps(),
+    customerTypeOptions(user),
+  ]);
+  const today = todayIST();
+  const services = entries.sort((a, b) => a.serviceNo - b.serviceNo);
+  const labelOf = new Map(services.map((s) => [s.id, serviceLabel(s.serviceNo)]));
+  const sortedCalls = calls.sort((a, b) => b.callDate.localeCompare(a.callDate) || b.createdAt.localeCompare(a.createdAt));
+  const vehicleSections: FormSection[] = sv.sourceVehicleId
+    ? serviceVehicleSections.map((s) => ({ ...s, fields: s.fields.map((f) => (LINKED_LOCKED.has(f.name) ? { ...f, readOnly: true, required: false } : f)) }))
+    : serviceVehicleSections;
+
+  return (
+    <>
+      <PageHeader
+        title={sv.frameNo}
+        description={`${sv.partDesc} · ${sv.customerName} · ${names.branch.get(sv.branchId)} (${names.dealer.get(sv.dealerId)})`}
+        back={{ href: "/service-tracker", label: "Service Tracker" }}
+        actions={
+          sv.sourceVehicleId && canAccess(user, "vehicles") ? (
+            <Link className="btn btn-secondary" href={`/vehicles/${sv.sourceVehicleId}`}>
+              Open in Vehicle Master
+            </Link>
+          ) : null
+        }
+      />
+      {sp.saved === "1" && <Notice kind="success">Vehicle added with services 1-6.</Notice>}
+      {sp.saved === "service" && <Notice kind="success">Service updated.</Notice>}
+
+      <div className="stack">
+        <Card title="Vehicle & customer">
+          <Details
+            items={[
+              { label: "Customer", value: sv.customerName },
+              { label: "Mobile", value: sv.mobileNumber },
+              { label: "Customer type", value: sv.customerType },
+              { label: "Sale date", value: sv.saleDate, type: "date" },
+              { label: "Engine no.", value: sv.engNo },
+              { label: "Assigned CRE", value: sv.assignedCre },
+              { label: "Source", value: sv.sourceVehicleId ? "RTO update (Vehicle Master)" : "Added manually" },
+            ]}
+          />
+        </Card>
+
+        <Card title="Services" flush actions={<ActionButton action={addNextServiceAction.bind(null, sv.id)} label="Add next service" icon="plus" confirm="Add the next paid service to this vehicle?" />}>
+          <div className="table-wrap">
+            <table className="table">
+              <thead>
+                <tr>
+                  <th>Service</th>
+                  <th>Due window</th>
+                  <th>Status</th>
+                  <th>Appointment</th>
+                  <th>Completed</th>
+                  <th>Invoice</th>
+                  <th className="num">Bill</th>
+                  <th>Payment</th>
+                  <th />
+                </tr>
+              </thead>
+              <tbody>
+                {services.map((s) => (
+                  <tr key={s.id}>
+                    <td className="fw-bold">{serviceLabel(s.serviceNo)}</td>
+                    <td>
+                      {formatDate(s.dueStartDate)} – {formatDate(s.dueEndDate)}
+                    </td>
+                    <td>
+                      <Badge value={serviceStatus(s, today)} />
+                    </td>
+                    <td>{formatDate(s.appointmentDate)}</td>
+                    <td>{formatDate(s.completedDate)}</td>
+                    <td>{s.serviceInvoiceNo || "—"}</td>
+                    <td className="num">{s.billAmount ? money(s.billAmount) : "—"}</td>
+                    <td>{s.paymentStatus}</td>
+                    <td>
+                      <Link className="btn btn-secondary btn-sm" href={`/service-tracker/${sv.id}/services/${s.id}`}>
+                        Update
+                      </Link>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </Card>
+
+        <div className="grid-2">
+          <Card title="Log a follow-up call">
+            <EntityForm sections={callSections(services)} defaults={{ callDate: today, serviceId: services.find((s) => !s.completedDate)?.id ?? "" }} action={addCallAction.bind(null, sv.id)} submitLabel="Save call" />
+          </Card>
+          <Card title={`Call history (${sortedCalls.length})`}>
+            {sortedCalls.length === 0 ? (
+              <p className="text-mute">No calls logged yet.</p>
+            ) : (
+              <ul className="timeline">
+                {sortedCalls.map((c) => (
+                  <li key={c.id}>
+                    <b>{labelOf.get(c.serviceId) ?? "Service"}</b> · <Badge value={c.callStatus} />
+                    {c.customerResponse && <> · {c.customerResponse}</>}
+                    <div>{c.callRemarks}</div>
+                    <small>
+                      {formatDate(c.callDate)} by {c.calledBy}
+                      {c.nextFollowUpDate && <> · next follow-up {formatDate(c.nextFollowUpDate)}</>}
+                    </small>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </Card>
+        </div>
+
+        <Card title="Edit vehicle & customer" description={sv.sourceVehicleId ? "Vehicle and sale date come from the RTO update; change them in Vehicle Master." : undefined}>
+          <EntityForm sections={vehicleSections} dynamicOptions={{ customerType: customerTypes }} defaults={{ ...valuesFrom(vehicleSections, sv), branchId: sv.branchId }} action={updateServiceVehicleAction.bind(null, sv.id)} submitLabel="Save vehicle" />
+        </Card>
+      </div>
+    </>
+  );
+}

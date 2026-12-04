@@ -1,0 +1,175 @@
+import "server-only";
+import type { FormSection } from "@/lib/forms";
+import type { SessionUser } from "@/lib/permissions";
+import type { Column, Row } from "@/lib/table";
+import { loadScoped, matches, type SP } from "@/server/common";
+import { nameMaps } from "@/server/scope";
+import { getStore } from "@/server/store";
+
+const PASSWORD_HINT_NEW = "Min. 8 characters with letters and numbers. Leave blank to block this department's login.";
+const PASSWORD_HINT_EDIT = "Leave blank to keep the current password.";
+
+function passwordSection(edit: boolean): FormSection {
+  const hint = edit ? PASSWORD_HINT_EDIT : PASSWORD_HINT_NEW;
+  return {
+    title: "Department login passwords",
+    fields: [
+      { name: "salesPassword", label: "Sales password", type: "password", hint, maxLength: 128 },
+      { name: "servicePassword", label: "Service password", type: "password", hint, maxLength: 128 },
+      { name: "adminPassword", label: "Admin password", type: "password", hint, maxLength: 128 },
+    ],
+  };
+}
+
+export function dealerSections(edit: boolean): FormSection[] {
+  return [
+    {
+      title: "Dealer details",
+      fields: [
+        { name: "code", label: "Dealer ID (login ID)", required: true, uppercase: true, maxLength: 30, readOnly: edit, hint: edit ? "Login ID cannot be changed." : "Letters, numbers and - only." },
+        { name: "name", label: "Dealer name", required: true, maxLength: 120 },
+        { name: "mobile", label: "Registered mobile (for OTP reset)", type: "mobile", required: true },
+        ...(edit ? [{ name: "active", label: "Status", type: "select" as const, options: ["Active", "Inactive"], required: true, hint: "Inactive dealers and all their branches cannot log in." }] : []),
+      ],
+    },
+    passwordSection(edit),
+  ];
+}
+
+export function branchSections(edit: boolean): FormSection[] {
+  return [
+    {
+      title: "Branch details",
+      fields: [
+        { name: "code", label: "Branch ID (login ID)", required: true, uppercase: true, maxLength: 30, readOnly: edit, hint: edit ? "Login ID cannot be changed." : "Letters, numbers and - only." },
+        { name: "name", label: "Branch name", required: true, maxLength: 120 },
+        { name: "mobile", label: "Registered mobile (for OTP reset)", type: "mobile", required: true },
+        ...(edit ? [{ name: "active", label: "Status", type: "select" as const, options: ["Active", "Inactive"], required: true }] : []),
+      ],
+    },
+    passwordSection(edit),
+  ];
+}
+
+export const customerTypeSections: FormSection[] = [{ fields: [{ name: "name", label: "Customer type", required: true, maxLength: 60 }] }];
+
+export const dealerColumns: Column[] = [
+  { key: "code", label: "Dealer ID", type: "mono", link: true },
+  { key: "name", label: "Dealer name" },
+  { key: "mobile", label: "Mobile" },
+  { key: "branches", label: "Branches", type: "number" },
+  { key: "logins", label: "Department logins" },
+  { key: "status", label: "Status", type: "badge" },
+];
+
+function loginsLabel(p: { sales?: string | null; service?: string | null; admin?: string | null }): string {
+  return [p.sales && "Sales", p.service && "Service", p.admin && "Admin"].filter(Boolean).join(", ") || "None";
+}
+
+export async function listDealers(sp: SP): Promise<Row[]> {
+  const store = getStore();
+  const [dealers, branches] = await Promise.all([store.list("dealers"), store.list("branches")]);
+  return dealers
+    .filter((d) => matches(sp.q, d.code, d.name, d.mobile))
+    .filter((d) => !sp.status || (sp.status === "Active") === d.active)
+    .sort((a, b) => a.name.localeCompare(b.name))
+    .map((d) => ({
+      id: d.id,
+      href: `/admin/dealers/${d.id}`,
+      code: d.code,
+      name: d.name,
+      mobile: d.mobile,
+      branches: branches.filter((b) => b.dealerId === d.id).length,
+      logins: loginsLabel(d.passwords),
+      status: d.active ? "Active" : "Inactive",
+    }));
+}
+
+export const branchColumns: Column[] = [
+  { key: "code", label: "Branch ID", type: "mono", link: true },
+  { key: "name", label: "Branch name" },
+  { key: "dealer", label: "Dealer" },
+  { key: "mobile", label: "Mobile" },
+  { key: "logins", label: "Department logins" },
+  { key: "status", label: "Status", type: "badge" },
+];
+
+export async function listBranches(sp: SP): Promise<Row[]> {
+  const store = getStore();
+  const [dealers, branches] = await Promise.all([store.list("dealers"), store.list("branches")]);
+  const dealerName = new Map(dealers.map((d) => [d.id, d.name]));
+  return branches
+    .filter((b) => !sp.dealer || b.dealerId === sp.dealer)
+    .filter((b) => matches(sp.q, b.code, b.name, b.mobile, dealerName.get(b.dealerId)))
+    .filter((b) => !sp.status || (sp.status === "Active") === b.active)
+    .sort((a, b) => (dealerName.get(a.dealerId) ?? "").localeCompare(dealerName.get(b.dealerId) ?? "") || a.name.localeCompare(b.name))
+    .map((b) => ({
+      id: b.id,
+      href: `/admin/branches/${b.id}`,
+      code: b.code,
+      name: b.name,
+      dealer: dealerName.get(b.dealerId) ?? "—",
+      mobile: b.mobile,
+      logins: loginsLabel(b.passwords),
+      status: b.active ? "Active" : "Inactive",
+    }));
+}
+
+export const customerTypeColumns: Column[] = [
+  { key: "name", label: "Customer type" },
+  { key: "dealer", label: "Dealer" },
+  { key: "branch", label: "Branch" },
+  { key: "status", label: "Status", type: "badge" },
+];
+
+export async function listCustomerTypes(user: SessionUser, sp: SP): Promise<Row[]> {
+  const { rows } = await loadScoped(user, "customerTypes", sp);
+  const names = await nameMaps();
+  return rows
+    .filter((c) => matches(sp.q, c.name))
+    .sort((a, b) => (names.branch.get(a.branchId) ?? "").localeCompare(names.branch.get(b.branchId) ?? "") || a.name.localeCompare(b.name))
+    .map((c) => ({
+      id: c.id,
+      name: c.name,
+      dealer: names.dealer.get(c.dealerId) ?? "—",
+      branch: names.branch.get(c.branchId) ?? "—",
+      status: c.active ? "Active" : "Inactive",
+    }));
+}
+
+export const auditColumns: Column[] = [
+  { key: "createdAt", label: "When", type: "timestamp" },
+  { key: "actor", label: "User", type: "mono" },
+  { key: "role", label: "Role" },
+  { key: "action", label: "Action", type: "badge" },
+  { key: "entity", label: "Record" },
+  { key: "summary", label: "Details", wrap: true },
+  { key: "dealer", label: "Dealer" },
+  { key: "branch", label: "Branch" },
+];
+
+export const AUDIT_ACTIONS = ["create", "update", "delete", "status", "login", "logout", "password", "import", "export", "email"];
+
+export async function listAudit(sp: SP): Promise<Row[]> {
+  const store = getStore();
+  const [logs, names] = await Promise.all([store.list("auditLogs"), nameMaps()]);
+  return logs
+    .filter((l) => !sp.dealer || l.dealerId === sp.dealer)
+    .filter((l) => !sp.branch || l.branchId === sp.branch)
+    .filter((l) => !sp.action || l.action === sp.action)
+    .filter((l) => (!sp.from || l.createdAt.slice(0, 10) >= sp.from) && (!sp.to || l.createdAt.slice(0, 10) <= sp.to))
+    .filter((l) => matches(sp.q, l.actor, l.entity, l.summary, l.entityId))
+    .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+    .slice(0, 5000)
+    .map((l) => ({
+      id: l.id,
+      createdAt: l.createdAt,
+      actor: l.actor,
+      role: l.role,
+      action: l.action,
+      entity: l.entity,
+      summary: l.summary,
+      dealer: names.dealer.get(l.dealerId) ?? "",
+      branch: names.branch.get(l.branchId) ?? "",
+    }));
+}

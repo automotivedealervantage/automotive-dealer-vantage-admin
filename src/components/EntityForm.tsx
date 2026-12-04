@@ -1,0 +1,334 @@
+"use client";
+
+import Link from "next/link";
+import { useActionState, useMemo, useState, useTransition, type FormEvent, type ReactNode } from "react";
+import { initialActionState, type ActionState } from "@/lib/action-state";
+import { todayIST } from "@/lib/dates";
+import { money } from "@/lib/format";
+import {
+  isFieldRequired,
+  isFieldVisible,
+  normalizeOptions,
+  num,
+  type FieldDef,
+  type FormSection,
+  type FormValues,
+  type Option,
+} from "@/lib/forms";
+import { accidentAmounts, autoClaimStatus, claimExtraCredit, claimPending, otherClaimView } from "@/lib/rules";
+import type { OtherClaim } from "@/lib/types";
+import { ScopeSelects, type ScopeChoice } from "./ScopeSelects";
+
+export type CalcKind = "claim" | "otherClaim" | "accident";
+
+export interface FormScope {
+  mode: "super" | "dealer" | "branch";
+  options: ScopeChoice;
+  /** BRANCH users: their own branch id (for dependent options) */
+  fixedBranch?: string;
+}
+
+function Computed({ kind, v }: { kind: CalcKind; v: FormValues }) {
+  let items: { label: string; value: string; tone?: string }[] = [];
+  if (kind === "claim") {
+    const pending = claimPending(num(v.claimValue), num(v.creditValue), num(v.rejectionValue));
+    items = [
+      { label: "Pending value", value: money(pending), tone: pending > 0 ? "text-orange" : "text-green" },
+      { label: "Extra credit", value: money(claimExtraCredit(num(v.claimValue), num(v.creditValue), num(v.rejectionValue))) },
+      { label: "Suggested status", value: autoClaimStatus(num(v.claimValue), num(v.creditValue), num(v.rejectionValue)) },
+    ];
+  } else if (kind === "otherClaim") {
+    const view = otherClaimView({
+      claimValue: num(v.claimValue),
+      creditValue: num(v.creditValue),
+      rejectionValue: num(v.rejectionValue),
+      claimSent: (v.claimSent as "Yes" | "No") || "No",
+      claimSentDate: v.claimSentDate ?? "",
+      creditDate: v.creditDate ?? "",
+    } as OtherClaim);
+    items = [
+      { label: "Pending value", value: money(view.pendingValue), tone: view.pendingValue > 0 ? "text-orange" : "text-green" },
+      { label: "Extra credit", value: money(view.extraCreditValue) },
+      { label: "Claim status", value: view.claimStatus },
+      { label: "No. of days", value: String(view.noOfDays) },
+    ];
+  } else if (kind === "accident") {
+    const a = accidentAmounts({
+      insuranceShareAmount: num(v.insuranceShareAmount),
+      customerShareAmount: num(v.customerShareAmount),
+      insurancePayAmount: num(v.insurancePayAmount),
+      customerPayAmount: num(v.customerPayAmount),
+    });
+    const shares = num(v.insuranceShareAmount) + num(v.customerShareAmount);
+    const bill = num(v.finalBillAmount);
+    items = [
+      { label: "Insurance pending", value: money(a.insurancePending), tone: a.insurancePending > 0 ? "text-orange" : undefined },
+      { label: "Customer pending", value: money(a.customerPending), tone: a.customerPending > 0 ? "text-orange" : undefined },
+      { label: "Insurance extra", value: money(a.insuranceExtra) },
+      { label: "Customer extra", value: money(a.customerExtra) },
+      {
+        label: "Shares vs final bill",
+        value: bill > 0 ? `${money(shares)} / ${money(bill)}` : "Final bill not entered",
+        tone: bill > 0 && Math.abs(shares - bill) > 1 ? "text-red" : undefined,
+      },
+    ];
+  }
+  return (
+    <div className="computed" aria-live="polite">
+      {items.map((i) => (
+        <div key={i.label}>
+          <small>{i.label}</small>
+          <b className={i.tone}>{i.value}</b>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function FieldInput({
+  f,
+  value,
+  onChange,
+  options,
+  error,
+  required,
+}: {
+  f: FieldDef;
+  value: string;
+  onChange: (v: string) => void;
+  options: Option[];
+  error?: string;
+  required: boolean;
+}) {
+  const id = `fld-${f.name}`;
+  const common = {
+    id,
+    name: f.name,
+    required,
+    readOnly: f.readOnly,
+    "aria-invalid": error ? true : undefined,
+    "aria-describedby": error ? `${id}-err` : f.hint ? `${id}-hint` : undefined,
+  } as const;
+  let control: ReactNode;
+  switch (f.type) {
+    case "select":
+      control = (
+        <select {...common} className="select" value={value} disabled={f.readOnly} onChange={(e) => onChange(e.target.value)}>
+          <option value="">{options.length ? "Select…" : f.dependsOn ? "Select branch first…" : "No options"}</option>
+          {options.map((o) => (
+            <option key={o.value} value={o.value}>
+              {o.label}
+            </option>
+          ))}
+          {value && !options.some((o) => o.value === value) && <option value={value}>{value}</option>}
+        </select>
+      );
+      break;
+    case "textarea":
+      control = <textarea {...common} className="textarea" rows={3} maxLength={f.maxLength ?? 2000} value={value} onChange={(e) => onChange(e.target.value)} placeholder={f.placeholder} />;
+      break;
+    default: {
+      const type =
+        f.type === "number" || f.type === "money"
+          ? "number"
+          : f.type === "date"
+            ? "date"
+            : f.type === "datetime"
+              ? "datetime-local"
+              : f.type === "email"
+                ? "email"
+                : f.type === "mobile"
+                  ? "tel"
+                  : f.type === "password"
+                    ? "password"
+                    : "text";
+      control = (
+        <input
+          {...common}
+          className="input"
+          type={type}
+          value={value}
+          placeholder={f.placeholder}
+          maxLength={type === "text" || type === "tel" || type === "email" || type === "password" ? f.maxLength ?? (f.type === "mobile" ? 10 : 200) : undefined}
+          step={f.type === "money" ? "0.01" : f.type === "number" ? "1" : undefined}
+          min={f.type === "money" || f.type === "number" ? f.min ?? 0 : undefined}
+          max={f.type === "date" && f.notFuture ? todayIST() : f.max}
+          inputMode={f.type === "money" ? "decimal" : f.type === "number" || f.type === "mobile" ? "numeric" : undefined}
+          autoComplete={f.type === "password" ? "new-password" : "off"}
+          onChange={(e) => onChange(f.uppercase ? e.target.value.toUpperCase() : e.target.value)}
+        />
+      );
+    }
+  }
+  if (f.readOnly && f.type === "select") {
+    // disabled selects are not submitted; keep the value in the form
+    control = (
+      <>
+        {control}
+        <input type="hidden" name={f.name} value={value} />
+      </>
+    );
+  }
+  return (
+    <div className={`field${f.wide || f.type === "textarea" ? " field-wide" : ""}${error ? " field-error" : ""}`}>
+      <label htmlFor={id}>
+        {f.label}
+        {required && <span className="req"> *</span>}
+      </label>
+      {control}
+      {f.hint && !error && (
+        <span className="field-hint" id={`${id}-hint`}>
+          {f.hint}
+        </span>
+      )}
+      {error && (
+        <span className="field-msg" id={`${id}-err`}>
+          {error}
+        </span>
+      )}
+    </div>
+  );
+}
+
+export function EntityForm({
+  sections,
+  action,
+  defaults = {},
+  scope,
+  dynamicOptions = {},
+  calc,
+  submitLabel = "Save",
+  cancelHref,
+  hidden,
+  children,
+  danger,
+}: {
+  sections: FormSection[];
+  action: (prev: ActionState, formData: FormData) => Promise<ActionState>;
+  defaults?: FormValues;
+  /** shown on create forms: dealer/branch selection (names dealerId / branchId) */
+  scope?: FormScope;
+  dynamicOptions?: Record<string, Option[]>;
+  calc?: CalcKind;
+  submitLabel?: string;
+  cancelHref?: string;
+  hidden?: Record<string, string>;
+  children?: ReactNode;
+  danger?: boolean;
+}) {
+  const [state, formAction] = useActionState(action, initialActionState);
+  const [pending, startTransition] = useTransition();
+  const [values, setValues] = useState<FormValues>(defaults);
+  const [branchId, setBranchId] = useState<string>(scope?.fixedBranch ?? defaults.branchId ?? "");
+  const errors = state.fieldErrors ?? {};
+
+  const ctx = useMemo<FormValues>(() => ({ ...values, branchId }), [values, branchId]);
+
+  function set(name: string, v: string) {
+    setValues((prev) => {
+      const next = { ...prev, [name]: v };
+      // a dependent select must be chosen again when its parent changes
+      for (const f of sections.flatMap((s) => s.fields)) if (f.dependsOn === name && prev[name] !== v) next[f.name] = "";
+      return next;
+    });
+  }
+
+  function onSubmit(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    const fd = new FormData(e.currentTarget);
+    startTransition(() => formAction(fd));
+  }
+
+  function optionsFor(f: FieldDef): Option[] {
+    const all = f.dynamic ? dynamicOptions[f.name] ?? [] : normalizeOptions(f.options);
+    if (!f.dependsOn) return all;
+    const parent = f.dependsOn === "branchId" ? ctx.branchId : ctx[f.dependsOn];
+    return all.filter((o) => o.group === parent);
+  }
+
+  return (
+    <form onSubmit={onSubmit} noValidate>
+      {state.error && (
+        <div className="notice notice-error" role="alert" style={{ marginBottom: 14 }}>
+          {state.error}
+        </div>
+      )}
+      {state.ok && state.message && (
+        <div className="notice notice-success" role="status" style={{ marginBottom: 14 }}>
+          {state.message}
+        </div>
+      )}
+      {hidden && Object.entries(hidden).map(([k, v]) => <input key={k} type="hidden" name={k} value={v} />)}
+
+      {scope && scope.mode !== "branch" && (
+        <div className="form-section">
+          <div className="form-section-title">Dealer & branch</div>
+          <div className="form-grid">
+            <ScopeSelects
+              mode={scope.mode}
+              options={scope.options}
+              dealerName="dealerId"
+              branchName="branchId"
+              defaultDealer={defaults.dealerId ?? ""}
+              defaultBranch={defaults.branchId ?? ""}
+              required
+              errors={errors}
+              onBranchChange={(b) => {
+                setBranchId(b);
+                // dependent selects must be re-chosen for the new branch
+                setValues((prev) => {
+                  const next = { ...prev };
+                  for (const f of sections.flatMap((s) => s.fields)) if (f.dependsOn === "branchId") next[f.name] = "";
+                  return next;
+                });
+              }}
+            />
+          </div>
+        </div>
+      )}
+
+      {sections.map((section, i) => {
+        const fields = section.fields.filter((f) => isFieldVisible(f, ctx));
+        if (!fields.length) return null;
+        return (
+          <div className="form-section" key={section.title ?? i}>
+            {section.title && <div className="form-section-title">{section.title}</div>}
+            <div className="form-grid">
+              {fields.map((f) => (
+                <FieldInput
+                  key={f.name}
+                  f={f}
+                  value={values[f.name] ?? ""}
+                  onChange={(v) => set(f.name, v)}
+                  options={f.type === "select" ? optionsFor(f) : []}
+                  error={errors[f.name]}
+                  required={isFieldRequired(f, ctx)}
+                />
+              ))}
+            </div>
+          </div>
+        );
+      })}
+
+      {calc && (
+        <div className="form-section">
+          <div className="form-section-title">Calculated (updates as you type)</div>
+          <Computed kind={calc} v={values} />
+        </div>
+      )}
+
+      {children}
+
+      <div className="form-footer">
+        {cancelHref && (
+          <Link href={cancelHref} className="btn btn-ghost">
+            Cancel
+          </Link>
+        )}
+        <button type="submit" className={`btn ${danger ? "btn-danger" : "btn-primary"}`} disabled={pending}>
+          {pending ? "Saving…" : submitLabel}
+        </button>
+      </div>
+    </form>
+  );
+}

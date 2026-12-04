@@ -1,0 +1,84 @@
+"use server";
+
+import { redirect } from "next/navigation";
+import type { ActionState } from "@/lib/action-state";
+import { num, type FormValues } from "@/lib/forms";
+import { otherClaimDepartmentFilter } from "@/lib/permissions";
+import type { OtherClaim } from "@/lib/types";
+import { assertModule } from "@/server/auth/dal";
+import { audit, changedFields } from "@/server/audit";
+import { deleteRecords, fail, getOwned, guarded, parseForm, RuleError, writeScope } from "@/server/common";
+import { getStore } from "@/server/store";
+import { otherClaimSections } from "./otherClaims";
+
+function checks(v: FormValues): Record<string, string> {
+  const e: Record<string, string> = {};
+  if (v.claimSentDate && v.claimSentDate < v.claimDate) e.claimSentDate = "Sent date cannot be before the claim date.";
+  if (v.creditDate && v.creditDate < v.claimDate) e.creditDate = "Credit date cannot be before the claim date.";
+  if (num(v.creditValue) > 0 && !v.creditDate) e.creditDate = "Enter the credit date for the credit value.";
+  if (v.creditDate && num(v.creditValue) <= 0) e.creditValue = "Enter the credit value for the credit date.";
+  if ((num(v.creditValue) > 0 || num(v.rejectionValue) > 0) && v.claimSent !== "Yes") e.claimSent = "A claim must be sent before credit or rejection is recorded.";
+  return e;
+}
+
+function data(v: FormValues) {
+  return {
+    claimDate: v.claimDate,
+    documentsNo: v.documentsNo,
+    claimType: v.claimType,
+    claimDescription: v.claimDescription,
+    claimDepartment: v.claimDepartment as OtherClaim["claimDepartment"],
+    activityClaim: v.activityClaim as "Yes" | "No",
+    claimSent: v.claimSent as "Yes" | "No",
+    claimSentDate: v.claimSent === "Yes" ? v.claimSentDate : "",
+    claimValue: num(v.claimValue),
+    creditValue: num(v.creditValue),
+    creditDate: v.creditDate,
+    rejectionValue: num(v.rejectionValue),
+    remarks: v.remarks,
+  };
+}
+
+export async function createOtherClaimAction(_prev: ActionState, formData: FormData): Promise<ActionState> {
+  let id = "";
+  const result = await guarded(async () => {
+    const user = await assertModule("otherClaims");
+    const parsed = parseForm(otherClaimSections(user), formData);
+    if ("state" in parsed) return parsed.state;
+    const v = parsed.values;
+    const forced = otherClaimDepartmentFilter(user);
+    if (forced) v.claimDepartment = forced;
+    const e = checks(v);
+    if (Object.keys(e).length) return fail(e);
+    const { dealer, branch } = await writeScope(user, formData);
+    const claim = await getStore().create("otherClaims", { dealerId: dealer.id, branchId: branch.id, ...data(v) });
+    id = claim.id;
+    await audit(user, "create", "other claim", claim.id, `${claim.claimType} (${claim.claimDepartment}) ${claim.documentsNo || ""} value ${claim.claimValue}`, { dealerId: dealer.id, branchId: branch.id });
+    return { ok: true };
+  });
+  if (result.ok && id) redirect(`/other-claims/${id}?saved=1`);
+  return result;
+}
+
+export async function updateOtherClaimAction(id: string, _prev: ActionState, formData: FormData): Promise<ActionState> {
+  return guarded(async () => {
+    const user = await assertModule("otherClaims");
+    const claim = await getOwned(user, "otherClaims", id);
+    const forced = otherClaimDepartmentFilter(user);
+    if (forced && claim.claimDepartment !== forced) throw new RuleError("Record not found, or you do not have access to it.");
+    const parsed = parseForm(otherClaimSections(user), formData);
+    if ("state" in parsed) return parsed.state;
+    const v = parsed.values;
+    if (forced) v.claimDepartment = forced;
+    const e = checks(v);
+    if (Object.keys(e).length) return fail(e);
+    const next = data(v);
+    await getStore().update("otherClaims", id, next);
+    await audit(user, "update", "other claim", id, changedFields(claim, next), { dealerId: claim.dealerId, branchId: claim.branchId });
+    return { ok: true, message: "Other claim saved." };
+  });
+}
+
+export async function deleteOtherClaimsAction(ids: string[]): Promise<ActionState> {
+  return deleteRecords("otherClaims", ids, "other claim", (c) => `${c.claimType} ${c.documentsNo} (${c.claimDate})`);
+}

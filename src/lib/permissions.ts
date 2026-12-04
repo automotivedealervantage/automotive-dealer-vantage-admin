@@ -1,0 +1,228 @@
+/**
+ * Role & department permission matrix, matching the client's DMS:
+ *
+ *  - SUPER_ADMIN: everything, across all dealers and branches. Only role that
+ *    manages dealers/branches/customer types, deletes records, and answers
+ *    support tickets.
+ *  - DEALER (all own branches) and BRANCH (own branch only) log in under a
+ *    department:
+ *      SALES   -> Dashboard, Vehicle Master group, Other Claims (Sales dept
+ *                 only), Other Claim report, Support, Alerts, Email follow-up
+ *      SERVICE -> everything except the Vehicle Master group and admin setup
+ *      ADMIN   -> Sales + Service modules (no admin setup)
+ *
+ * This file is pure so both the server (enforcement) and the sidebar
+ * (visibility) use the same rules. Server checks are the source of truth.
+ */
+
+import type { Department, Role } from "./types";
+
+export interface SessionUser {
+  uid: string;
+  role: Role;
+  department: Department | null;
+  dealerId: string | null;
+  branchId: string | null;
+  username: string;
+  displayName: string;
+  dealerName: string | null;
+  branchName: string | null;
+}
+
+export type ModuleKey =
+  | "dashboard"
+  | "vehicles"
+  | "warranty"
+  | "fsc"
+  | "otherClaims"
+  | "accident"
+  | "tat"
+  | "serviceTracker"
+  | "creditBills"
+  | "motorChassis"
+  | "support"
+  | "alerts"
+  | "emailFollowups"
+  | "reports"
+  | "reportOtherClaims"
+  | "adminSetup"
+  | "auditLog";
+
+const SALES_MODULES: ModuleKey[] = [
+  "dashboard",
+  "vehicles",
+  "otherClaims",
+  "reportOtherClaims",
+  "support",
+  "alerts",
+  "emailFollowups",
+];
+
+const SERVICE_MODULES: ModuleKey[] = [
+  "dashboard",
+  "warranty",
+  "fsc",
+  "otherClaims",
+  "accident",
+  "tat",
+  "serviceTracker",
+  "creditBills",
+  "motorChassis",
+  "support",
+  "alerts",
+  "emailFollowups",
+  "reports",
+  "reportOtherClaims",
+];
+
+const ADMIN_MODULES: ModuleKey[] = Array.from(new Set<ModuleKey>([...SALES_MODULES, ...SERVICE_MODULES]));
+
+export function canAccess(user: SessionUser | null, module: ModuleKey): boolean {
+  if (!user) return false;
+  if (user.role === "SUPER_ADMIN") return true;
+  if (module === "adminSetup" || module === "auditLog") return false;
+  switch (user.department) {
+    case "SALES":
+      return SALES_MODULES.includes(module);
+    case "SERVICE":
+      return SERVICE_MODULES.includes(module);
+    case "ADMIN":
+      return ADMIN_MODULES.includes(module);
+    default:
+      return false;
+  }
+}
+
+export const isSuperAdmin = (u: SessionUser | null) => u?.role === "SUPER_ADMIN";
+
+/** Bulk/record deletion is Super Admin only (client rule). */
+export const canDelete = isSuperAdmin;
+
+/** Original claim business fields (invoice no., dates, value) are editable by Super Admin only after creation. */
+export const canEditClaimCore = isSuperAdmin;
+
+/** Dealers and branches raise tickets; Super Admin responds and changes status. */
+export const canRaiseTicket = (u: SessionUser | null) => u?.role === "DEALER" || u?.role === "BRANCH";
+export const canRespondTicket = isSuperAdmin;
+
+/** Other Claims visible to a department: Sales -> Sales only, Service -> Service only, others -> all. */
+export function otherClaimDepartmentFilter(user: SessionUser): "Sales" | "Service" | null {
+  if (user.role === "SUPER_ADMIN") return null;
+  if (user.department === "SALES") return "Sales";
+  if (user.department === "SERVICE") return "Service";
+  return null;
+}
+
+export function roleLabel(user: SessionUser): string {
+  if (user.role === "SUPER_ADMIN") return "Super Admin";
+  const dept = user.department ? ` · ${user.department.charAt(0)}${user.department.slice(1).toLowerCase()}` : "";
+  return `${user.role === "DEALER" ? "Dealer" : "Branch"}${dept}`;
+}
+
+// ---------------------------------------------------------------------------
+// Navigation (sidebar), filtered with canAccess
+// ---------------------------------------------------------------------------
+
+export interface NavItem {
+  href: string;
+  label: string;
+  module: ModuleKey;
+  icon: string;
+}
+
+export interface NavGroup {
+  title: string;
+  items: NavItem[];
+}
+
+export const NAV: NavGroup[] = [
+  {
+    title: "Overview",
+    items: [
+      { href: "/dashboard", label: "Dashboard", module: "dashboard", icon: "dashboard" },
+      { href: "/alerts", label: "Follow-up & Alerts", module: "alerts", icon: "bell" },
+    ],
+  },
+  {
+    title: "Vehicles & Sales",
+    items: [
+      { href: "/vehicles", label: "Vehicle Master", module: "vehicles", icon: "car" },
+      { href: "/vehicles/sold", label: "Sold Vehicles", module: "vehicles", icon: "tag" },
+      { href: "/vehicles/other-dealer-sales", label: "Other Dealer Sale", module: "vehicles", icon: "swap" },
+      { href: "/vehicles/insurance", label: "Vehicle Insurance", module: "vehicles", icon: "shield" },
+    ],
+  },
+  {
+    title: "Claims",
+    items: [
+      { href: "/claims/warranty", label: "Warranty Claim", module: "warranty", icon: "shield" },
+      { href: "/claims/fsc", label: "FSC Claim", module: "fsc", icon: "ticket" },
+      { href: "/other-claims", label: "Other Claim", module: "otherClaims", icon: "file" },
+      { href: "/accident-claims", label: "Accident Claim", module: "accident", icon: "alert" },
+      { href: "/email-followups", label: "Claim Email Follow-up", module: "emailFollowups", icon: "mail" },
+    ],
+  },
+  {
+    title: "Workshop & Service",
+    items: [
+      { href: "/tat", label: "TAT Management", module: "tat", icon: "clock" },
+      { href: "/service-tracker", label: "Service Tracker", module: "serviceTracker", icon: "wrench" },
+      { href: "/motor-chassis", label: "Motor & Chassis", module: "motorChassis", icon: "gear" },
+    ],
+  },
+  {
+    title: "Finance",
+    items: [{ href: "/credit-bills", label: "Credit Bills", module: "creditBills", icon: "rupee" }],
+  },
+  {
+    title: "Reports & Support",
+    items: [
+      { href: "/reports", label: "Reports", module: "reportOtherClaims", icon: "chart" },
+      { href: "/support", label: "Support", module: "support", icon: "help" },
+    ],
+  },
+  {
+    title: "Administration",
+    items: [
+      { href: "/admin/dealers", label: "Dealers", module: "adminSetup", icon: "building" },
+      { href: "/admin/branches", label: "Branches", module: "adminSetup", icon: "pin" },
+      { href: "/admin/customer-types", label: "Customer Types", module: "adminSetup", icon: "users" },
+      { href: "/admin/audit-log", label: "Audit Log", module: "auditLog", icon: "list" },
+    ],
+  },
+];
+
+export function navFor(user: SessionUser): NavGroup[] {
+  return NAV.map((g) => ({ ...g, items: g.items.filter((i) => canAccess(user, i.module)) })).filter((g) => g.items.length > 0);
+}
+
+/** Module(s) an audit entry belongs to, so activity feeds never leak another department's work. */
+const AUDIT_ENTITY_MODULES: Record<string, ModuleKey[]> = {
+  vehicle: ["vehicles"],
+  "vehicle insurance": ["vehicles"],
+  "other dealer sale": ["vehicles"],
+  "warranty claim": ["warranty"],
+  "fsc claim": ["fsc"],
+  claim: ["warranty", "fsc"],
+  "other claim": ["otherClaims"],
+  "accident claim": ["accident"],
+  tat: ["tat"],
+  "service vehicle": ["serviceTracker"],
+  service: ["serviceTracker"],
+  "service call": ["serviceTracker"],
+  "credit bill": ["creditBills"],
+  "credit payment": ["creditBills"],
+  "motor/chassis case": ["motorChassis"],
+  "support ticket": ["support"],
+  "claim follow-up": ["emailFollowups"],
+  "email settings": ["emailFollowups"],
+};
+
+/** Whether a user may see an audit entry in an activity feed (scope is checked separately). */
+export function canSeeAuditEntry(user: SessionUser, entry: { action: string; entity: string; actor: string }): boolean {
+  if (isSuperAdmin(user)) return true;
+  if (entry.action === "password" || entry.action === "login" || entry.action === "logout") return entry.actor === user.username;
+  if (entry.action === "export") return false;
+  const modules = AUDIT_ENTITY_MODULES[entry.entity.toLowerCase()];
+  return !!modules && modules.some((m) => canAccess(user, m));
+}

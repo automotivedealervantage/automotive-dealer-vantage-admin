@@ -1,0 +1,64 @@
+import type { Metadata } from "next";
+import { EntityForm } from "@/components/EntityForm";
+import { Badge, Card, Details, PageHeader, SavedNotice } from "@/components/ui";
+import { todayIST } from "@/lib/dates";
+import { valuesFrom } from "@/lib/forms";
+import { accidentAmounts, accidentDueDays } from "@/lib/rules";
+import { requireModule } from "@/server/auth/dal";
+import { customerTypeOptions, readSP } from "@/server/common";
+import { accidentSections } from "@/server/modules/accident";
+import { updateAccidentAction } from "@/server/modules/accident.actions";
+import { ensureVisible, nameMaps } from "@/server/scope";
+import { getStore } from "@/server/store";
+
+export const metadata: Metadata = { title: "Accident claim" };
+
+export default async function AccidentPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<Record<string, string | string[] | undefined>> }) {
+  const user = await requireModule("accident");
+  const { id } = await params;
+  const sp = await readSP(searchParams);
+  const a = ensureVisible(user, await getStore().get("accidentClaims", id));
+  const [names, customerTypes] = await Promise.all([nameMaps(), customerTypeOptions(user)]);
+  const amt = accidentAmounts(a);
+  const sections = accidentSections("edit");
+  return (
+    <>
+      <PageHeader
+        title={`Accident claim ${a.claimNo}`}
+        description={
+          <>
+            <Badge value={a.status} /> · {a.registrationNo} · {a.customerName} · {names.branch.get(a.branchId)} ({names.dealer.get(a.dealerId)})
+          </>
+        }
+        back={{ href: "/accident-claims", label: "Accident Claim" }}
+      />
+      <SavedNotice sp={sp} text="Accident claim created." />
+      <div className="stack">
+        <Card title="Amounts">
+          <Details
+            items={[
+              { label: "Estimate", value: a.estimateAmount, type: "money" },
+              { label: "Final bill", value: a.finalBillAmount, type: "money" },
+              { label: "Insurance pending", value: amt.insurancePending, type: "money" },
+              { label: "Customer pending", value: amt.customerPending, type: "money" },
+              { label: "Insurance extra", value: amt.insuranceExtra, type: "money" },
+              { label: "Customer extra", value: amt.customerExtra, type: "money" },
+              { label: "Days since intimation", value: a.intimationDate ? String(accidentDueDays(a, todayIST())) : "" },
+              { label: "Last updated", value: a.updatedAt, type: "timestamp" },
+            ]}
+          />
+        </Card>
+        <Card title="Update accident claim">
+          <EntityForm
+            sections={sections}
+            calc="accident"
+            dynamicOptions={{ customerType: customerTypes }}
+            defaults={{ ...valuesFrom(sections, a), branchId: a.branchId }}
+            action={updateAccidentAction.bind(null, a.id)}
+            submitLabel="Save accident claim"
+          />
+        </Card>
+      </div>
+    </>
+  );
+}

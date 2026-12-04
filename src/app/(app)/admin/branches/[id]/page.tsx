@@ -1,0 +1,47 @@
+import type { Metadata } from "next";
+import Link from "next/link";
+import { notFound } from "next/navigation";
+import { EntityForm } from "@/components/EntityForm";
+import { Card, Details, PageHeader, SavedNotice } from "@/components/ui";
+import { valuesFrom } from "@/lib/forms";
+import { requireModule } from "@/server/auth/dal";
+import { readSP } from "@/server/common";
+import { branchSections } from "@/server/modules/admin";
+import { updateBranchAction } from "@/server/modules/admin.actions";
+import { getStore } from "@/server/store";
+
+export const metadata: Metadata = { title: "Branch" };
+
+export default async function BranchPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<Record<string, string | string[] | undefined>> }) {
+  await requireModule("adminSetup");
+  const { id } = await params;
+  const sp = await readSP(searchParams);
+  const store = getStore();
+  const branch = await store.get("branches", id);
+  if (!branch) notFound();
+  const dealer = await store.get("dealers", branch.dealerId);
+  const sections = branchSections(true);
+  const defaults = { ...valuesFrom(sections, branch), active: branch.active ? "Active" : "Inactive" };
+  return (
+    <>
+      <PageHeader title={branch.name} description={`Branch ID ${branch.code}`} back={{ href: "/admin/branches", label: "Branches" }} />
+      <SavedNotice sp={sp} text="Branch created." />
+      <div className="stack">
+        <Card title="Branch account">
+          <Details
+            items={[
+              { label: "Branch ID", value: branch.code },
+              { label: "Dealer", value: dealer ? <Link href={`/admin/dealers/${dealer.id}`}>{dealer.name}</Link> : "—" },
+              { label: "Status", value: branch.active ? "Active" : "Inactive", type: "badge" },
+              { label: "Dealer status", value: dealer?.active ? "Active" : "Inactive", type: "badge" },
+              { label: "Created", value: branch.createdAt, type: "timestamp" },
+            ]}
+          />
+        </Card>
+        <Card title="Edit branch">
+          <EntityForm sections={sections} defaults={defaults} action={updateBranchAction.bind(null, branch.id)} submitLabel="Save changes" />
+        </Card>
+      </div>
+    </>
+  );
+}

@@ -1,0 +1,92 @@
+import type { Metadata } from "next";
+import Link from "next/link";
+import { FilterBar } from "@/components/FilterBar";
+import { BarList, Card, GroupedColumns, PageHeader, Stats } from "@/components/ui";
+import { formatDate, formatTimestamp, todayIST } from "@/lib/dates";
+import { canSeeAuditEntry, roleLabel } from "@/lib/permissions";
+import { requireUser } from "@/server/auth/dal";
+import { formScope, loadScoped, readSP } from "@/server/common";
+import { dashboardData } from "@/server/modules/dashboard";
+
+export const metadata: Metadata = { title: "Dashboard" };
+
+export default async function DashboardPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
+  const user = await requireUser();
+  const sp = await readSP(searchParams);
+  const [data, scope] = await Promise.all([dashboardData(user, sp), formScope(user)]);
+  const activity = (await loadScoped(user, "auditLogs", sp)).rows
+    .filter((l) => l.action !== "login" && l.action !== "logout" && canSeeAuditEntry(user, l))
+    .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+    .slice(0, 8);
+
+  return (
+    <>
+      <PageHeader
+        title={`Welcome, ${user.displayName}`}
+        description={`${roleLabel(user)} · ${formatDate(todayIST())}`}
+      />
+      {scope.mode !== "branch" && (
+        <div className="card" style={{ marginBottom: 18 }}>
+          <FilterBar action="/dashboard" sp={{ dealer: sp.dealer, branch: sp.branch }} scopeMode={scope.mode} scope={scope.options} />
+        </div>
+      )}
+      <Stats items={data.stats} />
+
+      <div className="grid-2" style={{ marginBottom: 18 }}>
+        {data.trend && (
+          <Card title="Warranty + FSC: claimed vs credited" description="Last 6 months, by invoice month">
+            <GroupedColumns
+              groups={data.trend}
+              series={[
+                { label: "Claim value", tone: "blue" },
+                { label: "Credited", tone: "green" },
+              ]}
+            />
+          </Card>
+        )}
+        {data.claimMix && (
+          <Card title="Claim status" description="Warranty + FSC claims by status">
+            <BarList items={data.claimMix} />
+          </Card>
+        )}
+        {data.service && (
+          <Card title="Service Tracker" description="All scheduled services by status" actions={<Link href="/service-tracker" className="btn btn-ghost btn-sm">Open</Link>}>
+            <BarList items={data.service} />
+          </Card>
+        )}
+        {data.tat && (
+          <Card title="TAT" description="Workshop jobs against their TAT limit" actions={<Link href="/tat" className="btn btn-ghost btn-sm">Open</Link>}>
+            <BarList items={data.tat} />
+          </Card>
+        )}
+        {data.vehicles && (
+          <Card title="Vehicles" description="Vehicle Master by status" actions={<Link href="/vehicles" className="btn btn-ghost btn-sm">Open</Link>}>
+            <BarList items={data.vehicles} />
+          </Card>
+        )}
+        {data.alerts.length > 0 && (
+          <Card title="Follow-ups by module" actions={<Link href="/alerts" className="btn btn-ghost btn-sm">View all</Link>}>
+            <BarList items={data.alerts} />
+          </Card>
+        )}
+      </div>
+
+      <Card title="Recent activity" description="Latest changes in your scope">
+        {activity.length === 0 ? (
+          <p className="text-mute">No activity yet.</p>
+        ) : (
+          <ul className="timeline">
+            {activity.map((a) => (
+              <li key={a.id}>
+                <b>{a.entity}</b> · {a.summary}
+                <small>
+                  {a.actor} · {formatTimestamp(a.createdAt)}
+                </small>
+              </li>
+            ))}
+          </ul>
+        )}
+      </Card>
+    </>
+  );
+}
