@@ -15,6 +15,7 @@
  * (visibility) use the same rules. Server checks are the source of truth.
  */
 
+import { roleAllowedHere } from "./app";
 import type { Department, Role } from "./types";
 
 export interface SessionUser {
@@ -78,7 +79,7 @@ const SERVICE_MODULES: ModuleKey[] = [
 const ADMIN_MODULES: ModuleKey[] = Array.from(new Set<ModuleKey>([...SALES_MODULES, ...SERVICE_MODULES]));
 
 export function canAccess(user: SessionUser | null, module: ModuleKey): boolean {
-  if (!user) return false;
+  if (!user || !roleAllowedHere(user.role)) return false;
   if (user.role === "SUPER_ADMIN") return true;
   if (module === "adminSetup" || module === "auditLog") return false;
   switch (user.department) {

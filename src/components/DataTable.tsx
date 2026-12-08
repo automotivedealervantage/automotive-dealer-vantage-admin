@@ -7,7 +7,17 @@ import type { ActionState } from "@/lib/action-state";
 import { formatDate, formatDateTime, formatTimestamp } from "@/lib/dates";
 import { count, money } from "@/lib/format";
 import { toneFor, type CellValue, type Column, type Row } from "@/lib/table";
-import { Icon } from "./Icon";
+import { Icon, type IconName } from "./Icon";
+
+/** A button that acts on the selected rows (server action receiving their ids). */
+export type BulkAction = {
+  label: string;
+  action: (ids: string[]) => Promise<ActionState>;
+  icon?: IconName;
+  variant?: "secondary" | "success" | "danger";
+  /** Asked before running; "{n}" is replaced by the number of selected rows. */
+  confirm?: string;
+};
 
 const PAGE_SIZES = [10, 25, 50, 100];
 
@@ -50,6 +60,7 @@ export function DataTable({
   rows,
   deleteAction,
   deleteLabel = "records",
+  bulkActions = [],
   emptyTitle = "No records found",
   emptyText = "Try changing the filters, or add a new record.",
   initialPageSize = 25,
@@ -59,6 +70,8 @@ export function DataTable({
   /** Super Admin only: passed by the server page only when allowed. */
   deleteAction?: (ids: string[]) => Promise<ActionState>;
   deleteLabel?: string;
+  /** Extra Super Admin buttons for the selected rows (e.g. Activate / Deactivate). */
+  bulkActions?: BulkAction[];
   emptyTitle?: string;
   emptyText?: string;
   initialPageSize?: number;
@@ -72,6 +85,8 @@ export function DataTable({
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [message, setMessage] = useState<ActionState>({});
   const [pending, startTransition] = useTransition();
+  const [running, setRunning] = useState("");
+  const selectable = Boolean(deleteAction) || bulkActions.length > 0;
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -116,17 +131,24 @@ export function DataTable({
     });
   }
 
-  function runDelete() {
-    if (!deleteAction || selectedIds.length === 0) return;
-    if (!window.confirm(`Delete ${selectedIds.length} selected ${deleteLabel}? This cannot be undone.`)) return;
+  function run(key: string, action: (ids: string[]) => Promise<ActionState>, confirmText?: string) {
+    if (selectedIds.length === 0) return;
+    if (confirmText && !window.confirm(confirmText.replace("{n}", String(selectedIds.length)))) return;
+    setRunning(key);
     startTransition(async () => {
-      const res = await deleteAction(selectedIds);
+      const res = await action(selectedIds);
       setMessage(res);
+      setRunning("");
       if (res.ok) {
         setSelected(new Set());
         router.refresh();
       }
     });
+  }
+
+  function runDelete() {
+    if (!deleteAction) return;
+    run("delete", deleteAction, `Delete {n} selected ${deleteLabel}? This cannot be undone.`);
   }
 
   return (
@@ -150,10 +172,22 @@ export function DataTable({
         <span className="count">
           {count(filtered.length)} {filtered.length === 1 ? "record" : "records"}
         </span>
+        {bulkActions.map((b) => (
+          <button
+            key={b.label}
+            type="button"
+            className={`btn btn-${b.variant ?? "secondary"} btn-sm`}
+            disabled={pending || selectedIds.length === 0}
+            onClick={() => run(b.label, b.action, b.confirm)}
+          >
+            {b.icon && <Icon name={b.icon} size={15} />}
+            {running === b.label ? "Saving…" : `${b.label}${selectedIds.length ? ` (${selectedIds.length})` : ""}`}
+          </button>
+        ))}
         {deleteAction && (
           <button type="button" className="btn btn-danger btn-sm" disabled={pending || selectedIds.length === 0} onClick={runDelete}>
             <Icon name="trash" size={15} />
-            {pending ? "Deleting…" : `Delete selected${selectedIds.length ? ` (${selectedIds.length})` : ""}`}
+            {running === "delete" ? "Deleting…" : `Delete selected${selectedIds.length ? ` (${selectedIds.length})` : ""}`}
           </button>
         )}
       </div>
@@ -164,7 +198,7 @@ export function DataTable({
         <table className="table">
           <thead>
             <tr>
-              {deleteAction && (
+              {selectable && (
                 <th style={{ width: 36 }}>
                   <input type="checkbox" aria-label="Select all on this page" checked={allOnPage} onChange={toggleAll} />
                 </th>
@@ -188,7 +222,7 @@ export function DataTable({
           <tbody>
             {slice.length === 0 && (
               <tr>
-                <td colSpan={visible.length + (deleteAction ? 1 : 0)}>
+                <td colSpan={visible.length + (selectable ? 1 : 0)}>
                   <div className="empty">
                     <strong>{emptyTitle}</strong>
                     {emptyText}
@@ -198,7 +232,7 @@ export function DataTable({
             )}
             {slice.map((r) => (
               <tr key={r.id} className={selected.has(r.id) ? "is-selected" : undefined}>
-                {deleteAction && (
+                {selectable && (
                   <td>
                     <input type="checkbox" aria-label="Select row" checked={selected.has(r.id)} onChange={() => toggle(r.id)} />
                   </td>
@@ -224,7 +258,7 @@ export function DataTable({
           {totals && filtered.length > 0 && (
             <tfoot>
               <tr>
-                {deleteAction && <td />}
+                {selectable && <td />}
                 {visible.map((c, i) => (
                   <td key={c.key} className={c.total ? "num" : undefined}>
                     {c.total ? (c.type === "money" ? money(totals[c.key]) : count(totals[c.key])) : i === 0 ? "Total" : ""}

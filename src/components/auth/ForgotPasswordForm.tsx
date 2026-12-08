@@ -3,13 +3,16 @@
 import Link from "next/link";
 import { useActionState, useState, useTransition, type FormEvent } from "react";
 import { initialActionState } from "@/lib/action-state";
+import { APP_ROLES } from "@/lib/app";
 import { requestOtpAction, resetPasswordAction } from "@/server/auth/actions";
+
+const ROLE_LABEL: Record<string, string> = { SUPER_ADMIN: "Super Admin", DEALER: "Dealer", BRANCH: "Branch" };
 
 export function ForgotPasswordForm() {
   const [reqState, requestOtp] = useActionState(requestOtpAction, initialActionState);
   const [resetState, resetPassword] = useActionState(resetPasswordAction, initialActionState);
   const [pending, start] = useTransition();
-  const [loginType, setLoginType] = useState("DEALER");
+  const [loginType, setLoginType] = useState<string>(APP_ROLES[0]);
 
   const done = resetState.data?.step === "done";
   const verifying = !done && (reqState.data?.step === "verify" || resetState.data?.step === "verify");
@@ -37,11 +40,6 @@ export function ForgotPasswordForm() {
     return (
       <form onSubmit={submit(resetPassword)} noValidate className="stack" style={{ gap: 12 }}>
         {reqState.message && <div className="notice notice-info">{reqState.message}</div>}
-        {reqState.data?.devOtp && (
-          <div className="otp-box" aria-live="polite">
-            Demo OTP: <b>{reqState.data.devOtp}</b>
-          </div>
-        )}
         {resetState.error && (
           <div className="notice notice-error" role="alert">
             {resetState.error}
@@ -78,14 +76,20 @@ export function ForgotPasswordForm() {
         </div>
       )}
       {reqState.ok && reqState.message && <div className="notice notice-info">{reqState.message}</div>}
-      <div className="field">
-        <label htmlFor="loginType">Account type</label>
-        <select id="loginType" name="loginType" className="select" value={loginType} onChange={(e) => setLoginType(e.target.value)}>
-          <option value="SUPER_ADMIN">Super Admin</option>
-          <option value="DEALER">Dealer</option>
-          <option value="BRANCH">Branch</option>
-        </select>
-      </div>
+      {APP_ROLES.length > 1 ? (
+        <div className="field">
+          <label htmlFor="loginType">Account type</label>
+          <select id="loginType" name="loginType" className="select" value={loginType} onChange={(e) => setLoginType(e.target.value)}>
+            {APP_ROLES.map((r) => (
+              <option key={r} value={r}>
+                {ROLE_LABEL[r]}
+              </option>
+            ))}
+          </select>
+        </div>
+      ) : (
+        <input type="hidden" name="loginType" value={loginType} />
+      )}
       <div className="field">
         <label htmlFor="username">Login ID</label>
         <input id="username" name="username" className="input" autoCapitalize="characters" maxLength={40} required />

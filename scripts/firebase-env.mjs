@@ -51,7 +51,7 @@ const { getFirestore } = await import("firebase-admin/firestore");
 try {
   const app = initializeApp({ credential: cert({ projectId: key.project_id, clientEmail: key.client_email, privateKey: key.private_key }) });
   await getFirestore(app).collection("superAdmins").limit(1).get();
-  console.log("Firestore connection OK. Set DATA_STORE=firebase in .env.local and restart the server.");
+  console.log("Firestore connection OK. Restart the dev server.");
 } catch (err) {
   const msg = String(err?.message ?? err);
   if (/NOT_FOUND|database .* does not exist/i.test(msg)) {

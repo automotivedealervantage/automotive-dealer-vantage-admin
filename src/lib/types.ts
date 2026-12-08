@@ -25,28 +25,46 @@ export interface DepartmentPasswords {
   admin?: string | null;
 }
 
+/** Dealer profile. Its login passwords live in `credentials/{code}`. */
 export interface Dealer extends BaseRecord {
   code: string;
   name: string;
   mobile: string;
   active: boolean;
-  passwords: DepartmentPasswords;
 }
 
+/** Branch profile (stored under its dealer). Its login passwords live in `credentials/{code}`. */
 export interface Branch extends BaseRecord {
   dealerId: string;
   code: string;
   name: string;
   mobile: string;
   active: boolean;
-  passwords: DepartmentPasswords;
 }
 
+/** Super Admin profile. Its password lives in `credentials/{username}`. */
 export interface SuperAdminUser extends BaseRecord {
   username: string;
-  passwordHash: string;
   mobile: string;
   active: boolean;
+}
+
+/**
+ * One login ID (document id = the normalized login ID, e.g. "SUPERADMIN",
+ * "DLR01", "DLR01-HQ"). Holds the role, the account it opens and the bcrypt
+ * password hashes: one per department for dealers and branches, one for the
+ * Super Admin. Login IDs are unique across all roles.
+ */
+export interface LoginCredential extends BaseRecord {
+  role: Role;
+  /** superAdmins / dealers / branches document id */
+  accountId: string;
+  dealerId: string;
+  branchId: string;
+  /** Dealer and branch logins */
+  passwords: DepartmentPasswords;
+  /** Super Admin login */
+  passwordHash: string | null;
 }
 
 /** Failed-login tracking, keyed by login identity (e.g. "BRANCH:BR01:SALES"). */
@@ -364,6 +382,7 @@ export interface CollectionMap {
   dealers: Dealer;
   branches: Branch;
   superAdmins: SuperAdminUser;
+  credentials: LoginCredential;
   loginGuards: LoginGuard;
   passwordResets: PasswordReset;
   customerTypes: CustomerType;

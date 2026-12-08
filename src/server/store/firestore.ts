@@ -1,17 +1,17 @@
 import "server-only";
-import { randomUUID } from "node:crypto";
 import { cert, getApp, getApps, initializeApp, type App } from "firebase-admin/app";
-import { getFirestore, type DocumentReference, type Firestore, type Query } from "firebase-admin/firestore";
+import { getFirestore, type DocumentReference, type Firestore, type Query, type QuerySnapshot, type Transaction } from "firebase-admin/firestore";
 import type { CollectionMap, CollectionName } from "@/lib/types";
+import { collectionPath, docPath, idForNew, PARENT_ID_FIELDS, ownerOfId, ROOT_COLLECTIONS, splitId } from "./paths";
 import type { DataStore, NewRecord, Where } from "./types";
 
 /**
- * Firestore implementation of the DataStore contract (DATA_STORE=firebase).
+ * Cloud Firestore implementation of the DataStore contract.
  *
  * Runs only on the server with a service account (Firebase Admin SDK), so
- * browsers never talk to Firestore directly; Firestore security rules should
- * deny all client access. Each record is one document whose id equals the
- * record's `id` field.
+ * browsers never talk to Firestore directly; the Firestore security rules
+ * deny all client access. Records are stored in the dealer > branch
+ * hierarchy described in ./paths.ts.
  */
 
 const APP_NAME = "adv-dms";
@@ -23,7 +23,7 @@ function firebaseApp(): App {
   // Env files and Vercel store the key with literal "\n"; restore real newlines.
   const privateKey = process.env.FIREBASE_PRIVATE_KEY?.replace(/\\n/g, "\n");
   if (!projectId || !clientEmail || !privateKey) {
-    throw new Error("DATA_STORE=firebase needs FIREBASE_PROJECT_ID, FIREBASE_CLIENT_EMAIL and FIREBASE_PRIVATE_KEY.");
+    throw new Error("Set FIREBASE_PROJECT_ID, FIREBASE_CLIENT_EMAIL and FIREBASE_PRIVATE_KEY (see .env.example).");
   }
   return initializeApp({ credential: cert({ projectId, clientEmail, privateKey }), projectId }, APP_NAME);
 }
@@ -41,63 +41,158 @@ declare global {
   var __advFirestoreConfigured: boolean | undefined;
 }
 
-function applyWhere<T>(query: Query, where?: Where<T>): Query {
+type AnyWhere = Record<string, unknown>;
+
+function matchesWhere(row: unknown, where?: AnyWhere): boolean {
+  if (!where) return true;
+  const r = row as Record<string, unknown>;
+  return Object.entries(where).every(([k, v]) => v === undefined || r[k] === v);
+}
+
+function withEquality(query: Query, where: AnyWhere): Query {
   let q = query;
-  if (!where) return q;
-  for (const [field, value] of Object.entries(where)) {
-    if (value !== undefined) q = q.where(field, "==", value);
-  }
+  for (const [field, value] of Object.entries(where)) if (value !== undefined) q = q.where(field, "==", value);
   return q;
 }
 
-function matchesWhere<T>(row: T, where?: Where<T>): boolean {
-  if (!where) return true;
-  return (Object.keys(where) as (keyof T)[]).every((k) => where[k] === undefined || row[k] === where[k]);
+function refOf(collection: CollectionName, id: string): DocumentReference | null {
+  const path = docPath(collection, id);
+  return path ? db().doc(path) : null;
 }
 
-function newRecord<C extends CollectionName>(input: NewRecord<CollectionMap[C]>): CollectionMap[C] {
+/**
+ * Turns a list() call into Firestore queries:
+ *  - branchId given             -> that branch's collection
+ *  - dealerId + branchId ""     -> the dealer-level collection only
+ *  - dealerId only              -> dealer level + every branch of the dealer
+ *  - a parent id (vehicleId...) -> the folder of that parent
+ *  - nothing                    -> collection group (all dealers; Super Admin views)
+ * Remaining equality filters run in Firestore for direct collections and in
+ * memory for collection-group scans (avoids extra indexes).
+ */
+async function plan(
+  collection: CollectionName,
+  where: AnyWhere | undefined,
+  run: (q: Query) => Promise<QuerySnapshot>,
+): Promise<{ queries: Query[]; memoryFilter: AnyWhere }> {
+  const w: AnyWhere = { ...(where ?? {}) };
+  for (const k of Object.keys(w)) if (w[k] === undefined) delete w[k];
+  const col = (path: string) => db().collection(path);
+
+  if (ROOT_COLLECTIONS.has(collection)) return { queries: [withEquality(col(collection), w)], memoryFilter: {} };
+
+  const dealerId = typeof w.dealerId === "string" ? w.dealerId : undefined;
+  const branchId = typeof w.branchId === "string" ? w.branchId : undefined;
+
+  if (collection === "branches") {
+    if (dealerId) {
+      if (splitId(dealerId)?.length !== 1) return { queries: [], memoryFilter: {} };
+      delete w.dealerId;
+      return { queries: [withEquality(col(collectionPath("branches", { dealerId, branchId: "" })), w)], memoryFilter: {} };
+    }
+    return { queries: [db().collectionGroup("branches")], memoryFilter: w };
+  }
+
+  if (branchId) {
+    const owner = ownerOfId("branches", branchId);
+    if (!owner || (dealerId && dealerId !== owner.dealerId)) return { queries: [], memoryFilter: {} };
+    delete w.branchId;
+    delete w.dealerId;
+    return { queries: [withEquality(col(collectionPath(collection, { dealerId: owner.dealerId, branchId })), w)], memoryFilter: {} };
+  }
+
+  if (dealerId) {
+    if (splitId(dealerId)?.length !== 1) return { queries: [], memoryFilter: {} };
+    delete w.dealerId;
+    const dealerOnly = branchId === "";
+    delete w.branchId;
+    const queries = [withEquality(col(collectionPath(collection, { dealerId, branchId: "" })), w)];
+    if (!dealerOnly) {
+      const branches = await run(col(collectionPath("branches", { dealerId, branchId: "" })).select());
+      for (const b of branches.docs) queries.push(withEquality(col(collectionPath(collection, { dealerId, branchId: b.id })), w));
+    }
+    return { queries, memoryFilter: {} };
+  }
+
+  for (const field of PARENT_ID_FIELDS) {
+    const parentId = w[field];
+    if (typeof parentId !== "string" || !parentId) continue;
+    const owner = ownerOfId("vehicles", parentId);
+    if (!owner) return { queries: [], memoryFilter: {} };
+    if (branchId === "" && owner.branchId) return { queries: [], memoryFilter: {} };
+    delete w.branchId;
+    return { queries: [withEquality(col(collectionPath(collection, owner)), w)], memoryFilter: {} };
+  }
+
+  return { queries: [db().collectionGroup(collection)], memoryFilter: w };
+}
+
+/** Keeps only documents stored where this layout expects them (ignores older flat test data). */
+function rowsOf<C extends CollectionName>(collection: C, snaps: QuerySnapshot[], memoryFilter: AnyWhere): CollectionMap[C][] {
+  const out: CollectionMap[C][] = [];
+  for (const snap of snaps) {
+    for (const d of snap.docs) {
+      if (docPath(collection, d.id) !== d.ref.path) continue;
+      const row = d.data() as CollectionMap[C];
+      if (matchesWhere(row, memoryFilter)) out.push(row);
+    }
+  }
+  return out;
+}
+
+function newRecord<C extends CollectionName>(collection: C, input: NewRecord<CollectionMap[C]>): CollectionMap[C] {
   const now = new Date().toISOString();
-  return { ...input, id: input.id ?? randomUUID(), createdAt: now, updatedAt: now } as CollectionMap[C];
+  const id = idForNew(collection, input as { id?: string; dealerId?: string; branchId?: string });
+  return { ...input, id, createdAt: now, updatedAt: now } as CollectionMap[C];
+}
+
+/** Owner fields decide where a record is stored, so they can never be changed by an update. */
+function checkOwnerUnchanged(collection: CollectionName, current: Record<string, unknown>, patch: Record<string, unknown>) {
+  for (const k of ["dealerId", "branchId"]) {
+    if (k in patch && patch[k] !== undefined && patch[k] !== current[k]) throw new Error(`${collection}: ${k} cannot be changed`);
+  }
 }
 
 class FirestoreStore implements DataStore {
   readonly kind = "firebase" as const;
 
-  private ref(collection: CollectionName, id: string): DocumentReference {
-    return db().collection(collection).doc(id);
-  }
-
   async list<C extends CollectionName>(collection: C, where?: Where<CollectionMap[C]>) {
-    const snap = await applyWhere(db().collection(collection), where).get();
-    return snap.docs.map((d) => d.data() as CollectionMap[C]);
+    const { queries, memoryFilter } = await plan(collection, where as AnyWhere, (q) => q.get());
+    const snaps = await Promise.all(queries.map((q) => q.get()));
+    return rowsOf(collection, snaps, memoryFilter);
   }
 
   async get<C extends CollectionName>(collection: C, id: string) {
-    if (!id) return null;
-    const snap = await this.ref(collection, id).get();
+    const ref = refOf(collection, id);
+    if (!ref) return null;
+    const snap = await ref.get();
     return snap.exists ? (snap.data() as CollectionMap[C]) : null;
   }
 
   async create<C extends CollectionName>(collection: C, input: NewRecord<CollectionMap[C]>) {
-    const record = newRecord<C>(input);
-    // create() fails if the id already exists (same as the local store).
-    await this.ref(collection, record.id).create(record);
+    const record = newRecord(collection, input);
+    // create() fails if the id already exists.
+    await refOf(collection, record.id)!.create(record);
     return record;
   }
 
   async update<C extends CollectionName>(collection: C, id: string, patch: Partial<Omit<CollectionMap[C], "id" | "createdAt">>) {
-    const ref = this.ref(collection, id);
+    const ref = refOf(collection, id);
+    if (!ref) throw new Error(`Record not found in ${collection}`);
     return db().runTransaction(async (t) => {
       const snap = await t.get(ref);
       if (!snap.exists) throw new Error(`Record not found in ${collection}`);
-      const updated = { ...(snap.data() as CollectionMap[C]), ...patch, id, updatedAt: new Date().toISOString() } as CollectionMap[C];
+      const current = snap.data() as Record<string, unknown>;
+      checkOwnerUnchanged(collection, current, patch as Record<string, unknown>);
+      const updated: Record<string, unknown> = { ...current, ...patch, id, updatedAt: new Date().toISOString() };
       t.set(ref, updated);
-      return updated;
+      return updated as unknown as CollectionMap[C];
     });
   }
 
   async remove<C extends CollectionName>(collection: C, id: string) {
-    await this.ref(collection, id).delete();
+    const ref = refOf(collection, id);
+    if (ref) await ref.delete();
   }
 
   /**
@@ -105,46 +200,47 @@ class FirestoreStore implements DataStore {
    * code reads and writes in any order. Writes are therefore buffered (and
    * visible to later reads in the same transaction) and applied together at
    * the end. Firestore retries the whole function if the data it read was
-   * changed by someone else meanwhile, so duplicate checks and running
-   * numbers stay correct across servers.
+   * changed meanwhile, so duplicate checks and running numbers stay correct.
    */
   transaction<R>(fn: (tx: DataStore) => Promise<R>): Promise<R> {
-    return db().runTransaction(async (t) => {
+    return db().runTransaction(async (t: Transaction) => {
       const buffer = new Map<string, { collection: CollectionName; id: string; record: unknown | null; isNew: boolean }>();
       const key = (c: CollectionName, id: string) => `${c}/${id}`;
-      const refOf = (c: CollectionName, id: string) => this.ref(c, id);
 
       async function readOne<C extends CollectionName>(c: C, id: string): Promise<CollectionMap[C] | null> {
         const buffered = buffer.get(key(c, id));
         if (buffered) return (buffered.record as CollectionMap[C] | null) ?? null;
-        if (!id) return null;
-        const snap = await t.get(refOf(c, id));
+        const ref = refOf(c, id);
+        if (!ref) return null;
+        const snap = await t.get(ref);
         return snap.exists ? (snap.data() as CollectionMap[C]) : null;
       }
 
       const tx: DataStore = {
         kind: "firebase",
         async list(c, where) {
-          const snap = await t.get(applyWhere(db().collection(c), where));
-          const rows = new Map(snap.docs.map((d) => [d.id, d.data()]));
+          const { queries, memoryFilter } = await plan(c, where as AnyWhere, (q) => t.get(q));
+          const snaps: QuerySnapshot[] = [];
+          for (const q of queries) snaps.push(await t.get(q));
+          const rows = new Map(rowsOf(c, snaps, memoryFilter).map((r) => [(r as { id: string }).id, r]));
           for (const entry of buffer.values()) {
             if (entry.collection !== c) continue;
-            if (entry.record === null || !matchesWhere(entry.record, where as Where<unknown>)) rows.delete(entry.id);
+            if (entry.record === null || !matchesWhere(entry.record, where as AnyWhere)) rows.delete(entry.id);
             else rows.set(entry.id, entry.record as never);
           }
           return [...rows.values()] as never;
         },
         get: (c, id) => readOne(c, id) as never,
         async create(c, input) {
-          const record = newRecord(input as never) as { id: string };
-          const existing = await readOne(c, record.id);
-          if (existing) throw new Error(`Duplicate id in ${c}`);
+          const record = newRecord(c, input as never) as { id: string };
+          if (await readOne(c, record.id)) throw new Error(`Duplicate id in ${c}`);
           buffer.set(key(c, record.id), { collection: c, id: record.id, record, isNew: true });
           return record as never;
         },
         async update(c, id, patch) {
           const current = await readOne(c, id);
           if (!current) throw new Error(`Record not found in ${c}`);
+          checkOwnerUnchanged(c, current as unknown as Record<string, unknown>, patch as Record<string, unknown>);
           const updated = { ...current, ...patch, id, updatedAt: new Date().toISOString() };
           const prev = buffer.get(key(c, id));
           buffer.set(key(c, id), { collection: c, id, record: updated, isNew: prev?.isNew ?? false });
@@ -160,6 +256,7 @@ class FirestoreStore implements DataStore {
       const result = await fn(tx);
       for (const entry of buffer.values()) {
         const ref = refOf(entry.collection, entry.id);
+        if (!ref) continue;
         if (entry.record === null) t.delete(ref);
         else if (entry.isNew) t.create(ref, entry.record as Record<string, unknown>);
         else t.set(ref, entry.record as Record<string, unknown>);

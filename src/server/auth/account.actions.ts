@@ -3,8 +3,7 @@
 import type { ActionState } from "@/lib/action-state";
 import { audit } from "@/server/audit";
 import { fail, guarded } from "@/server/common";
-import { getStore } from "@/server/store";
-import { findAccount, passwordHashFor } from "./accounts";
+import { findAccount, passwordHashFor, setPasswordFor } from "./accounts";
 import { AccessError, getSessionUser } from "./dal";
 import { hashPassword, passwordProblem, verifyPassword } from "./password";
 
@@ -27,12 +26,7 @@ export async function changePasswordAction(_prev: ActionState, formData: FormDat
     const ok = await verifyPassword(current, passwordHashFor(account, user.department));
     if (!ok) return fail({ currentPassword: "Current password is incorrect." });
 
-    const hash = await hashPassword(next);
-    const store = getStore();
-    const key = user.department === "SALES" ? "sales" : user.department === "SERVICE" ? "service" : "admin";
-    if (account.kind === "SUPER_ADMIN") await store.update("superAdmins", account.admin.id, { passwordHash: hash });
-    else if (account.kind === "DEALER") await store.update("dealers", account.dealer.id, { passwords: { ...account.dealer.passwords, [key]: hash } });
-    else await store.update("branches", account.branch.id, { passwords: { ...account.branch.passwords, [key]: hash } });
+    await setPasswordFor(account, user.department, await hashPassword(next));
     await audit(user, "password", "account", user.uid, `Password changed${user.department ? ` (${user.department})` : ""}`);
     return { ok: true, message: "Password changed. Use the new password next time you log in." };
   });

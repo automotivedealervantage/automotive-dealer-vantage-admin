@@ -13,10 +13,16 @@ import { branchSections, customerTypeSections, dealerSections } from "./admin";
 
 const CODE_RE = /^[A-Z0-9][A-Z0-9-]{1,29}$/;
 
-async function codeTaken(code: string, exceptId?: string): Promise<boolean> {
-  const store = getStore();
-  const [dealers, branches] = await Promise.all([store.list("dealers"), store.list("branches")]);
-  return [...dealers, ...branches].some((r) => r.id !== exceptId && normalizeCode(r.code) === code);
+const CODE_TAKEN = { error: "Please correct the highlighted fields.", fieldErrors: { code: "This ID is already used by another login." } };
+
+/** Login IDs are unique across Super Admin, dealers and branches: one `credentials/{ID}` each. */
+async function codeTaken(code: string): Promise<boolean> {
+  return !!(await getStore().get("credentials", normalizeCode(code)));
+}
+
+/** The login credential of a dealer or branch (created with it, in the same transaction). */
+async function credentialOf(code: string) {
+  return getStore().get("credentials", normalizeCode(code));
 }
 
 /** Hashes the entered department passwords; blank keeps the current one. */
@@ -50,11 +56,17 @@ export async function createDealerAction(_prev: ActionState, formData: FormData)
     if ("state" in parsed) return parsed.state;
     const v = parsed.values;
     if (!CODE_RE.test(v.code)) return { error: "Please correct the highlighted fields.", fieldErrors: { code: "Use 2-30 letters, numbers or -." } };
-    if (await codeTaken(v.code)) return { error: "Please correct the highlighted fields.", fieldErrors: { code: "This ID is already used by a dealer or branch." } };
+    if (await codeTaken(v.code)) return CODE_TAKEN;
     const pw = await passwordsFrom(v);
     if ("state" in pw) return pw.state;
     if (!pw.changed.length) return { error: "Set at least one department password so the dealer can log in." };
-    const dealer = await getStore().create("dealers", { code: v.code, name: v.name, mobile: v.mobile, active: true, passwords: pw.passwords });
+    const loginId = normalizeCode(v.code);
+    const dealer = await getStore().transaction(async (tx) => {
+      if (await tx.get("credentials", loginId)) throw new RuleError("This ID is already used by another login.");
+      const created = await tx.create("dealers", { code: loginId, name: v.name, mobile: v.mobile, active: true });
+      await tx.create("credentials", { id: loginId, role: "DEALER", accountId: created.id, dealerId: created.id, branchId: "", passwords: pw.passwords, passwordHash: null });
+      return created;
+    });
     id = dealer.id;
     await audit(user, "create", "dealer", dealer.id, `Created dealer ${v.code} (${v.name}); logins: ${pw.changed.join(", ")}`, { dealerId: dealer.id, branchId: "" });
     return { ok: true };
@@ -72,10 +84,15 @@ export async function updateDealerAction(id: string, _prev: ActionState, formDat
     const parsed = parseForm(dealerSections(true), formData);
     if ("state" in parsed) return parsed.state;
     const v = parsed.values;
-    const pw = await passwordsFrom(v, dealer.passwords);
+    const credential = await credentialOf(dealer.code);
+    const pw = await passwordsFrom(v, credential?.passwords);
     if ("state" in pw) return pw.state;
-    const patch = { name: v.name, mobile: v.mobile, active: v.active === "Active", passwords: pw.passwords };
-    await store.update("dealers", id, patch);
+    const patch = { name: v.name, mobile: v.mobile, active: v.active === "Active" };
+    await store.transaction(async (tx) => {
+      await tx.update("dealers", id, patch);
+      if (credential) await tx.update("credentials", credential.id, { passwords: pw.passwords });
+      else await tx.create("credentials", { id: normalizeCode(dealer.code), role: "DEALER", accountId: id, dealerId: id, branchId: "", passwords: pw.passwords, passwordHash: null });
+    });
     const summary = [changedFields(dealer, { name: patch.name, mobile: patch.mobile, active: patch.active }), pw.changed.length ? `Password changed: ${pw.changed.join(", ")}` : ""].filter(Boolean).join("; ");
     await audit(user, "update", "dealer", id, `${dealer.code}: ${summary}`, { dealerId: id, branchId: "" });
     return { ok: true, message: patch.active ? "Dealer saved." : "Dealer saved. It is inactive: its users can no longer log in." };
@@ -94,11 +111,17 @@ export async function createBranchAction(_prev: ActionState, formData: FormData)
     const dealer = dealerId ? await store.get("dealers", dealerId) : null;
     if (!dealer) return { error: "Please correct the highlighted fields.", fieldErrors: { dealerId: "Select a dealer." } };
     if (!CODE_RE.test(v.code)) return { error: "Please correct the highlighted fields.", fieldErrors: { code: "Use 2-30 letters, numbers or -." } };
-    if (await codeTaken(v.code)) return { error: "Please correct the highlighted fields.", fieldErrors: { code: "This ID is already used by a dealer or branch." } };
+    if (await codeTaken(v.code)) return CODE_TAKEN;
     const pw = await passwordsFrom(v);
     if ("state" in pw) return pw.state;
     if (!pw.changed.length) return { error: "Set at least one department password so the branch can log in." };
-    const branch = await store.create("branches", { dealerId: dealer.id, code: v.code, name: v.name, mobile: v.mobile, active: true, passwords: pw.passwords });
+    const loginId = normalizeCode(v.code);
+    const branch = await store.transaction(async (tx) => {
+      if (await tx.get("credentials", loginId)) throw new RuleError("This ID is already used by another login.");
+      const created = await tx.create("branches", { dealerId: dealer.id, code: loginId, name: v.name, mobile: v.mobile, active: true });
+      await tx.create("credentials", { id: loginId, role: "BRANCH", accountId: created.id, dealerId: dealer.id, branchId: created.id, passwords: pw.passwords, passwordHash: null });
+      return created;
+    });
     id = branch.id;
     await audit(user, "create", "branch", branch.id, `Created branch ${v.code} (${v.name}) under ${dealer.code}`, { dealerId: dealer.id, branchId: branch.id });
     return { ok: true };
@@ -116,10 +139,15 @@ export async function updateBranchAction(id: string, _prev: ActionState, formDat
     const parsed = parseForm(branchSections(true), formData);
     if ("state" in parsed) return parsed.state;
     const v = parsed.values;
-    const pw = await passwordsFrom(v, branch.passwords);
+    const credential = await credentialOf(branch.code);
+    const pw = await passwordsFrom(v, credential?.passwords);
     if ("state" in pw) return pw.state;
-    const patch = { name: v.name, mobile: v.mobile, active: v.active === "Active", passwords: pw.passwords };
-    await store.update("branches", id, patch);
+    const patch = { name: v.name, mobile: v.mobile, active: v.active === "Active" };
+    await store.transaction(async (tx) => {
+      await tx.update("branches", id, patch);
+      if (credential) await tx.update("credentials", credential.id, { passwords: pw.passwords });
+      else await tx.create("credentials", { id: normalizeCode(branch.code), role: "BRANCH", accountId: id, dealerId: branch.dealerId, branchId: id, passwords: pw.passwords, passwordHash: null });
+    });
     const summary = [changedFields(branch, { name: patch.name, mobile: patch.mobile, active: patch.active }), pw.changed.length ? `Password changed: ${pw.changed.join(", ")}` : ""].filter(Boolean).join("; ");
     await audit(user, "update", "branch", id, `${branch.code}: ${summary}`, { dealerId: branch.dealerId, branchId: id });
     return { ok: true, message: "Branch saved." };
@@ -159,4 +187,137 @@ export async function toggleCustomerTypesAction(ids: string[]): Promise<ActionSt
 
 export async function deleteCustomerTypesAction(ids: string[]): Promise<ActionState> {
   return deleteRecords("customerTypes", ids, "customer type", (c) => c.name);
+}
+
+/* ---------- Dealer / branch status and delete (Super Admin) ---------- */
+
+/** Collections holding a dealer's or branch's working data. While any exist, the account can only be made inactive. */
+const DATA_COLLECTIONS = [
+  ["vehicles", "vehicle"],
+  ["claims", "warranty/FSC claim"],
+  ["otherClaims", "other claim"],
+  ["accidentClaims", "accident claim"],
+  ["tat", "TAT job"],
+  ["serviceVehicles", "service tracker vehicle"],
+  ["creditBills", "credit bill"],
+  ["motorChassis", "motor/chassis case"],
+  ["supportTickets", "support ticket"],
+  ["emailLogs", "email log"],
+] as const;
+
+/** e.g. ["3 vehicle(s)", "1 TAT job(s)"] for records linked to the dealer or branch. */
+async function linkedData(field: "dealerId" | "branchId", id: string): Promise<string[]> {
+  const store = getStore();
+  const counts = await Promise.all(
+    DATA_COLLECTIONS.map(async ([collection, label]) => {
+      const rows = await store.list(collection, { [field]: id } as never);
+      return rows.length ? `${rows.length} ${label}(s)` : "";
+    }),
+  );
+  return counts.filter(Boolean);
+}
+
+function cleanIds(ids: string[]): string[] {
+  return [...new Set((Array.isArray(ids) ? ids : []).filter((id) => typeof id === "string" && id.length > 0 && id.length < 80))].slice(0, 200);
+}
+
+function summary(done: number, what: string, blocked: string[]): ActionState {
+  if (!blocked.length) return { ok: true, message: `${done} ${what}.` };
+  const text = `${done ? `${done} ${what}. ` : ""}Not deleted: ${blocked.join(" ")}`;
+  return done ? { ok: true, message: text } : { error: text };
+}
+
+export async function setDealersActiveAction(active: boolean, ids: string[]): Promise<ActionState> {
+  return guarded(async () => {
+    const user = await assertSuperAdmin();
+    const store = getStore();
+    let n = 0;
+    for (const id of cleanIds(ids)) {
+      const dealer = await store.get("dealers", id);
+      if (!dealer || dealer.active === active) continue;
+      await store.update("dealers", id, { active });
+      await audit(user, "status", "dealer", id, `${dealer.code}: ${active ? "activated" : "deactivated"}`, { dealerId: id, branchId: "" });
+      n++;
+    }
+    return { ok: true, message: `${n} dealer(s) ${active ? "activated" : "deactivated"}.${active ? "" : " Their users (and all their branches) can no longer log in."}` };
+  });
+}
+
+export async function setBranchesActiveAction(active: boolean, ids: string[]): Promise<ActionState> {
+  return guarded(async () => {
+    const user = await assertSuperAdmin();
+    const store = getStore();
+    let n = 0;
+    for (const id of cleanIds(ids)) {
+      const branch = await store.get("branches", id);
+      if (!branch || branch.active === active) continue;
+      await store.update("branches", id, { active });
+      await audit(user, "status", "branch", id, `${branch.code}: ${active ? "activated" : "deactivated"}`, { dealerId: branch.dealerId, branchId: id });
+      n++;
+    }
+    return { ok: true, message: `${n} branch(es) ${active ? "activated" : "deactivated"}.${active ? "" : " Their users can no longer log in."}` };
+  });
+}
+
+/** Deletes branches that have no working data yet (with their customer types). Others must be made inactive. */
+export async function deleteBranchesAction(ids: string[]): Promise<ActionState> {
+  return guarded(async () => {
+    const user = await assertSuperAdmin();
+    const store = getStore();
+    const blocked: string[] = [];
+    let done = 0;
+    for (const id of cleanIds(ids)) {
+      const branch = await store.get("branches", id);
+      if (!branch) continue;
+      const linked = await linkedData("branchId", id);
+      if (linked.length) {
+        blocked.push(`${branch.code} has ${linked.join(", ")}; make it Inactive instead.`);
+        continue;
+      }
+      const [types, credential] = await Promise.all([store.list("customerTypes", { branchId: id }), credentialOf(branch.code)]);
+      await store.transaction(async (tx) => {
+        for (const t of types) await tx.remove("customerTypes", t.id);
+        if (credential?.branchId === id) await tx.remove("credentials", credential.id);
+        await tx.remove("branches", id);
+        await audit(user, "delete", "branch", id, `Deleted branch ${branch.code} (${branch.name})`, { dealerId: branch.dealerId, branchId: id }, tx);
+      });
+      done++;
+    }
+    return summary(done, "branch(es) deleted", blocked);
+  });
+}
+
+/** Deletes dealers that have no branches and no working data yet. Others must be made inactive. */
+export async function deleteDealersAction(ids: string[]): Promise<ActionState> {
+  return guarded(async () => {
+    const user = await assertSuperAdmin();
+    const store = getStore();
+    const blocked: string[] = [];
+    let done = 0;
+    for (const id of cleanIds(ids)) {
+      const dealer = await store.get("dealers", id);
+      if (!dealer) continue;
+      const branches = await store.list("branches", { dealerId: id });
+      const linked = await linkedData("dealerId", id);
+      if (branches.length || linked.length) {
+        const parts = [branches.length ? `${branches.length} branch(es)` : "", ...linked].filter(Boolean);
+        blocked.push(`${dealer.code} has ${parts.join(", ")}; delete empty branches first or make it Inactive.`);
+        continue;
+      }
+      const [types, settings, credential] = await Promise.all([
+        store.list("customerTypes", { dealerId: id }),
+        store.list("emailSettings", { dealerId: id }),
+        credentialOf(dealer.code),
+      ]);
+      await store.transaction(async (tx) => {
+        for (const t of types) await tx.remove("customerTypes", t.id);
+        for (const s of settings) await tx.remove("emailSettings", s.id);
+        if (credential?.role === "DEALER" && credential.dealerId === id) await tx.remove("credentials", credential.id);
+        await tx.remove("dealers", id);
+        await audit(user, "delete", "dealer", id, `Deleted dealer ${dealer.code} (${dealer.name})`, { dealerId: id, branchId: "" }, tx);
+      });
+      done++;
+    }
+    return summary(done, "dealer(s) deleted", blocked);
+  });
 }

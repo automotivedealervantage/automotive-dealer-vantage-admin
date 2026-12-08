@@ -62,13 +62,20 @@ export const dealerColumns: Column[] = [
   { key: "status", label: "Status", type: "badge" },
 ];
 
-function loginsLabel(p: { sales?: string | null; service?: string | null; admin?: string | null }): string {
+function loginsLabel(p: { sales?: string | null; service?: string | null; admin?: string | null } | undefined): string {
+  if (!p) return "None";
   return [p.sales && "Sales", p.service && "Service", p.admin && "Admin"].filter(Boolean).join(", ") || "None";
+}
+
+/** Department passwords per dealer/branch id, from the `credentials` registry. */
+async function passwordsByAccount() {
+  const credentials = await getStore().list("credentials");
+  return new Map(credentials.filter((c) => c.role !== "SUPER_ADMIN").map((c) => [c.accountId, c.passwords]));
 }
 
 export async function listDealers(sp: SP): Promise<Row[]> {
   const store = getStore();
-  const [dealers, branches] = await Promise.all([store.list("dealers"), store.list("branches")]);
+  const [dealers, branches, passwords] = await Promise.all([store.list("dealers"), store.list("branches"), passwordsByAccount()]);
   return dealers
     .filter((d) => matches(sp.q, d.code, d.name, d.mobile))
     .filter((d) => !sp.status || (sp.status === "Active") === d.active)
@@ -80,7 +87,7 @@ export async function listDealers(sp: SP): Promise<Row[]> {
       name: d.name,
       mobile: d.mobile,
       branches: branches.filter((b) => b.dealerId === d.id).length,
-      logins: loginsLabel(d.passwords),
+      logins: loginsLabel(passwords.get(d.id)),
       status: d.active ? "Active" : "Inactive",
     }));
 }
@@ -96,7 +103,7 @@ export const branchColumns: Column[] = [
 
 export async function listBranches(sp: SP): Promise<Row[]> {
   const store = getStore();
-  const [dealers, branches] = await Promise.all([store.list("dealers"), store.list("branches")]);
+  const [dealers, branches, passwords] = await Promise.all([store.list("dealers"), store.list("branches"), passwordsByAccount()]);
   const dealerName = new Map(dealers.map((d) => [d.id, d.name]));
   return branches
     .filter((b) => !sp.dealer || b.dealerId === sp.dealer)
@@ -110,7 +117,7 @@ export async function listBranches(sp: SP): Promise<Row[]> {
       name: b.name,
       dealer: dealerName.get(b.dealerId) ?? "—",
       mobile: b.mobile,
-      logins: loginsLabel(b.passwords),
+      logins: loginsLabel(passwords.get(b.id)),
       status: b.active ? "Active" : "Inactive",
     }));
 }

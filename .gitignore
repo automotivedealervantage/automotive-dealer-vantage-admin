@@ -12,9 +12,6 @@ next-env.d.ts
 .env*.local
 !.env.example
 
-# local demo data store and generated demo logins (never commit)
-/.data/
-
 # vercel
 .vercel
 
@@ -27,7 +24,9 @@ Thumbs.db
 AGENTS.md
 CLAUDE.md
 
-# Firebase service-account keys (never commit)
+# Secrets: never commit (Firebase service-account keys, credentials, local data)
 *firebase-adminsdk*.json
 *service-account*.json
 /.secrets/
+/.data/
+*.pem

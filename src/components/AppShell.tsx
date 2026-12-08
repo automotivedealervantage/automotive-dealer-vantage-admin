@@ -25,13 +25,11 @@ export function AppShell({
   nav,
   user,
   logout,
-  demo,
   children,
 }: {
   nav: NavGroup[];
   user: ShellUser;
   logout: () => Promise<void>;
-  demo: boolean;
   children: ReactNode;
 }) {
   const pathname = usePathname();
@@ -86,11 +84,6 @@ export function AppShell({
       {open && <div className="modal-backdrop" style={{ zIndex: 40, background: "rgba(7,26,51,.35)" }} onClick={() => setOpen(false)} aria-hidden="true" />}
 
       <div className="main">
-        {demo && (
-          <div className="demo-banner">
-            Demo data mode: all records shown are sample data. Firebase is not connected yet, so changes are saved locally only.
-          </div>
-        )}
         <header className="topbar">
           <button type="button" className="btn btn-ghost btn-icon menu-btn" aria-label="Open menu" aria-expanded={open} onClick={() => setOpen((v) => !v)}>
             <Icon name={open ? "close" : "menu"} size={20} />

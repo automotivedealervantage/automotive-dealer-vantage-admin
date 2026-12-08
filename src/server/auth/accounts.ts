@@ -1,44 +1,68 @@
 import "server-only";
+import { roleAllowedHere } from "@/lib/app";
 import type { SessionUser } from "@/lib/permissions";
-import type { Branch, Dealer, Department, SuperAdminUser } from "@/lib/types";
+import type { Branch, Dealer, Department, LoginCredential, SuperAdminUser } from "@/lib/types";
 import { normalizeCode } from "@/lib/format";
 import { getStore } from "@/server/store";
+import { validRootId } from "@/server/store/paths";
 import { ensureSuperAdmin } from "./superadmin";
 
 export type LoginType = "SUPER_ADMIN" | "DEALER" | "BRANCH";
 
 export type Account =
-  | { kind: "SUPER_ADMIN"; admin: SuperAdminUser }
-  | { kind: "DEALER"; dealer: Dealer }
-  | { kind: "BRANCH"; branch: Branch; dealer: Dealer };
+  | { kind: "SUPER_ADMIN"; credential: LoginCredential; admin: SuperAdminUser }
+  | { kind: "DEALER"; credential: LoginCredential; dealer: Dealer }
+  | { kind: "BRANCH"; credential: LoginCredential; branch: Branch; dealer: Dealer };
 
-/** Finds an ACTIVE account for the chosen login type and ID (case-insensitive). */
+/**
+ * Finds an ACTIVE account for the chosen login type and ID (case-insensitive).
+ * Every login ID has one document in `credentials/{LOGIN_ID}`; it names the
+ * role and the profile it opens. Only roles served by this app are accepted.
+ */
 export async function findAccount(loginType: LoginType, rawId: string): Promise<Account | null> {
+  if (!roleAllowedHere(loginType)) return null;
   const id = normalizeCode(rawId);
-  if (!id) return null;
+  if (!id || !validRootId(id)) return null;
+  if (loginType === "SUPER_ADMIN") await ensureSuperAdmin();
   const store = getStore();
-  if (loginType === "SUPER_ADMIN") {
-    await ensureSuperAdmin();
-    const admin = (await store.list("superAdmins")).find((a) => normalizeCode(a.username) === id);
-    return admin?.active ? { kind: "SUPER_ADMIN", admin } : null;
+  const credential = await store.get("credentials", id);
+  if (!credential || credential.role !== loginType) return null;
+
+  if (credential.role === "SUPER_ADMIN") {
+    const admin = await store.get("superAdmins", credential.accountId);
+    return admin?.active ? { kind: "SUPER_ADMIN", credential, admin } : null;
   }
-  if (loginType === "DEALER") {
-    const dealer = (await store.list("dealers")).find((d) => normalizeCode(d.code) === id);
-    return dealer?.active ? { kind: "DEALER", dealer } : null;
-  }
-  const branch = (await store.list("branches")).find((b) => normalizeCode(b.code) === id);
-  if (!branch?.active) return null;
-  const dealer = await store.get("dealers", branch.dealerId);
-  return dealer?.active ? { kind: "BRANCH", branch, dealer } : null;
+  const dealer = await store.get("dealers", credential.dealerId);
+  if (!dealer?.active) return null;
+  if (credential.role === "DEALER") return { kind: "DEALER", credential, dealer };
+  const branch = await store.get("branches", credential.branchId);
+  if (!branch?.active || branch.dealerId !== dealer.id) return null;
+  return { kind: "BRANCH", credential, branch, dealer };
+}
+
+function departmentKey(department: Department | null): "sales" | "service" | "admin" | null {
+  if (department === "SALES") return "sales";
+  if (department === "SERVICE") return "service";
+  if (department === "ADMIN") return "admin";
+  return null;
 }
 
 export function passwordHashFor(account: Account, department: Department | null): string | null {
-  if (account.kind === "SUPER_ADMIN") return account.admin.passwordHash;
-  const pw = account.kind === "DEALER" ? account.dealer.passwords : account.branch.passwords;
-  if (department === "SALES") return pw.sales ?? null;
-  if (department === "SERVICE") return pw.service ?? null;
-  if (department === "ADMIN") return pw.admin ?? null;
-  return null;
+  if (account.kind === "SUPER_ADMIN") return account.credential.passwordHash ?? null;
+  const key = departmentKey(department);
+  return key ? account.credential.passwords?.[key] ?? null : null;
+}
+
+/** Stores a new password hash for the account (and department) in its credential document. */
+export async function setPasswordFor(account: Account, department: Department | null, hash: string): Promise<void> {
+  const store = getStore();
+  if (account.kind === "SUPER_ADMIN") {
+    await store.update("credentials", account.credential.id, { passwordHash: hash });
+    return;
+  }
+  const key = departmentKey(department);
+  if (!key) throw new Error("Department is required.");
+  await store.update("credentials", account.credential.id, { passwords: { ...account.credential.passwords, [key]: hash } });
 }
 
 export function mobileFor(account: Account): string {

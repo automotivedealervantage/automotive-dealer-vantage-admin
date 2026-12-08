@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Image from "next/image";
 import { LoginForm } from "@/components/auth/LoginForm";
 import { LoginHero } from "@/components/auth/LoginHero";
+import { APP_KIND } from "@/lib/app";
 
 export const metadata: Metadata = { title: "Login" };
 
@@ -12,7 +13,9 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
     : sp.expired
       ? ({ kind: "info", text: "Your session has ended. Please log in again." } as const)
       : undefined;
-  const website = process.env.NEXT_PUBLIC_WEBSITE_URL;
+  const isAdmin = APP_KIND === "admin";
+  // Website: its own home page. Admin panel: the website URL, if configured.
+  const website = process.env.NEXT_PUBLIC_WEBSITE_URL || (isAdmin ? "" : "/");
 
   return (
     <main className="login">
@@ -20,9 +23,9 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
       <section className="login-panel">
         <div className="login-card">
           <Image className="logo" src="/brand/adv-logo.webp" alt="Automotive Dealer Vantage Management" width={640} height={235} priority />
-          <p className="kicker">Secure portal</p>
+          <p className="kicker">{isAdmin ? "Super Admin panel" : "Secure portal"}</p>
           <h2>Welcome Back</h2>
-          <p className="sub">Sign in to your dealership workspace</p>
+          <p className="sub">{isAdmin ? "Manage all dealers, branches and their logins" : "Sign in to your dealership workspace"}</p>
           <LoginForm notice={notice} />
           {website && (
             <p style={{ textAlign: "center", marginTop: 16, fontSize: 12.5 }}>

@@ -2,14 +2,13 @@
   "name": "automotive-dealer-vantage-admin",
   "version": "1.0.0",
   "private": true,
-  "description": "Automotive Dealer Vantage Management - DMS admin panel (Super Admin, Dealer, Branch)",
+  "description": "Automotive Dealer Vantage Management: Super Admin panel (admin subdomain)",
   "scripts": {
     "dev": "next dev -p 3001",
     "build": "next build",
     "start": "next start -p 3001",
     "lint": "eslint .",
     "typecheck": "tsc --noEmit",
-    "reset-demo": "node -e \"require('fs').rmSync('.data',{recursive:true,force:true});console.log('Demo data removed. It is re-created on next start.')\"",
     "firebase:env": "node scripts/firebase-env.mjs"
   },
   "dependencies": {

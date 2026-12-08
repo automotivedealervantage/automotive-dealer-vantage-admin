@@ -1,9 +1,10 @@
 import "server-only";
 import { cookies } from "next/headers";
 import { jwtVerify, SignJWT } from "jose";
+import { roleAllowedHere, SESSION_AUDIENCE, SESSION_COOKIE } from "@/lib/app";
 import type { SessionUser } from "@/lib/permissions";
 
-export const SESSION_COOKIE = "adv_session";
+export { SESSION_COOKIE };
 
 function secretKey(): Uint8Array {
   const secret = process.env.SESSION_SECRET ?? "";
@@ -24,8 +25,8 @@ export async function signSession(user: SessionUser): Promise<{ token: string; e
     .setProtectedHeader({ alg: "HS256" })
     .setIssuedAt()
     .setExpirationTime(expires)
-    .setIssuer("adv-dms")
-    .setAudience("adv-dms")
+    .setIssuer(SESSION_AUDIENCE)
+    .setAudience(SESSION_AUDIENCE)
     .sign(secretKey());
   return { token, expires };
 }
@@ -35,11 +36,11 @@ export async function readSessionToken(token: string | undefined): Promise<(Sess
   try {
     const { payload } = await jwtVerify(token, secretKey(), {
       algorithms: ["HS256"],
-      issuer: "adv-dms",
-      audience: "adv-dms",
+      issuer: SESSION_AUDIENCE,
+      audience: SESSION_AUDIENCE,
     });
     const user = payload.user as SessionUser | undefined;
-    if (!user || !user.uid || !user.role) return null;
+    if (!user || !user.uid || !roleAllowedHere(user.role)) return null;
     return { ...user, iat: payload.iat ?? 0 };
   } catch {
     return null;

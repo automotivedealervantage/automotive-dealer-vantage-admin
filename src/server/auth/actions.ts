@@ -5,11 +5,12 @@ import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import type { ActionState } from "@/lib/action-state";
-import { digits, maskMobile } from "@/lib/format";
+import { digits } from "@/lib/format";
 import type { Department } from "@/lib/types";
 import { audit } from "@/server/audit";
 import { getStore } from "@/server/store";
-import { findAccount, mobileFor, passwordHashFor, sessionUserFor, type Account, type LoginType } from "./accounts";
+import { APP_ROLES } from "@/lib/app";
+import { findAccount, mobileFor, passwordHashFor, sessionUserFor, setPasswordFor, type Account, type LoginType } from "./accounts";
 import { getSessionUser } from "./dal";
 import { hashPassword, passwordProblem, verifyPassword } from "./password";
 import { createSession, deleteSession } from "./session";
@@ -22,7 +23,7 @@ const OTP_MAX_ATTEMPTS = 5;
 const RESET_COOKIE = "adv_reset";
 
 const loginSchema = z.object({
-  loginType: z.enum(["SUPER_ADMIN", "DEALER", "BRANCH"]),
+  loginType: z.enum(["SUPER_ADMIN", "DEALER", "BRANCH"]).refine((t) => APP_ROLES.includes(t), "This login is not available here."),
   username: z.string().trim().min(1, "Enter your ID.").max(40),
   department: z.enum(["SALES", "SERVICE", "ADMIN"]).optional(),
   password: z.string().min(1, "Enter your password.").max(128),
@@ -110,7 +111,7 @@ export async function logoutAction(): Promise<void> {
 
 /** Login page helper: shows the dealer/branch name for an entered ID (client feature). */
 export async function lookupIdentity(loginType: string, username: string): Promise<{ found: boolean; label?: string }> {
-  if (!["SUPER_ADMIN", "DEALER", "BRANCH"].includes(loginType)) return { found: false };
+  if (!(APP_ROLES as readonly string[]).includes(loginType)) return { found: false };
   const id = String(username ?? "").trim();
   if (!id || id.length > 40) return { found: false };
   const account = await findAccount(loginType as LoginType, id).catch(() => null);
@@ -133,7 +134,7 @@ function identityString(loginType: LoginType, username: string, department: Depa
 }
 
 const requestSchema = z.object({
-  loginType: z.enum(["SUPER_ADMIN", "DEALER", "BRANCH"]),
+  loginType: z.enum(["SUPER_ADMIN", "DEALER", "BRANCH"]).refine((t) => APP_ROLES.includes(t), "This login is not available here."),
   username: z.string().trim().min(1, "Enter your ID.").max(40),
   department: z.enum(["SALES", "SERVICE", "ADMIN"]).optional(),
   mobile: z.string().trim().min(10, "Enter the registered 10-digit mobile number."),
@@ -150,6 +151,12 @@ export async function requestOtpAction(_prev: ActionState, formData: FormData): 
   const { loginType, username } = parsed.data;
   const department = loginType === "SUPER_ADMIN" ? null : parsed.data.department ?? null;
   if (loginType !== "SUPER_ADMIN" && !department) return { error: "Select the department whose password you want to reset." };
+
+  // No SMS provider is connected yet, so an OTP could not be delivered.
+  // Answer the same way for every ID (no account probing).
+  if (!process.env.SMS_PROVIDER) {
+    return { ok: false, error: "SMS delivery is not configured yet. Please contact Super Admin to reset your password." };
+  }
 
   const generic: ActionState = {
     ok: true,
@@ -177,13 +184,9 @@ export async function requestOtpAction(_prev: ActionState, formData: FormData): 
     maxAge: OTP_MINUTES * 60,
   });
 
-  // No SMS provider is connected yet. In the local demo store the OTP is
-  // shown on screen (like the client's development OTP); otherwise the user
-  // is told to contact Super Admin.
-  if (store.kind === "local") {
-    return { ...generic, message: `Demo mode: SMS is not connected, so the OTP for ${maskMobile(mobile)} is shown here.`, data: { devOtp: otp, step: "verify" } };
-  }
-  return { ok: false, error: "SMS delivery is not configured yet. Please contact Super Admin to reset your password." };
+  // TODO(SMS): send `otp` to the registered mobile through the SMS provider.
+  void otp;
+  return generic;
 }
 
 const verifySchema = z.object({
@@ -221,17 +224,7 @@ export async function resetPasswordAction(_prev: ActionState, formData: FormData
   const account = await findAccount(loginType, username);
   if (!account) return { error: "Account is no longer active. Contact Super Admin." };
 
-  const hash = await hashPassword(password);
-  if (account.kind === "SUPER_ADMIN") {
-    await store.update("superAdmins", account.admin.id, { passwordHash: hash });
-  } else {
-    const key = department === "SALES" ? "sales" : department === "SERVICE" ? "service" : "admin";
-    if (account.kind === "DEALER") {
-      await store.update("dealers", account.dealer.id, { passwords: { ...account.dealer.passwords, [key]: hash } });
-    } else {
-      await store.update("branches", account.branch.id, { passwords: { ...account.branch.passwords, [key]: hash } });
-    }
-  }
+  await setPasswordFor(account, department, await hashPassword(password));
   await store.update("passwordResets", reset.id, { used: true });
   await clearGuard(guardKey(loginType, username));
   cookieStore.delete({ name: RESET_COOKIE, path: "/forgot-password" });

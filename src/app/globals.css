@@ -319,14 +319,6 @@ img {
   max-width: 1600px;
   width: 100%;
 }
-.demo-banner {
-  background: #fff7e6;
-  color: #7a4a00;
-  border-bottom: 1px solid #f3d9a4;
-  padding: 6px 24px;
-  font-size: 12.5px;
-}
-
 /* ---------- Page header ---------- */
 .page-header {
   display: flex;

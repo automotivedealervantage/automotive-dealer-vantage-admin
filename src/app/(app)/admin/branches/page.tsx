@@ -5,6 +5,7 @@ import { ButtonLink, Card, PageHeader, Stats } from "@/components/ui";
 import { requireModule } from "@/server/auth/dal";
 import { readSP } from "@/server/common";
 import { branchColumns, listBranches } from "@/server/modules/admin";
+import { deleteBranchesAction, setBranchesActiveAction } from "@/server/modules/admin.actions";
 import { scopeOptions } from "@/server/scope";
 
 export const metadata: Metadata = { title: "Branches" };
@@ -18,7 +19,7 @@ export default async function BranchesPage({ searchParams }: { searchParams: Pro
     <>
       <PageHeader
         title="Branches"
-        description="Branch accounts under each dealer. Branch users only ever see their own branch's data."
+        description="Branch accounts under each dealer. Branch users only ever see their own branch's data. Tick rows to activate, deactivate or delete (only branches with no data can be deleted)."
         actions={
           <>
             <ButtonLink href={`/api/export/branches${queryString(sp)}`} icon="download">
@@ -47,7 +48,16 @@ export default async function BranchesPage({ searchParams }: { searchParams: Pro
             search="Branch ID, name or mobile"
             selects={[{ name: "status", label: "Status", options: ["Active", "Inactive"] }]}
           />
-        <DataTable columns={branchColumns} rows={rows} />
+        <DataTable
+          columns={branchColumns}
+          rows={rows}
+          deleteAction={deleteBranchesAction}
+          deleteLabel="branches"
+          bulkActions={[
+            { label: "Activate", icon: "check", variant: "success", action: setBranchesActiveAction.bind(null, true) },
+            { label: "Deactivate", icon: "lock", action: setBranchesActiveAction.bind(null, false), confirm: "Deactivate {n} branch(es)? Their users will no longer be able to log in." },
+          ]}
+        />
       </Card>
     </>
   );

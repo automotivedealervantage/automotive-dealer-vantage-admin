@@ -7,7 +7,7 @@ import { valuesFrom } from "@/lib/forms";
 import { requireModule } from "@/server/auth/dal";
 import { readSP } from "@/server/common";
 import { branchColumns, dealerSections, listBranches } from "@/server/modules/admin";
-import { updateDealerAction } from "@/server/modules/admin.actions";
+import { deleteBranchesAction, setBranchesActiveAction, updateDealerAction } from "@/server/modules/admin.actions";
 import { getStore } from "@/server/store";
 
 export const metadata: Metadata = { title: "Dealer" };
@@ -48,7 +48,18 @@ export default async function DealerPage({ params, searchParams }: { params: Pro
             </ButtonLink>
           }
         >
-          <DataTable columns={branchColumns} rows={branches} emptyText="This dealer has no branches yet." initialPageSize={10} />
+          <DataTable
+            columns={branchColumns}
+            rows={branches}
+            emptyText="This dealer has no branches yet."
+            initialPageSize={10}
+            deleteAction={deleteBranchesAction}
+            deleteLabel="branches"
+            bulkActions={[
+              { label: "Activate", icon: "check", variant: "success", action: setBranchesActiveAction.bind(null, true) },
+              { label: "Deactivate", icon: "lock", action: setBranchesActiveAction.bind(null, false), confirm: "Deactivate {n} branch(es)? Their users will no longer be able to log in." },
+            ]}
+          />
         </Card>
       </div>
     </>

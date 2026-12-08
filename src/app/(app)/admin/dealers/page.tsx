@@ -5,6 +5,7 @@ import { ButtonLink, Card, PageHeader, Stats } from "@/components/ui";
 import { requireModule } from "@/server/auth/dal";
 import { readSP } from "@/server/common";
 import { dealerColumns, listDealers } from "@/server/modules/admin";
+import { deleteDealersAction, setDealersActiveAction } from "@/server/modules/admin.actions";
 
 export const metadata: Metadata = { title: "Dealers" };
 
@@ -17,7 +18,7 @@ export default async function DealersPage({ searchParams }: { searchParams: Prom
     <>
       <PageHeader
         title="Dealers"
-        description="Dealer accounts, their registered mobile for OTP reset, and department logins (Sales / Service / Admin)."
+        description="Dealer accounts, their registered mobile for OTP reset, and department logins (Sales / Service / Admin). Open a dealer to see its branches or change passwords. Tick rows to activate, deactivate or delete (only dealers with no branches or data can be deleted)."
         actions={
           <>
             <ButtonLink href={`/api/export/dealers${queryString(sp)}`} icon="download">
@@ -54,7 +55,17 @@ export default async function DealersPage({ searchParams }: { searchParams: Prom
             <button className="btn btn-primary">Apply</button>
           </div>
         </form>
-        <DataTable columns={dealerColumns} rows={rows} emptyText="Add the first dealer to start." />
+        <DataTable
+          columns={dealerColumns}
+          rows={rows}
+          emptyText="Add the first dealer to start."
+          deleteAction={deleteDealersAction}
+          deleteLabel="dealers"
+          bulkActions={[
+            { label: "Activate", icon: "check", variant: "success", action: setDealersActiveAction.bind(null, true) },
+            { label: "Deactivate", icon: "lock", action: setDealersActiveAction.bind(null, false), confirm: "Deactivate {n} dealer(s)? Their users and all their branches will no longer be able to log in." },
+          ]}
+        />
       </Card>
     </>
   );

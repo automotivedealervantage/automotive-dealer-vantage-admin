@@ -3,21 +3,24 @@
 import Link from "next/link";
 import { useActionState, useEffect, useRef, useState, useTransition, type FormEvent } from "react";
 import { initialActionState } from "@/lib/action-state";
+import { APP_ROLES } from "@/lib/app";
 import { loginAction, lookupIdentity } from "@/server/auth/actions";
 import { Icon } from "../Icon";
 
 type LoginType = "SUPER_ADMIN" | "DEALER" | "BRANCH";
 
-const TYPES: { value: LoginType; label: string; icon: string; idLabel: string }[] = [
+const ALL_TYPES: { value: LoginType; label: string; icon: string; idLabel: string }[] = [
   { value: "SUPER_ADMIN", label: "Super Admin", icon: "lock", idLabel: "Super Admin ID" },
   { value: "DEALER", label: "Dealer", icon: "building", idLabel: "Dealer ID" },
   { value: "BRANCH", label: "Branch", icon: "pin", idLabel: "Branch ID" },
 ];
+// Only the logins this app serves (website: Dealer + Branch, admin app: Super Admin).
+const TYPES = ALL_TYPES.filter((t) => APP_ROLES.includes(t.value));
 
 export function LoginForm({ notice }: { notice?: { kind: "success" | "info"; text: string } }) {
   const [state, formAction] = useActionState(loginAction, initialActionState);
   const [pending, startTransition] = useTransition();
-  const [loginType, setLoginType] = useState<LoginType>("DEALER");
+  const [loginType, setLoginType] = useState<LoginType>(TYPES[0].value);
   const [username, setUsername] = useState("");
   const [identity, setIdentity] = useState<string>("");
   const [showPw, setShowPw] = useState(false);
@@ -55,24 +58,30 @@ export function LoginForm({ notice }: { notice?: { kind: "success" | "info"; tex
         </div>
       )}
 
-      <div className="field" style={{ marginBottom: 6 }}>
-        <span className="label">Login as</span>
-      </div>
-      <div className="login-type" role="radiogroup" aria-label="Login as">
-        {TYPES.map((t) => (
-          <label key={t.value}>
-            <input
-              type="radio"
-              name="loginType"
-              value={t.value}
-              checked={loginType === t.value}
-              onChange={() => setLoginType(t.value)}
-            />
-            <Icon name={t.icon} size={20} />
-            {t.label}
-          </label>
-        ))}
-      </div>
+      {TYPES.length > 1 ? (
+        <>
+          <div className="field" style={{ marginBottom: 6 }}>
+            <span className="label">Login as</span>
+          </div>
+          <div className="login-type" role="radiogroup" aria-label="Login as">
+            {TYPES.map((t) => (
+              <label key={t.value}>
+                <input
+                  type="radio"
+                  name="loginType"
+                  value={t.value}
+                  checked={loginType === t.value}
+                  onChange={() => setLoginType(t.value)}
+                />
+                <Icon name={t.icon} size={20} />
+                {t.label}
+              </label>
+            ))}
+          </div>
+        </>
+      ) : (
+        <input type="hidden" name="loginType" value={loginType} />
+      )}
 
       <div className="stack" style={{ gap: 12 }}>
         <div className="field">

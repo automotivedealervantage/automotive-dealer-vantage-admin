@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { FilterBar } from "@/components/FilterBar";
-import { BarList, Card, GroupedColumns, PageHeader, Stats } from "@/components/ui";
+import { BarList, ButtonLink, Card, GroupedColumns, PageHeader, Stats } from "@/components/ui";
 import { formatDate, formatTimestamp, todayIST } from "@/lib/dates";
 import { canSeeAuditEntry, roleLabel } from "@/lib/permissions";
 import { requireUser } from "@/server/auth/dal";
@@ -25,6 +25,32 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
         title={`Welcome, ${user.displayName}`}
         description={`${roleLabel(user)} · ${formatDate(todayIST())}`}
       />
+      {user.role === "SUPER_ADMIN" && (
+        <div style={{ marginBottom: 18 }}>
+          <Card title="Admin setup" description="Manage dealer and branch accounts, their department passwords and status.">
+            <div style={{ display: "flex", flexWrap: "wrap", gap: 10 }}>
+              <ButtonLink href="/admin/dealers" icon="building">
+                Dealers
+              </ButtonLink>
+              <ButtonLink href="/admin/branches" icon="pin">
+                Branches
+              </ButtonLink>
+              <ButtonLink href="/admin/dealers/new" icon="plus" variant="primary">
+                Add dealer
+              </ButtonLink>
+              <ButtonLink href="/admin/branches/new" icon="plus" variant="primary">
+                Add branch
+              </ButtonLink>
+              <ButtonLink href="/admin/customer-types" icon="users">
+                Customer types
+              </ButtonLink>
+              <ButtonLink href="/admin/audit-log" icon="list">
+                Audit log
+              </ButtonLink>
+            </div>
+          </Card>
+        </div>
+      )}
       {scope.mode !== "branch" && (
         <div className="card" style={{ marginBottom: 18 }}>
           <FilterBar action="/dashboard" sp={{ dealer: sp.dealer, branch: sp.branch }} scopeMode={scope.mode} scope={scope.options} />
