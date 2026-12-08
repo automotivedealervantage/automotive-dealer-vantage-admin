@@ -18,8 +18,8 @@ export function accidentSections(mode: "create" | "edit"): FormSection[] {
       title: "Vehicle & customer",
       fields: [
         ...(mode === "edit" ? [{ name: "claimNo", label: "Accident claim no.", readOnly: true }] : []),
+        { name: "frameNo", label: "Frame / chassis no.", uppercase: true, maxLength: 30, hint: "Type the frame number: customer, vehicle and policy details fill in from Vehicle Master." },
         { name: "registrationNo", label: "Registration no.", required: true, uppercase: true, maxLength: 20 },
-        { name: "frameNo", label: "Frame / chassis no.", uppercase: true, maxLength: 30 },
         { name: "jobCardNo", label: "Job card no.", uppercase: true, maxLength: 30 },
         { name: "vehicleInDate", label: "Vehicle in date", type: "date", required: true, notFuture: true },
         { name: "customerName", label: "Customer name", required: true, maxLength: 120 },
@@ -63,6 +63,12 @@ export function accidentSections(mode: "create" | "edit"): FormSection[] {
     },
   ];
 }
+
+/** Frame number lookup -> accident claim fields. */
+export const ACCIDENT_AUTOFILL = {
+  field: "frameNo",
+  map: { registrationNo: "registrationNo", customerName: "customerName", mobile: "customerMobile", customerType: "customerType", insuranceCompany: "insuranceCompany", policyNo: "policyNo" },
+};
 
 export const accidentColumns: Column[] = [
   { key: "claimNo", label: "Claim no.", type: "mono", link: true },

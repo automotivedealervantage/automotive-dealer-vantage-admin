@@ -111,6 +111,7 @@ export type PurchaseType = "TVSM" | "DEALER";
 
 export interface InsuranceHistoryEntry {
   company: string;
+  policyNo?: string;
   expiryDate: string;
   savedAt: string;
   savedBy: string;
@@ -126,18 +127,25 @@ export interface Vehicle extends ScopedRecord {
   stockLocation: string;
   purchaseType: PurchaseType;
   purchaseDealerName: string;
+  /** Purchase type DEALER: the selling dealer's code and city */
+  purchaseDealerCode?: string;
+  purchaseDealerCity?: string;
   status: VehicleStatus;
   remark: string;
   // Retail sale / RTO
   customerName: string;
   mobileNo: string;
   registrationDate: string;
+  /** vehicle registration number from the RTO (e.g. MH12AB1234) */
+  registrationNo?: string;
   salesBranchName: string;
   customerType: string;
   insuranceCompany: string;
+  insurancePolicyNo?: string;
   insuranceExpiryDate: string;
   insuranceHistory: InsuranceHistoryEntry[];
   // Other dealer sale / transfer
+  receivingDealerCode?: string;
   receivingDealerName: string;
   receivingDealerLocation: string;
   dealerSaleDate: string;
@@ -198,6 +206,8 @@ export interface AccidentClaim extends ScopedRecord {
   registrationNo: string;
   frameNo: string;
   jobCardNo: string;
+  /** job card this claim was created from (job type Accident) */
+  jobCardId?: string;
   customerName: string;
   customerMobile: string;
   customerType: string;
@@ -254,6 +264,7 @@ export interface ServiceVehicle extends ScopedRecord {
   customerType: string;
   purchaseType: string;
   purchaseDealerName: string;
+  registrationNo?: string;
   assignedCre: string;
   sourceVehicleId: string;
 }
@@ -383,6 +394,19 @@ export interface EmailLogClaim {
   creditValue: number;
   rejectionValue: number;
   pendingValue: number;
+  // full details shown in the email (older logs may not have them)
+  date?: string;
+  branch?: string;
+  claimType?: string;
+  sapRsoNo?: string;
+  lrNo?: string;
+  lrDate?: string;
+  courierName?: string;
+  deliveryStatus?: string;
+  status?: string;
+  /** claim still on the way: its pending value is requested as pre-settlement */
+  preSettlement?: boolean;
+  remark?: string;
 }
 
 export interface EmailLog extends BaseRecord {
@@ -396,6 +420,10 @@ export interface EmailLog extends BaseRecord {
   note: string;
   claims: EmailLogClaim[];
   totalPending: number;
+  /** sum of claim values */
+  totalValue?: number;
+  /** pending value of claims still on the way (requested as pre-settlement) */
+  preSettlementValue?: number;
   status: "Queued" | "Sent" | "Failed";
   error: string;
 }
@@ -431,9 +459,37 @@ export interface JobCard extends ScopedRecord {
   customerName: string;
   customerMobile: string;
   serviceAdvisor: string;
+  /** Employee id of the service advisor (manual job cards) */
+  serviceAdvisorId?: string;
   remarks: string;
   source: "Manual" | "Upload";
   batchId: string;
+  // Workshop workflow (manual job cards); the status follows these automatically
+  technician?: string;
+  technicianId?: string;
+  jobCompletedDate?: string;
+  invoiceNo?: string;
+  invoiceDate?: string;
+  closedDate?: string;
+  cancelReason?: string;
+  // Accident job cards: policy details and the linked accident claim
+  modelDescription?: string;
+  customerType?: string;
+  insuranceCompany?: string;
+  policyNo?: string;
+  insuranceExpiryDate?: string;
+  accidentClaimId?: string;
+}
+
+export const EMPLOYEE_DESIGNATIONS = ["Service Advisor", "Technician", "Floor Supervisor", "Workshop Manager", "Washing", "Other"] as const;
+export type EmployeeDesignation = (typeof EMPLOYEE_DESIGNATIONS)[number];
+
+export interface Employee extends ScopedRecord {
+  name: string;
+  employeeCode: string;
+  designation: EmployeeDesignation;
+  mobile: string;
+  active: boolean;
 }
 
 export type InvoiceSource = "workshop" | "counter";
@@ -561,6 +617,10 @@ export interface WprMonthlyEntry extends ScopedRecord {
 export interface AppSetting extends BaseRecord {
   /** Workshop report: job card statuses counted in Vehicle Inflow */
   countedJobCardStatuses?: string[];
+  /** statuses that existed when the rule was saved (newer ones are counted until decided) */
+  knownJobCardStatuses?: string[];
+  /** job card number series of one branch (id "jobCardSeries_<branchId>") */
+  lastJobCardNo?: string;
   updatedBy?: string;
 }
 
@@ -588,6 +648,7 @@ export interface CollectionMap {
   emailLogs: EmailLog;
   auditLogs: AuditLog;
   jobCards: JobCard;
+  employees: Employee;
   workshopInvoices: WorkshopInvoice;
   counterInvoices: CounterInvoice;
   importBatches: ImportBatch;

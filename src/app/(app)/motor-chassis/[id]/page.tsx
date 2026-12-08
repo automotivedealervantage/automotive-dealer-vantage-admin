@@ -7,7 +7,7 @@ import { valuesFrom } from "@/lib/forms";
 import { motorChassisPendingDays } from "@/lib/rules";
 import { requireModule } from "@/server/auth/dal";
 import { customerTypeOptions, readSP } from "@/server/common";
-import { motorChassisSections } from "@/server/modules/finance";
+import { MOTOR_CHASSIS_AUTOFILL, motorChassisSections } from "@/server/modules/finance";
 import { updateMotorChassisAction } from "@/server/modules/finance.actions";
 import { ensureVisible, nameMaps } from "@/server/scope";
 import { cloudinaryReady } from "@/server/cloudinary";
@@ -52,7 +52,7 @@ export default async function MotorChassisCasePage({ params, searchParams }: { p
           <Attachments entity="motorChassis" recordId={c.id} files={c.attachments ?? []} enabled={cloudinaryReady()} currentUser={user.username} isSuper={user.role === "SUPER_ADMIN"} />
         </Card>
         <Card title="Update case">
-          <EntityForm sections={sections} dynamicOptions={{ customerType: customerTypes }} defaults={{ ...valuesFrom(sections, c), branchId: c.branchId }} action={updateMotorChassisAction.bind(null, c.id)} submitLabel="Save case" />
+          <EntityForm sections={sections} autofill={MOTOR_CHASSIS_AUTOFILL} dynamicOptions={{ customerType: customerTypes }} defaults={{ ...valuesFrom(sections, c), branchId: c.branchId }} action={updateMotorChassisAction.bind(null, c.id)} submitLabel="Save case" />
         </Card>
       </div>
     </>

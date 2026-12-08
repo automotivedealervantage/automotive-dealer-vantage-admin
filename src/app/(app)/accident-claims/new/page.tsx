@@ -4,7 +4,7 @@ import { Card, PageHeader } from "@/components/ui";
 import { todayIST } from "@/lib/dates";
 import { requireModule } from "@/server/auth/dal";
 import { customerTypeOptions, formScope } from "@/server/common";
-import { accidentSections } from "@/server/modules/accident";
+import { ACCIDENT_AUTOFILL, accidentSections } from "@/server/modules/accident";
 import { createAccidentAction } from "@/server/modules/accident.actions";
 
 export const metadata: Metadata = { title: "New accident claim" };
@@ -20,6 +20,7 @@ export default async function NewAccidentPage() {
           sections={accidentSections("create")}
           scope={scope}
           calc="accident"
+          autofill={ACCIDENT_AUTOFILL}
           dynamicOptions={{ customerType: customerTypes }}
           defaults={{ vehicleInDate: todayIST(), status: "Claim Intimated" }}
           action={createAccidentAction}

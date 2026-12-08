@@ -3,7 +3,7 @@
 import { redirect } from "next/navigation";
 import type { ActionState } from "@/lib/action-state";
 import { todayIST } from "@/lib/dates";
-import { normalizeFrame } from "@/lib/format";
+import { isRegNo, normalizeFrame, normalizeRegNo } from "@/lib/format";
 import type { FormValues } from "@/lib/forms";
 import type { Vehicle } from "@/lib/types";
 import { assertModule, assertSuperAdmin } from "@/server/auth/dal";
@@ -33,6 +33,8 @@ function pdiData(v: FormValues) {
     stockLocation: v.stockLocation,
     purchaseType: v.purchaseType as Vehicle["purchaseType"],
     purchaseDealerName: v.purchaseType === "DEALER" ? v.purchaseDealerName : "",
+    purchaseDealerCode: v.purchaseType === "DEALER" ? v.purchaseDealerCode : "",
+    purchaseDealerCity: v.purchaseType === "DEALER" ? v.purchaseDealerCity : "",
     remark: v.remark,
   };
 }
@@ -54,11 +56,14 @@ export async function createVehicleAction(_prev: ActionState, formData: FormData
       customerName: "",
       mobileNo: "",
       registrationDate: "",
+      registrationNo: "",
       salesBranchName: "",
       customerType: "",
       insuranceCompany: "",
+      insurancePolicyNo: "",
       insuranceExpiryDate: "",
       insuranceHistory: [],
+      receivingDealerCode: "",
       receivingDealerName: "",
       receivingDealerLocation: "",
       dealerSaleDate: "",
@@ -100,9 +105,17 @@ export async function rtoUpdateAction(id: string, _prev: ActionState, formData: 
     if ("state" in parsed) return parsed.state;
     const v = parsed.values;
     const errors: Record<string, string> = {};
+    const registrationNo = normalizeRegNo(v.registrationNo);
+    if (!isRegNo(registrationNo)) errors.registrationNo = "Enter a valid registration number, e.g. MH12AB1234.";
+    else {
+      const same = await getStore().list("vehicles", { dealerId: vehicle.dealerId, registrationNo }, { fields: ["chassisNo"] });
+      const other = same.find((x) => x.id !== vehicle.id);
+      if (other) errors.registrationNo = `Registration number already used for chassis ${other.chassisNo}.`;
+    }
     if (vehicle.billingDate && v.registrationDate < vehicle.billingDate) errors.registrationDate = "Registration date cannot be before the TVSM billing date.";
     if (v.insuranceCompany && !v.insuranceExpiryDate) errors.insuranceExpiryDate = "Enter the insurance expiry date.";
-    if (!v.insuranceCompany && v.insuranceExpiryDate) errors.insuranceCompany = "Enter the insurance company.";
+    if (v.insuranceCompany && !v.insurancePolicyNo) errors.insurancePolicyNo = "Enter the insurance policy number.";
+    if (!v.insuranceCompany && (v.insuranceExpiryDate || v.insurancePolicyNo)) errors.insuranceCompany = "Enter the insurance company.";
     if (Object.keys(errors).length) return fail(errors);
     await assertCustomerType(vehicle.branchId, v.customerType);
 
@@ -114,8 +127,10 @@ export async function rtoUpdateAction(id: string, _prev: ActionState, formData: 
         mobileNo: v.mobileNo,
         customerType: v.customerType,
         registrationDate: v.registrationDate,
+        registrationNo,
         salesBranchName: v.salesBranchName,
         insuranceCompany: v.insuranceCompany,
+        insurancePolicyNo: v.insurancePolicyNo,
         insuranceExpiryDate: v.insuranceExpiryDate,
       });
       link = await syncServiceTracker(tx, updated);
@@ -124,7 +139,7 @@ export async function rtoUpdateAction(id: string, _prev: ActionState, formData: 
         "update",
         "vehicle RTO",
         id,
-        `RTO ${vehicle.status === "SOLD" ? "updated" : "entered"} for ${vehicle.chassisNo}: ${v.customerName}, reg. ${v.registrationDate}; Service Tracker ${link}`,
+        `RTO ${vehicle.status === "SOLD" ? "updated" : "entered"} for ${vehicle.chassisNo}: ${v.customerName}, ${registrationNo} reg. ${v.registrationDate}; Service Tracker ${link}`,
         { dealerId: vehicle.dealerId, branchId: vehicle.branchId },
         tx,
       );
@@ -146,12 +161,13 @@ export async function transferAction(id: string, _prev: ActionState, formData: F
     if (vehicle.billingDate && v.dealerSaleDate < vehicle.billingDate) return fail({ dealerSaleDate: "Dealer sale date cannot be before the TVSM billing date." });
     await getStore().update("vehicles", id, {
       status: "OTHER DEALER SOLD",
+      receivingDealerCode: v.receivingDealerCode,
       receivingDealerName: v.receivingDealerName,
       receivingDealerLocation: v.receivingDealerLocation,
       dealerSaleDate: v.dealerSaleDate,
       remark: v.remark || vehicle.remark,
     });
-    await audit(user, "update", "other dealer sale", id, `${vehicle.chassisNo} sold to ${v.receivingDealerName} (${v.receivingDealerLocation}) on ${v.dealerSaleDate}`, { dealerId: vehicle.dealerId, branchId: vehicle.branchId });
+    await audit(user, "update", "other dealer sale", id, `${vehicle.chassisNo} sold to ${v.receivingDealerName} [${v.receivingDealerCode}] (${v.receivingDealerLocation}) on ${v.dealerSaleDate}`, { dealerId: vehicle.dealerId, branchId: vehicle.branchId });
     return { ok: true };
   });
   if (result.ok) redirect(`/vehicles/${id}?saved=transfer`);
@@ -167,7 +183,7 @@ export async function resetTransfersAction(ids: string[]): Promise<ActionState> 
       for (const id of ids.slice(0, 500)) {
         const v = await tx.get("vehicles", id);
         if (!v || v.status !== "OTHER DEALER SOLD") continue;
-        await tx.update("vehicles", id, { status: "STOCK", receivingDealerName: "", receivingDealerLocation: "", dealerSaleDate: "" });
+        await tx.update("vehicles", id, { status: "STOCK", receivingDealerCode: "", receivingDealerName: "", receivingDealerLocation: "", dealerSaleDate: "" });
         await audit(user, "delete", "other dealer sale", id, `Other dealer sale of ${v.chassisNo} to ${v.receivingDealerName} deleted; vehicle back to STOCK`, { dealerId: v.dealerId, branchId: v.branchId }, tx);
         n++;
       }
@@ -188,9 +204,9 @@ export async function renewInsuranceAction(id: string, _prev: ActionState, formD
       return fail({ insuranceExpiryDate: "The new expiry date must be after the current expiry date." });
     }
     const history = vehicle.insuranceCompany || vehicle.insuranceExpiryDate
-      ? [...vehicle.insuranceHistory, { company: vehicle.insuranceCompany, expiryDate: vehicle.insuranceExpiryDate, savedAt: new Date().toISOString(), savedBy: user.username }]
+      ? [...vehicle.insuranceHistory, { company: vehicle.insuranceCompany, policyNo: vehicle.insurancePolicyNo ?? "", expiryDate: vehicle.insuranceExpiryDate, savedAt: new Date().toISOString(), savedBy: user.username }]
       : vehicle.insuranceHistory;
-    await getStore().update("vehicles", id, { insuranceCompany: v.insuranceCompany, insuranceExpiryDate: v.insuranceExpiryDate, insuranceHistory: history });
+    await getStore().update("vehicles", id, { insuranceCompany: v.insuranceCompany, insurancePolicyNo: v.insurancePolicyNo, insuranceExpiryDate: v.insuranceExpiryDate, insuranceHistory: history });
     await audit(user, "update", "vehicle insurance", id, `${vehicle.chassisNo}: ${vehicle.insuranceCompany || "—"} ${vehicle.insuranceExpiryDate || ""} → ${v.insuranceCompany} ${v.insuranceExpiryDate} (renewed ${todayIST()})`, { dealerId: vehicle.dealerId, branchId: vehicle.branchId });
     return { ok: true };
   });

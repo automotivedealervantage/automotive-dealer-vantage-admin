@@ -9,6 +9,15 @@ import { nameMaps } from "@/server/scope";
 import type { DataStore } from "@/server/store";
 
 export const VEHICLE_STATUSES = ["STOCK", "SOLD", "OTHER DEALER SOLD"] as const;
+
+export const STOCK_AGE_BANDS = ["Up to 30 days", "31-60 days", "Over 60 days"] as const;
+
+/** Stock age band from the TVSM billing date. */
+export function stockAgeBand(v: Vehicle, today: string): string {
+  if (!v.billingDate) return STOCK_AGE_BANDS[0];
+  const days = Math.round((Date.parse(today) - Date.parse(v.billingDate)) / 86_400_000);
+  return days <= 30 ? STOCK_AGE_BANDS[0] : days <= 60 ? STOCK_AGE_BANDS[1] : STOCK_AGE_BANDS[2];
+}
 export const STOCK_LOCATIONS = ["Showroom", "Godown", "Display", "Workshop", "In Transit"] as const;
 
 // ---------------------------------------------------------------------------
@@ -30,7 +39,9 @@ export const pdiSections: FormSection[] = [
     title: "Purchase",
     fields: [
       { name: "purchaseType", label: "Purchase type", type: "select", options: ["TVSM", "DEALER"], required: true },
+      { name: "purchaseDealerCode", label: "Purchase dealer code", uppercase: true, maxLength: 30, showIf: { field: "purchaseType", in: ["DEALER"] }, requiredIf: { field: "purchaseType", in: ["DEALER"] } },
       { name: "purchaseDealerName", label: "Purchase dealer name", maxLength: 120, showIf: { field: "purchaseType", in: ["DEALER"] }, requiredIf: { field: "purchaseType", in: ["DEALER"] } },
+      { name: "purchaseDealerCity", label: "Purchase dealer city", maxLength: 80, showIf: { field: "purchaseType", in: ["DEALER"] }, requiredIf: { field: "purchaseType", in: ["DEALER"] } },
       { name: "tvsmInvoiceNo", label: "TVSM invoice no.", required: true, uppercase: true, maxLength: 40 },
       { name: "billingDate", label: "TVSM billing date", type: "date", required: true, notFuture: true },
       { name: "remark", label: "Remark", type: "textarea", maxLength: 500 },
@@ -45,6 +56,7 @@ export const rtoSections: FormSection[] = [
       { name: "customerName", label: "Customer name", required: true, maxLength: 120 },
       { name: "mobileNo", label: "Customer mobile", type: "mobile", required: true },
       { name: "customerType", label: "Customer type", type: "select", dynamic: true, dependsOn: "branchId", required: true },
+      { name: "registrationNo", label: "Registration no.", required: true, uppercase: true, maxLength: 15, placeholder: "MH12AB1234", hint: "Vehicle number from the RTO." },
       { name: "registrationDate", label: "Registration (sale) date", type: "date", required: true, notFuture: true, hint: "Service Tracker due dates are calculated from this date." },
       { name: "salesBranchName", label: "Sales branch", maxLength: 120 },
     ],
@@ -53,6 +65,7 @@ export const rtoSections: FormSection[] = [
     title: "Insurance",
     fields: [
       { name: "insuranceCompany", label: "Insurance company", maxLength: 120 },
+      { name: "insurancePolicyNo", label: "Insurance policy no.", uppercase: true, maxLength: 60, hint: "Required when an insurance company is entered." },
       { name: "insuranceExpiryDate", label: "Insurance expiry date", type: "date", hint: "Required when an insurance company is entered." },
     ],
   },
@@ -62,6 +75,7 @@ export const transferSections: FormSection[] = [
   {
     title: "Other dealer sale",
     fields: [
+      { name: "receivingDealerCode", label: "Receiving dealer code", required: true, uppercase: true, maxLength: 30 },
       { name: "receivingDealerName", label: "Receiving dealer name", required: true, maxLength: 120 },
       { name: "receivingDealerLocation", label: "Receiving dealer location", required: true, maxLength: 120 },
       { name: "dealerSaleDate", label: "Dealer sale date", type: "date", required: true, notFuture: true },
@@ -75,6 +89,7 @@ export const insuranceSections: FormSection[] = [
     title: "Insurance renewal",
     fields: [
       { name: "insuranceCompany", label: "Insurance company", required: true, maxLength: 120 },
+      { name: "insurancePolicyNo", label: "Policy no.", required: true, uppercase: true, maxLength: 60 },
       { name: "insuranceExpiryDate", label: "New expiry date", type: "date", required: true },
     ],
   },
@@ -97,13 +112,32 @@ export const vehicleColumns: Column[] = [
   { key: "branch", label: "Branch" },
   { key: "dealer", label: "Dealer", exportOnly: true },
   { key: "batterySlNo", label: "Battery no.", exportOnly: true },
+  { key: "purchaseDealerCode", label: "Purchase dealer code", exportOnly: true },
   { key: "purchaseDealerName", label: "Purchase dealer", exportOnly: true },
+  { key: "purchaseDealerCity", label: "Purchase dealer city", exportOnly: true },
+  { key: "remark", label: "Remark", exportOnly: true },
+];
+
+export const stockColumns: Column[] = [
+  { key: "chassisNo", label: "Chassis no.", type: "mono", link: true },
+  { key: "engineNo", label: "Engine no.", type: "mono" },
+  { key: "modelDescription", label: "Model" },
+  { key: "billingDate", label: "Billing date", type: "date" },
+  { key: "ageDays", label: "Stock age", type: "days" },
+  { key: "stockLocation", label: "Location" },
+  { key: "purchaseType", label: "Purchase" },
+  { key: "purchaseDealer", label: "Purchased from" },
+  { key: "tvsmInvoiceNo", label: "TVSM invoice" },
+  { key: "branch", label: "Branch" },
+  { key: "dealer", label: "Dealer", exportOnly: true },
+  { key: "batterySlNo", label: "Battery no.", exportOnly: true },
   { key: "remark", label: "Remark", exportOnly: true },
 ];
 
 export const soldColumns: Column[] = [
   { key: "chassisNo", label: "Chassis no.", type: "mono", link: true },
   { key: "modelDescription", label: "Model" },
+  { key: "registrationNo", label: "Reg. no.", type: "mono" },
   { key: "customerName", label: "Customer" },
   { key: "mobileNo", label: "Mobile" },
   { key: "customerType", label: "Customer type" },
@@ -113,6 +147,7 @@ export const soldColumns: Column[] = [
   { key: "insuranceStatus", label: "Insurance status", type: "badge" },
   { key: "branch", label: "Branch" },
   { key: "dealer", label: "Dealer", exportOnly: true },
+  { key: "insurancePolicyNo", label: "Policy no.", exportOnly: true },
   { key: "engineNo", label: "Engine no.", exportOnly: true },
   { key: "salesBranchName", label: "Sales branch", exportOnly: true },
 ];
@@ -120,6 +155,7 @@ export const soldColumns: Column[] = [
 export const transferColumns: Column[] = [
   { key: "chassisNo", label: "Chassis no.", type: "mono", link: true },
   { key: "modelDescription", label: "Model" },
+  { key: "receivingDealerCode", label: "Dealer code", type: "mono" },
   { key: "receivingDealerName", label: "Receiving dealer" },
   { key: "receivingDealerLocation", label: "Location" },
   { key: "dealerSaleDate", label: "Sale date", type: "date" },
@@ -134,7 +170,9 @@ export const insuranceColumns: Column[] = [
   { key: "customerName", label: "Customer" },
   { key: "mobileNo", label: "Mobile" },
   { key: "modelDescription", label: "Model" },
+  { key: "registrationNo", label: "Reg. no.", type: "mono" },
   { key: "insuranceCompany", label: "Insurance company" },
+  { key: "insurancePolicyNo", label: "Policy no." },
   { key: "insuranceExpiryDate", label: "Expiry date", type: "date" },
   { key: "insuranceStatus", label: "Status", type: "badge" },
   { key: "renewals", label: "Renewals", type: "number" },
@@ -155,17 +193,23 @@ function baseRow(v: Vehicle, names: Awaited<ReturnType<typeof nameMaps>>, today:
     stockLocation: v.stockLocation,
     purchaseType: v.purchaseType,
     purchaseDealerName: v.purchaseDealerName,
+    purchaseDealerCode: v.purchaseDealerCode ?? "",
+    purchaseDealerCity: v.purchaseDealerCity ?? "",
+    purchaseDealer: v.purchaseType === "DEALER" ? [v.purchaseDealerCode, v.purchaseDealerName, v.purchaseDealerCity].filter(Boolean).join(" · ") : "TVSM",
     status: v.status,
     remark: v.remark,
     customerName: v.customerName,
     mobileNo: v.mobileNo,
     customerType: v.customerType,
     registrationDate: v.registrationDate,
+    registrationNo: v.registrationNo ?? "",
     salesBranchName: v.salesBranchName,
     insuranceCompany: v.insuranceCompany,
+    insurancePolicyNo: v.insurancePolicyNo ?? "",
     insuranceExpiryDate: v.insuranceExpiryDate,
     insuranceStatus: v.status === "SOLD" ? insuranceStatus(v, today) : null,
     renewals: v.insuranceHistory.length,
+    receivingDealerCode: v.receivingDealerCode ?? "",
     receivingDealerName: v.receivingDealerName,
     receivingDealerLocation: v.receivingDealerLocation,
     dealerSaleDate: v.dealerSaleDate,
@@ -175,22 +219,26 @@ function baseRow(v: Vehicle, names: Awaited<ReturnType<typeof nameMaps>>, today:
   };
 }
 
-export type VehicleView = "all" | "sold" | "transfer" | "insurance";
+export type VehicleView = "all" | "stock" | "sold" | "transfer" | "insurance";
 
 export async function listVehicles(user: SessionUser, sp: SP, view: VehicleView, today: string): Promise<{ rows: Row[]; stats: Stat[] }> {
   const [{ rows: all }, names] = await Promise.all([loadScoped(user, "vehicles", sp), nameMaps()]);
   let list = all;
   if (view === "sold" || view === "insurance") list = list.filter((v) => v.status === "SOLD");
   if (view === "transfer") list = list.filter((v) => v.status === "OTHER DEALER SOLD");
+  if (view === "stock") list = list.filter((v) => v.status === "STOCK");
+  if (view === "stock" && sp.location) list = list.filter((v) => v.stockLocation === sp.location);
+  if (view === "stock" && sp.age) list = list.filter((v) => stockAgeBand(v, today) === sp.age);
   if (view === "all" && sp.status) list = list.filter((v) => v.status === sp.status);
   if (view === "insurance" && sp.insurance) list = list.filter((v) => insuranceStatus(v, today) === sp.insurance);
   if (sp.purchase) list = list.filter((v) => v.purchaseType === sp.purchase);
   const dateOf = (v: Vehicle) => (view === "sold" ? v.registrationDate : view === "transfer" ? v.dealerSaleDate : view === "insurance" ? v.insuranceExpiryDate : v.billingDate);
   list = list
     .filter((v) => dateFilter(sp, dateOf(v)))
-    .filter((v) => matches(sp.q, v.chassisNo, v.engineNo, v.batterySlNo, v.modelDescription, v.tvsmInvoiceNo, v.customerName, v.mobileNo, v.receivingDealerName))
+    .filter((v) => matches(sp.q, v.chassisNo, v.engineNo, v.batterySlNo, v.modelDescription, v.tvsmInvoiceNo, v.customerName, v.mobileNo, v.registrationNo, v.insurancePolicyNo, v.receivingDealerName, v.receivingDealerCode, v.purchaseDealerName, v.purchaseDealerCode))
     .sort((a, b) => (dateOf(b) || "").localeCompare(dateOf(a) || ""));
 
+  if (view === "stock") list.sort((a, b) => (a.billingDate || "").localeCompare(b.billingDate || "")); // oldest stock first
   const rows = list.map((v) => baseRow(v, names, today));
   let stats: Stat[] = [];
   if (view === "all") {
@@ -199,6 +247,15 @@ export async function listVehicles(user: SessionUser, sp: SP, view: VehicleView,
       { label: "In stock", value: String(all.filter((v) => v.status === "STOCK").length), tone: "orange", href: "/vehicles?status=STOCK" },
       { label: "Retail sold", value: String(all.filter((v) => v.status === "SOLD").length), tone: "green", href: "/vehicles/sold" },
       { label: "Other dealer sold", value: String(all.filter((v) => v.status === "OTHER DEALER SOLD").length), tone: "purple", href: "/vehicles/other-dealer-sales" },
+    ];
+  } else if (view === "stock") {
+    const stock = all.filter((v) => v.status === "STOCK");
+    const band = (b: string) => stock.filter((v) => stockAgeBand(v, today) === b).length;
+    stats = [
+      { label: "Vehicles in stock", value: String(stock.length), tone: "blue" },
+      { label: "Up to 30 days", value: String(band(STOCK_AGE_BANDS[0])), tone: "green", href: `/vehicles/stock?age=${encodeURIComponent(STOCK_AGE_BANDS[0])}` },
+      { label: "31-60 days", value: String(band(STOCK_AGE_BANDS[1])), tone: "orange", href: `/vehicles/stock?age=${encodeURIComponent(STOCK_AGE_BANDS[1])}` },
+      { label: "Over 60 days", value: String(band(STOCK_AGE_BANDS[2])), tone: "red", href: `/vehicles/stock?age=${encodeURIComponent(STOCK_AGE_BANDS[2])}` },
     ];
   } else if (view === "insurance" || view === "sold") {
     const sold = all.filter((v) => v.status === "SOLD");
@@ -242,6 +299,7 @@ export async function syncServiceTracker(tx: DataStore, v: Vehicle): Promise<"cr
     customerType: v.customerType,
     purchaseType: v.purchaseType,
     purchaseDealerName: v.purchaseDealerName,
+    registrationNo: v.registrationNo ?? "",
   };
   if (existing) {
     await tx.update("serviceVehicles", existing.id, data);

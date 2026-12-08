@@ -742,6 +742,10 @@ span.field-error,
   font-size: 12px;
   color: var(--ink-mute);
 }
+.field-note {
+  color: var(--accent);
+  font-weight: 500;
+}
 .input-affix {
   position: relative;
 }
@@ -2119,4 +2123,49 @@ table.table {
   height: 3px;
   background: var(--accent);
   transition: width 0.2s;
+}
+
+/* ---------- Claim follow-up email preview ---------- */
+.email-preview {
+  font-size: 14px;
+  line-height: 1.55;
+  color: var(--ink);
+}
+.email-preview p {
+  margin: 0 0 10px;
+}
+.email-preview p.email-sign {
+  margin: 0;
+}
+.email-preview h3 {
+  font-size: 14px;
+  font-weight: 600;
+  margin: 18px 0 6px;
+}
+.email-table {
+  border-collapse: collapse;
+  margin: 6px 0 14px;
+  font-size: 13px;
+}
+.email-table th,
+.email-table td {
+  border: 1px solid var(--line-strong, #9aa4b2);
+  padding: 6px 8px;
+  text-align: left;
+  white-space: nowrap;
+}
+.email-table th {
+  background: var(--surface-2);
+  font-weight: 600;
+}
+.email-table .num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.email-table tr.is-presettle td {
+  background: #fff7e6;
+}
+.email-table tr.email-total td {
+  font-weight: 600;
+  background: var(--surface-2);
 }

@@ -15,6 +15,9 @@ export interface ComposerClaim {
   claimValue: number;
   creditValue: number;
   pendingValue: number;
+  deliveryStatus: string;
+  remark: string;
+  preSettlement: boolean;
 }
 
 export function EmailComposer({
@@ -35,7 +38,14 @@ export function EmailComposer({
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [subject, setSubject] = useState(defaultSubject);
   const [note, setNote] = useState("");
-  const total = useMemo(() => claims.filter((c) => selected.has(c.key)).reduce((s, c) => s + c.pendingValue, 0), [claims, selected]);
+  const totals = useMemo(() => {
+    const chosen = claims.filter((c) => selected.has(c.key));
+    return {
+      value: chosen.reduce((s, c) => s + c.claimValue, 0),
+      pending: chosen.reduce((s, c) => s + c.pendingValue, 0),
+      preSettlement: chosen.reduce((s, c) => s + (c.preSettlement ? c.pendingValue : 0), 0),
+    };
+  }, [claims, selected]);
   const all = claims.length > 0 && claims.every((c) => selected.has(c.key));
 
   function toggle(key: string) {
@@ -76,12 +86,13 @@ export function EmailComposer({
               <th className="num">Claim</th>
               <th className="num">Credited</th>
               <th className="num">Pending</th>
+              <th>Remark in email</th>
             </tr>
           </thead>
           <tbody>
             {claims.length === 0 && (
               <tr>
-                <td colSpan={9}>
+                <td colSpan={10}>
                   <div className="empty">
                     <strong>No pending claims</strong>All claims for this selection are credited or rejected.
                   </div>
@@ -101,6 +112,7 @@ export function EmailComposer({
                 <td className="num">{money(c.claimValue)}</td>
                 <td className="num">{money(c.creditValue)}</td>
                 <td className="num text-orange fw-bold">{money(c.pendingValue)}</td>
+                <td>{c.preSettlement ? <span className="badge tone-blue">{c.remark}</span> : c.remark}</td>
               </tr>
             ))}
           </tbody>
@@ -124,8 +136,16 @@ export function EmailComposer({
             <b>{selected.size}</b>
           </div>
           <div>
-            <small>Total pending</small>
-            <b className="text-orange">{money(total)}</b>
+            <small>Total value</small>
+            <b>{money(totals.value)}</b>
+          </div>
+          <div>
+            <small>Pending value</small>
+            <b className="text-orange">{money(totals.pending)}</b>
+          </div>
+          <div>
+            <small>Pre-settlement value</small>
+            <b>{money(totals.preSettlement)}</b>
           </div>
           <div>
             <small>To</small>

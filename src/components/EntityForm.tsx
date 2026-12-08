@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useActionState, useMemo, useState, useTransition, type FormEvent, type ReactNode } from "react";
+import { useActionState, useMemo, useRef, useState, useTransition, type FormEvent, type ReactNode } from "react";
 import { initialActionState, type ActionState } from "@/lib/action-state";
 import { todayIST } from "@/lib/dates";
 import { money } from "@/lib/format";
@@ -17,9 +17,17 @@ import {
 } from "@/lib/forms";
 import { accidentAmounts, autoClaimStatus, claimExtraCredit, claimPending, otherClaimView } from "@/lib/rules";
 import type { OtherClaim } from "@/lib/types";
+import { jobCardStatus } from "@/lib/wpr";
+import { lookupVehicleByFrame, type VehicleLookupKey } from "@/server/lookup.actions";
 import { ScopeSelects, type ScopeChoice } from "./ScopeSelects";
 
-export type CalcKind = "claim" | "otherClaim" | "accident";
+export type CalcKind = "claim" | "otherClaim" | "accident" | "jobCard";
+
+/** Frame number lookup: fills the mapped fields from Vehicle Master / Service Tracker. */
+export interface AutofillConfig {
+  field: string;
+  map: Partial<Record<VehicleLookupKey, string>>;
+}
 
 export interface FormScope {
   mode: "super" | "dealer" | "branch";
@@ -51,6 +59,20 @@ function Computed({ kind, v }: { kind: CalcKind; v: FormValues }) {
       { label: "Extra credit", value: money(view.extraCreditValue) },
       { label: "Claim status", value: view.claimStatus },
       { label: "No. of days", value: String(view.noOfDays) },
+    ];
+  } else if (kind === "jobCard") {
+    const status = jobCardStatus(v);
+    const next: Record<string, string> = {
+      Unallocated: "Assign a technician",
+      Allocated: "Enter the job complete date",
+      "Job Complete": "Enter the invoice no. and date",
+      Invoiced: "Enter the closed (delivery) date",
+      Closed: "Done",
+      Cancelled: "Cancelled",
+    };
+    items = [
+      { label: "Status (automatic)", value: status },
+      { label: "Next step", value: next[status] ?? "—" },
     ];
   } else if (kind === "accident") {
     const a = accidentAmounts({
@@ -92,6 +114,9 @@ function FieldInput({
   options,
   error,
   required,
+  note,
+  onBlur,
+  parentMissing,
 }: {
   f: FieldDef;
   value: string;
@@ -99,6 +124,11 @@ function FieldInput({
   options: Option[];
   error?: string;
   required: boolean;
+  /** live message under the field (e.g. frame number lookup result) */
+  note?: string;
+  onBlur?: () => void;
+  /** dependent select whose parent (e.g. branch) is not chosen yet */
+  parentMissing?: boolean;
 }) {
   const id = `fld-${f.name}`;
   const common = {
@@ -114,7 +144,7 @@ function FieldInput({
     case "select":
       control = (
         <select {...common} className="select" value={value} disabled={f.readOnly} onChange={(e) => onChange(e.target.value)}>
-          <option value="">{options.length ? "Select…" : f.dependsOn ? "Select branch first…" : "No options"}</option>
+          <option value="">{options.length ? "Select…" : parentMissing ? (f.dependsOn === "branchId" ? "Select branch first…" : "Select the field above first…") : "None set up yet"}</option>
           {options.map((o) => (
             <option key={o.value} value={o.value}>
               {o.label}
@@ -155,6 +185,7 @@ function FieldInput({
           max={f.type === "date" && f.notFuture ? todayIST() : f.max}
           inputMode={f.type === "money" ? "decimal" : f.type === "number" || f.type === "mobile" ? "numeric" : undefined}
           autoComplete={f.type === "password" ? "new-password" : "off"}
+          onBlur={onBlur}
           onChange={(e) => onChange(f.uppercase ? e.target.value.toUpperCase() : e.target.value)}
         />
       );
@@ -176,9 +207,14 @@ function FieldInput({
         {required && <span className="req"> *</span>}
       </label>
       {control}
-      {f.hint && !error && (
+      {f.hint && !error && !note && (
         <span className="field-hint" id={`${id}-hint`}>
           {f.hint}
+        </span>
+      )}
+      {note && !error && (
+        <span className="field-hint field-note" id={`${id}-hint`} role="status">
+          {note}
         </span>
       )}
       {error && (
@@ -202,6 +238,8 @@ export function EntityForm({
   hidden,
   children,
   danger,
+  autofill,
+  branchFields,
 }: {
   sections: FormSection[];
   action: (prev: ActionState, formData: FormData) => Promise<ActionState>;
@@ -215,16 +253,61 @@ export function EntityForm({
   hidden?: Record<string, string>;
   children?: ReactNode;
   danger?: boolean;
+  /** fill vehicle & customer fields from the frame number */
+  autofill?: AutofillConfig;
+  /** per-branch field changes, e.g. { jobCardNo: { "<branchId>": { readOnly: true }, "*": {...} } } */
+  branchFields?: Record<string, Record<string, Partial<FieldDef>>>;
 }) {
   const [state, formAction] = useActionState(action, initialActionState);
   const [pending, startTransition] = useTransition();
   const [values, setValues] = useState<FormValues>(defaults);
   const [branchId, setBranchId] = useState<string>(scope?.fixedBranch ?? defaults.branchId ?? "");
   const errors = state.fieldErrors ?? {};
+  const [lookupNote, setLookupNote] = useState("");
+  const filled = useRef<Set<string>>(new Set());
+  const lookupTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const lastLookup = useRef("");
+
+  async function runLookup(frame: string, branch: string) {
+    if (!autofill) return;
+    const key = `${frame}|${branch}`;
+    if (frame.replace(/\s/g, "").length < 5 || key === lastLookup.current) return;
+    lastLookup.current = key;
+    const r = await lookupVehicleByFrame(frame, branch).catch(() => null);
+    if (!r || lastLookup.current !== key) return;
+    setLookupNote(r.message);
+    if (!r.found || !r.values) return;
+    const found = r.values;
+    setValues((prev) => {
+      const next = { ...prev };
+      for (const [k, field] of Object.entries(autofill.map)) {
+        const v = found[k as VehicleLookupKey];
+        if (!field || !v) continue;
+        // never overwrite what the user typed; replace only empty or earlier auto-filled values
+        if (!prev[field] || filled.current.has(field)) {
+          next[field] = v;
+          filled.current.add(field);
+        }
+      }
+      return next;
+    });
+  }
+
+  function fieldDef(f: FieldDef): FieldDef {
+    const per = branchFields?.[f.name];
+    if (!per) return f;
+    return { ...f, ...(per[branchId] ?? per["*"] ?? {}) };
+  }
 
   const ctx = useMemo<FormValues>(() => ({ ...values, branchId }), [values, branchId]);
 
   function set(name: string, v: string) {
+    filled.current.delete(name);
+    if (autofill && name === autofill.field) {
+      setLookupNote("");
+      if (lookupTimer.current) clearTimeout(lookupTimer.current);
+      if (v.length >= 10) lookupTimer.current = setTimeout(() => void runLookup(v, branchId), 600);
+    }
     setValues((prev) => {
       const next = { ...prev, [name]: v };
       // a dependent select must be chosen again when its parent changes
@@ -294,7 +377,7 @@ export function EntityForm({
           <div className="form-section" key={section.title ?? i}>
             {section.title && <div className="form-section-title">{section.title}</div>}
             <div className="form-grid">
-              {fields.map((f) => (
+              {fields.map(fieldDef).map((f) => (
                 <FieldInput
                   key={f.name}
                   f={f}
@@ -303,6 +386,9 @@ export function EntityForm({
                   options={f.type === "select" ? optionsFor(f) : []}
                   error={errors[f.name]}
                   required={isFieldRequired(f, ctx)}
+                  note={autofill?.field === f.name ? lookupNote : undefined}
+                  onBlur={autofill?.field === f.name ? () => void runLookup(values[f.name] ?? "", branchId) : undefined}
+                  parentMissing={!!f.dependsOn && !(f.dependsOn === "branchId" ? ctx.branchId : ctx[f.dependsOn])}
                 />
               ))}
             </div>

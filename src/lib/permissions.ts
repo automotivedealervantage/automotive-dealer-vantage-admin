@@ -47,6 +47,7 @@ export type ModuleKey =
   | "reports"
   | "reportOtherClaims"
   | "jobCards"
+  | "employees"
   | "workshopReport"
   | "adminSetup"
   | "auditLog";
@@ -64,6 +65,7 @@ const SALES_MODULES: ModuleKey[] = [
 const SERVICE_MODULES: ModuleKey[] = [
   "dashboard",
   "jobCards",
+  "employees",
   "workshopReport",
   "warranty",
   "fsc",
@@ -152,6 +154,7 @@ export const NAV: NavGroup[] = [
     title: "Vehicles & Sales",
     items: [
       { href: "/vehicles", label: "Vehicle Master", module: "vehicles", icon: "car" },
+      { href: "/vehicles/stock", label: "Stock Vehicles", module: "vehicles", icon: "layers" },
       { href: "/vehicles/sold", label: "Sold Vehicles", module: "vehicles", icon: "tag" },
       { href: "/vehicles/other-dealer-sales", label: "Other Dealer Sale", module: "vehicles", icon: "swap" },
       { href: "/vehicles/insurance", label: "Vehicle Insurance", module: "vehicles", icon: "shield" },
@@ -170,16 +173,17 @@ export const NAV: NavGroup[] = [
   {
     title: "Workshop & Service",
     items: [
+      { href: "/job-cards", label: "Job Cards / Inflow", module: "jobCards", icon: "clipboard" },
       { href: "/tat", label: "TAT Management", module: "tat", icon: "clock" },
       { href: "/service-tracker", label: "Service Tracker", module: "serviceTracker", icon: "wrench" },
       { href: "/motor-chassis", label: "Motor & Chassis", module: "motorChassis", icon: "gear" },
+      { href: "/employees", label: "Employees", module: "employees", icon: "user" },
     ],
   },
   {
     title: "Workshop Performance",
     items: [
       { href: "/workshop-report", label: "Performance Report", module: "workshopReport", icon: "chart" },
-      { href: "/job-cards", label: "Job Cards / Inflow", module: "jobCards", icon: "clipboard" },
       { href: "/workshop-report/imports", label: "Invoice Imports", module: "workshopReport", icon: "upload" },
       { href: "/workshop-report/monthly", label: "Monthly Values", module: "workshopReport", icon: "calendar" },
     ],
@@ -222,6 +226,7 @@ const AUDIT_ENTITY_MODULES: Record<string, ModuleKey[]> = {
   "accident claim": ["accident"],
   tat: ["tat"],
   "job card": ["jobCards"],
+  employee: ["employees"],
   "workshop invoice import": ["workshopReport"],
   "counter invoice import": ["workshopReport"],
   "job card import": ["jobCards"],

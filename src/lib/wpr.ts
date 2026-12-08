@@ -107,7 +107,51 @@ export const JOB_TYPES: string[] = [
 ];
 
 /** Job card statuses. Which ones count in Vehicle Inflow is a Super Admin setting. */
-export const JOB_CARD_STATUSES = ["Open", "In Progress", "Closed", "Invoiced", "Suspended", "Cancelled"];
+/**
+ * Job card workflow (manual job cards). The status is never picked by hand:
+ * it follows the work entered on the job card (see jobCardStatus).
+ */
+export const JOB_CARD_WORKFLOW = ["Unallocated", "Allocated", "Job Complete", "Invoiced", "Closed"] as const;
+
+/** Statuses imported from the manufacturer DMS file (older job cards may have them). */
+export const LEGACY_JOB_CARD_STATUSES = ["Open", "In Progress", "Suspended"];
+
+export const JOB_CARD_STATUSES: string[] = [...JOB_CARD_WORKFLOW, "Cancelled", ...LEGACY_JOB_CARD_STATUSES];
+
+/** Statuses that existed before the workflow (counted-status rules saved then did not know the new ones). */
+export const PRE_WORKFLOW_STATUSES = ["Open", "In Progress", "Closed", "Invoiced", "Suspended", "Cancelled"];
+
+export interface JobCardProgress {
+  technicianId?: string;
+  technician?: string;
+  jobCompletedDate?: string;
+  invoiceNo?: string;
+  invoiceDate?: string;
+  closedDate?: string;
+  cancelReason?: string;
+}
+
+/** Automatic status: Unallocated -> Allocated (technician) -> Job Complete -> Invoiced -> Closed; a cancel reason cancels it. */
+export function jobCardStatus(p: JobCardProgress): string {
+  if (p.cancelReason?.trim()) return "Cancelled";
+  if (p.closedDate) return "Closed";
+  if (p.invoiceNo && p.invoiceDate) return "Invoiced";
+  if (p.jobCompletedDate) return "Job Complete";
+  if (p.technicianId || p.technician) return "Allocated";
+  return "Unallocated";
+}
+
+/**
+ * Next job card number of a series: the trailing digits go up by one and keep
+ * their width ("JC/26-27/0099" -> "JC/26-27/0100"). null when the number does
+ * not end in digits.
+ */
+export function nextJobCardNo(last: string): string | null {
+  const m = /^(.*?)(\d+)$/.exec(last.trim());
+  if (!m) return null;
+  const n = String(Number(m[2]) + 1);
+  return m[1] + n.padStart(m[2].length, "0");
+}
 
 /**
  * Default status rule until the owner confirms one (spec section 14): every

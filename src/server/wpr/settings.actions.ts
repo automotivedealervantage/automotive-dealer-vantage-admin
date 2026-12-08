@@ -18,8 +18,8 @@ export async function saveWprSettingsAction(_prev: ActionState, formData: FormDa
     await store.transaction(async (tx) => {
       const current = await tx.get("settings", WPR_SETTINGS_ID);
       const before = current?.countedJobCardStatuses?.join(", ") || "default";
-      if (current) await tx.update("settings", WPR_SETTINGS_ID, { countedJobCardStatuses: statuses, updatedBy: user.username });
-      else await tx.create("settings", { id: WPR_SETTINGS_ID, countedJobCardStatuses: statuses, updatedBy: user.username });
+      if (current) await tx.update("settings", WPR_SETTINGS_ID, { countedJobCardStatuses: statuses, knownJobCardStatuses: JOB_CARD_STATUSES, updatedBy: user.username });
+      else await tx.create("settings", { id: WPR_SETTINGS_ID, countedJobCardStatuses: statuses, knownJobCardStatuses: JOB_CARD_STATUSES, updatedBy: user.username });
       await audit(user, "update", "workshop report settings", WPR_SETTINGS_ID, `Counted job card statuses: ${before} → ${statuses.join(", ")}`, {}, tx);
     });
     return { ok: true, message: "Saved. Reports now count these statuses." };

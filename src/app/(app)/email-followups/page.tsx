@@ -25,7 +25,7 @@ export default async function EmailFollowupsPage({ searchParams }: { searchParam
 
   return (
     <>
-      <PageHeader title="Claim Email Follow-up" description="Select pending Warranty, FSC and Other claims and prepare one follow-up email to the company claim team. Every email is kept in History." />
+      <PageHeader title="Claim Email Follow-up" description="Select pending Warranty, FSC and Other claims and prepare one follow-up email with full claim details, module-wise. Claims still on the way are requested for pre-settlement. Every email is kept in History." />
       <EmailTabs active="compose" query={query} />
       <Notice kind="warn">Email delivery is not connected yet. Prepared emails are saved as Queued and will be sent once the mail server (SMTP) is configured.</Notice>
       <Card flush>
@@ -52,7 +52,20 @@ export default async function EmailFollowupsPage({ searchParams }: { searchParam
               </div>
             )}
             <EmailComposer
-              claims={claims.map((c) => ({ key: `${c.module}:${c.id}`, module: c.module, number: c.number, date: c.date, branch: c.branch, detail: c.detail, claimValue: c.claimValue, creditValue: c.creditValue, pendingValue: c.pendingValue }))}
+              claims={claims.map((c) => ({
+                key: `${c.module}:${c.id}`,
+                module: c.module,
+                number: c.number,
+                date: c.date,
+                branch: c.branch,
+                detail: c.detail,
+                claimValue: c.claimValue,
+                creditValue: c.creditValue,
+                pendingValue: c.pendingValue,
+                deliveryStatus: c.deliveryStatus ?? "",
+                remark: c.remark ?? "",
+                preSettlement: !!c.preSettlement,
+              }))}
               dealerId={dealer.id}
               defaultSubject={defaultSubject(dealer.name)}
               recipients={settings ? { to: settings.toEmails, cc: settings.ccEmails } : null}

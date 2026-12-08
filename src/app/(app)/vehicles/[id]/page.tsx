@@ -41,7 +41,7 @@ export default async function VehiclePage({ params, searchParams }: { params: Pr
             {v.modelDescription} · <Badge value={v.status} /> · {names.branch.get(v.branchId)} ({names.dealer.get(v.dealerId)})
           </>
         }
-        back={{ href: v.status === "SOLD" ? "/vehicles/sold" : v.status === "OTHER DEALER SOLD" ? "/vehicles/other-dealer-sales" : "/vehicles", label: "Vehicles" }}
+        back={{ href: v.status === "SOLD" ? "/vehicles/sold" : v.status === "OTHER DEALER SOLD" ? "/vehicles/other-dealer-sales" : "/vehicles/stock", label: "Vehicles" }}
         actions={
           <>
             {v.status !== "OTHER DEALER SOLD" && (
@@ -76,7 +76,13 @@ export default async function VehiclePage({ params, searchParams }: { params: Pr
               { label: "Billing date", value: v.billingDate, type: "date" },
               { label: "Stock location", value: v.stockLocation },
               { label: "Purchase type", value: v.purchaseType },
-              { label: "Purchase dealer", value: v.purchaseDealerName },
+              ...(v.purchaseType === "DEALER"
+                ? [
+                    { label: "Purchase dealer code", value: v.purchaseDealerCode ?? "" },
+                    { label: "Purchase dealer", value: v.purchaseDealerName },
+                    { label: "Purchase dealer city", value: v.purchaseDealerCity ?? "" },
+                  ]
+                : []),
               { label: "Remark", value: v.remark },
             ]}
           />
@@ -98,9 +104,11 @@ export default async function VehiclePage({ params, searchParams }: { params: Pr
                 { label: "Customer", value: v.customerName },
                 { label: "Mobile", value: v.mobileNo },
                 { label: "Customer type", value: v.customerType },
+                { label: "Registration no.", value: v.registrationNo ?? "" },
                 { label: "Registration date", value: v.registrationDate, type: "date" },
                 { label: "Sales branch", value: v.salesBranchName },
                 { label: "Insurance company", value: v.insuranceCompany },
+                { label: "Policy no.", value: v.insurancePolicyNo ?? "" },
                 { label: "Insurance expiry", value: v.insuranceExpiryDate, type: "date" },
                 { label: "Insurance status", value: insuranceStatus(v, today), type: "badge" },
                 { label: "Service Tracker", value: serviceVehicle ? "Linked (services 1-6 scheduled)" : "Not linked" },
@@ -113,6 +121,7 @@ export default async function VehiclePage({ params, searchParams }: { params: Pr
           <Card title="Other dealer sale">
             <Details
               items={[
+                { label: "Dealer code", value: v.receivingDealerCode ?? "" },
                 { label: "Receiving dealer", value: v.receivingDealerName },
                 { label: "Location", value: v.receivingDealerLocation },
                 { label: "Dealer sale date", value: v.dealerSaleDate, type: "date" },
@@ -133,6 +142,7 @@ export default async function VehiclePage({ params, searchParams }: { params: Pr
                 <thead>
                   <tr>
                     <th>Company</th>
+                    <th>Policy no.</th>
                     <th>Expiry date</th>
                     <th>Replaced on</th>
                     <th>By</th>
@@ -142,6 +152,7 @@ export default async function VehiclePage({ params, searchParams }: { params: Pr
                   {[...v.insuranceHistory].reverse().map((h, i) => (
                     <tr key={i}>
                       <td>{h.company || "—"}</td>
+                      <td>{h.policyNo || "—"}</td>
                       <td>{formatDate(h.expiryDate)}</td>
                       <td>{formatTimestamp(h.savedAt)}</td>
                       <td>{h.savedBy}</td>

@@ -14,7 +14,8 @@ import { listOtherClaims, otherClaimColumns } from "./modules/otherClaims";
 import { dueColumns, listDue, listServiceVehicles, vehicleListColumns } from "./modules/service";
 import { listTickets, ticketColumns } from "./modules/support";
 import { listTat, tatColumns } from "./modules/tat";
-import { insuranceColumns, listVehicles, soldColumns, transferColumns, vehicleColumns } from "./modules/vehicles";
+import { employeeColumns, listEmployees } from "./modules/employees";
+import { insuranceColumns, listVehicles, soldColumns, stockColumns, transferColumns, vehicleColumns } from "./modules/vehicles";
 
 export interface ExportDef {
   module: ModuleKey;
@@ -29,6 +30,7 @@ export const EXPORTS: Record<string, ExportDef> = {
   branches: { module: "adminSetup", title: "Branches", columns: branchColumns, rows: (_u, sp) => listBranches(sp) },
   audit: { module: "auditLog", title: "Audit log", columns: auditColumns, rows: (_u, sp) => listAudit(sp) },
   vehicles: { module: "vehicles", title: "Vehicle Master", columns: vehicleColumns, rows: async (u, sp) => (await listVehicles(u, sp, "all", todayIST())).rows },
+  "vehicles-stock": { module: "vehicles", title: "Stock vehicles", columns: stockColumns, rows: async (u, sp) => (await listVehicles(u, sp, "stock", todayIST())).rows },
   "vehicles-sold": { module: "vehicles", title: "Sold vehicles", columns: soldColumns, rows: async (u, sp) => (await listVehicles(u, sp, "sold", todayIST())).rows },
   "vehicles-transfer": { module: "vehicles", title: "Other dealer sales", columns: transferColumns, rows: async (u, sp) => (await listVehicles(u, sp, "transfer", todayIST())).rows },
   "vehicles-insurance": { module: "vehicles", title: "Vehicle insurance", columns: insuranceColumns, rows: async (u, sp) => (await listVehicles(u, sp, "insurance", todayIST())).rows },
@@ -36,6 +38,7 @@ export const EXPORTS: Record<string, ExportDef> = {
   "claims-fsc": { module: "fsc", title: "FSC claims", columns: claimColumns, rows: async (u, sp) => (await listClaims(u, CLAIM_KINDS.fsc.type, "fsc", sp)).rows },
   "other-claims": { module: "otherClaims", title: "Other claims", columns: otherClaimColumns, rows: async (u, sp) => (await listOtherClaims(u, sp)).rows },
   "accident-claims": { module: "accident", title: "Accident claims", columns: accidentColumns, rows: async (u, sp) => (await listAccidents(u, sp)).rows },
+  employees: { module: "employees", title: "Employees", columns: employeeColumns, rows: async (u, sp) => (await listEmployees(u, sp)).rows },
   "job-cards": { module: "jobCards", title: "Job cards", columns: jobCardColumns, rows: async (u, sp) => (await listJobCards(u, sp)).rows },
   tat: { module: "tat", title: "TAT", columns: tatColumns, rows: async (u, sp) => (await listTat(u, sp)).rows },
   "service-due": { module: "serviceTracker", title: "Service due list", columns: dueColumns, rows: async (u, sp) => (await listDue(u, sp)).rows },

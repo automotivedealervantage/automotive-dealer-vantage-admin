@@ -41,3 +41,13 @@ export function normalizeCode(value: string | null | undefined): string {
 export function normalizeFrame(value: string | null | undefined): string {
   return (value ?? "").replace(/\s+/g, "").toUpperCase();
 }
+
+/** Vehicle registration number without spaces or dashes ("MH 12-AB 1234" -> "MH12AB1234"). */
+export function normalizeRegNo(value: string | null | undefined): string {
+  return (value ?? "").replace(/[\s.-]+/g, "").toUpperCase();
+}
+
+/** Indian registration number: state series (MH12AB1234, DL3CAB1234) or BH series (22BH1234AA). */
+export function isRegNo(value: string): boolean {
+  return /^[A-Z]{2}\d{1,2}[A-Z]{0,3}\d{1,4}$/.test(value) || /^\d{2}BH\d{4}[A-Z]{1,2}$/.test(value);
+}

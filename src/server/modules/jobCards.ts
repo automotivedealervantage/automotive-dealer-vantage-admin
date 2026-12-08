@@ -3,41 +3,102 @@ import { todayIST } from "@/lib/dates";
 import type { FormSection } from "@/lib/forms";
 import type { SessionUser } from "@/lib/permissions";
 import type { Column, Row, Stat } from "@/lib/table";
-import { fyOf, INFLOW_CATEGORIES, inflowCategory, isFy, JOB_CARD_STATUSES, JOB_TYPES, monthLabel, resolveMonth } from "@/lib/wpr";
+import { fyOf, INFLOW_CATEGORIES, inflowCategory, isFy, JOB_TYPES, monthLabel, nextJobCardNo, resolveMonth } from "@/lib/wpr";
 import { dateFilter, loadScoped, matches, type SP } from "@/server/common";
 import { nameMaps } from "@/server/scope";
+import { getStore } from "@/server/store";
 import { wprSettings } from "@/server/wpr/settings";
 
+const ACCIDENT = { field: "jobType", in: ["Accident"] };
+
+/**
+ * Job card form. Vehicle & customer come first: typing the frame number fills
+ * them from Vehicle Master. The status is automatic (see jobCardStatus) and
+ * the number is automatic after a branch's first job card.
+ */
 export const jobCardSections = (mode: "create" | "edit"): FormSection[] => [
+  {
+    title: "Vehicle & customer",
+    fields: [
+      { name: "frameNo", label: "Frame no.", uppercase: true, maxLength: 30, hint: "Type the frame number: customer and vehicle details fill in from Vehicle Master." },
+      { name: "registrationNo", label: "Registration no.", uppercase: true, maxLength: 15, placeholder: "MH12AB1234", requiredIf: ACCIDENT },
+      { name: "modelDescription", label: "Model", maxLength: 120 },
+      { name: "customerName", label: "Customer name", maxLength: 120, requiredIf: ACCIDENT },
+      { name: "customerMobile", label: "Customer mobile", type: "mobile", requiredIf: ACCIDENT },
+    ],
+  },
   {
     title: "Job card",
     fields: [
       {
         name: "jobCardNo",
         label: "Job card no.",
-        required: true,
         uppercase: true,
         maxLength: 30,
         readOnly: mode === "edit",
-        hint: mode === "edit" ? "The job card number cannot be changed." : "Unique in the branch: each job card is counted once.",
+        hint: mode === "edit" ? "The job card number cannot be changed." : undefined,
       },
       { name: "jobCardDate", label: "Job card date", type: "date", required: true, notFuture: true, hint: "Decides the report month." },
       { name: "jobType", label: "Job type", type: "select", options: JOB_TYPES, required: true },
-      { name: "status", label: "Status", type: "select", options: JOB_CARD_STATUSES, required: true },
-      { name: "serviceAdvisor", label: "Service advisor", maxLength: 80 },
-    ],
-  },
-  {
-    title: "Vehicle & customer",
-    fields: [
-      { name: "registrationNo", label: "Registration no.", uppercase: true, maxLength: 20 },
-      { name: "frameNo", label: "Frame no.", uppercase: true, maxLength: 30 },
-      { name: "customerName", label: "Customer name", maxLength: 120 },
-      { name: "customerMobile", label: "Customer mobile", type: "mobile" },
+      { name: "serviceAdvisorId", label: "Service advisor", type: "select", dynamic: true, dependsOn: "branchId", hint: "From Employees (designation Service Advisor)." },
+      { name: "technicianId", label: "Technician", type: "select", dynamic: true, dependsOn: "branchId", hint: "Assigning a technician makes the job card Allocated." },
       { name: "remarks", label: "Remarks", type: "textarea", maxLength: 500, wide: true },
     ],
   },
+  {
+    title: "Accident: policy details",
+    fields: [
+      { name: "customerType", label: "Customer type", type: "select", dynamic: true, dependsOn: "branchId", showIf: ACCIDENT, requiredIf: ACCIDENT },
+      { name: "insuranceCompany", label: "Insurance company", maxLength: 120, showIf: ACCIDENT, requiredIf: ACCIDENT },
+      { name: "policyNo", label: "Policy no.", uppercase: true, maxLength: 60, showIf: ACCIDENT },
+      { name: "insuranceExpiryDate", label: "Policy expiry date", type: "date", showIf: ACCIDENT },
+    ],
+  },
+  ...(mode === "edit"
+    ? [
+        {
+          title: "Work progress (status updates automatically)",
+          fields: [
+            { name: "jobCompletedDate", label: "Job complete date", type: "date" as const, notFuture: true },
+            { name: "invoiceNo", label: "Invoice no.", uppercase: true, maxLength: 40 },
+            { name: "invoiceDate", label: "Invoice date", type: "date" as const, notFuture: true },
+            { name: "closedDate", label: "Closed (delivery) date", type: "date" as const, notFuture: true },
+            { name: "cancelReason", label: "Cancel reason", type: "textarea" as const, maxLength: 300, hint: "Fill only to cancel this job card." },
+          ],
+        },
+      ]
+    : []),
 ];
+
+/** Frame number lookup -> job card fields. */
+export const JOB_CARD_AUTOFILL = {
+  field: "frameNo",
+  map: {
+    registrationNo: "registrationNo",
+    modelDescription: "modelDescription",
+    customerName: "customerName",
+    mobile: "customerMobile",
+    customerType: "customerType",
+    insuranceCompany: "insuranceCompany",
+    policyNo: "policyNo",
+    insuranceExpiryDate: "insuranceExpiryDate",
+  },
+};
+
+/** Settings document holding a branch's last job card number. */
+export const jobCardSeriesId = (branchId: string) => `jobCardSeries_${branchId}`;
+
+/** Next automatic job card number per branch (branches without a series are absent). */
+export async function jobCardSeries(): Promise<Map<string, string>> {
+  const all = await getStore().list("settings");
+  const out = new Map<string, string>();
+  for (const s of all) {
+    if (!s.id.startsWith("jobCardSeries_") || !s.lastJobCardNo) continue;
+    const next = nextJobCardNo(s.lastJobCardNo);
+    if (next) out.set(s.id.slice("jobCardSeries_".length), next);
+  }
+  return out;
+}
 
 export const jobCardColumns: Column[] = [
   { key: "jobCardNo", label: "Job card", type: "mono", link: true },
@@ -45,15 +106,23 @@ export const jobCardColumns: Column[] = [
   { key: "jobType", label: "Job type" },
   { key: "category", label: "Inflow category", type: "badge" },
   { key: "status", label: "Status", type: "badge" },
-  { key: "counted", label: "Counted" },
   { key: "registrationNo", label: "Reg. no." },
   { key: "customerName", label: "Customer" },
+  { key: "technician", label: "Technician" },
   { key: "branch", label: "Branch" },
+  { key: "counted", label: "Counted in inflow", exportOnly: true },
   { key: "dealer", label: "Dealer", exportOnly: true },
   { key: "month", label: "Report month", exportOnly: true },
   { key: "frameNo", label: "Frame no.", exportOnly: true },
   { key: "customerMobile", label: "Mobile", exportOnly: true },
   { key: "serviceAdvisor", label: "Service advisor", exportOnly: true },
+  { key: "modelDescription", label: "Model", exportOnly: true },
+  { key: "jobCompletedDate", label: "Job complete", type: "date", exportOnly: true },
+  { key: "invoiceNo", label: "Invoice no.", exportOnly: true },
+  { key: "invoiceDate", label: "Invoice date", type: "date", exportOnly: true },
+  { key: "closedDate", label: "Closed", type: "date", exportOnly: true },
+  { key: "insuranceCompany", label: "Insurance company", exportOnly: true },
+  { key: "policyNo", label: "Policy no.", exportOnly: true },
   { key: "source", label: "Source", exportOnly: true },
   { key: "remarks", label: "Remarks", exportOnly: true },
 ];
@@ -73,7 +142,7 @@ export async function listJobCards(user: SessionUser, sp: SP): Promise<{ rows: R
     .filter((j) => !sp.category || inflowCategory(j.jobType) === sp.category)
     .filter((j) => !sp.status || j.status === sp.status)
     .filter((j) => dateFilter(sp, j.jobCardDate))
-    .filter((j) => matches(sp.q, j.jobCardNo, j.registrationNo, j.frameNo, j.customerName, j.customerMobile, j.serviceAdvisor))
+    .filter((j) => matches(sp.q, j.jobCardNo, j.registrationNo, j.frameNo, j.customerName, j.customerMobile, j.serviceAdvisor, j.technician, j.invoiceNo))
     .sort((a, b) => b.jobCardDate.localeCompare(a.jobCardDate) || b.jobCardNo.localeCompare(a.jobCardNo));
   const rows: Row[] = list.map((j) => ({
     id: j.id,
@@ -90,6 +159,14 @@ export async function listJobCards(user: SessionUser, sp: SP): Promise<{ rows: R
     customerName: j.customerName,
     customerMobile: j.customerMobile,
     serviceAdvisor: j.serviceAdvisor,
+    technician: j.technician ?? "",
+    modelDescription: j.modelDescription ?? "",
+    jobCompletedDate: j.jobCompletedDate ?? "",
+    invoiceNo: j.invoiceNo ?? "",
+    invoiceDate: j.invoiceDate ?? "",
+    closedDate: j.closedDate ?? "",
+    insuranceCompany: j.insuranceCompany ?? "",
+    policyNo: j.policyNo ?? "",
     source: j.source,
     remarks: j.remarks,
     branch: names.branch.get(j.branchId) ?? "—",

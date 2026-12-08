@@ -123,8 +123,8 @@ export function motorChassisSections(type: "Motor" | "Chassis" | ""): FormSectio
     {
       title: "Vehicle & customer",
       fields: [
+        { name: "frameNo", label: "Frame no.", required: true, uppercase: true, maxLength: 30, hint: "Type the frame number: customer and vehicle details fill in from Vehicle Master." },
         { name: "vehicleRegistrationNo", label: "Registration no.", uppercase: true, maxLength: 20 },
-        { name: "frameNo", label: "Frame no.", required: true, uppercase: true, maxLength: 30 },
         { name: "motorNo", label: "Motor no.", uppercase: true, maxLength: 30 },
         { name: "chassisNo", label: "Chassis no.", uppercase: true, maxLength: 30 },
         { name: "customerName", label: "Customer name", required: true, maxLength: 120 },
@@ -149,6 +149,12 @@ export function motorChassisSections(type: "Motor" | "Chassis" | ""): FormSectio
     },
   ];
 }
+
+/** Frame number lookup -> motor & chassis case fields. */
+export const MOTOR_CHASSIS_AUTOFILL = {
+  field: "frameNo",
+  map: { registrationNo: "vehicleRegistrationNo", customerName: "customerName", mobile: "mobileNumber", customerType: "customerType", engineNo: "motorNo", chassisNo: "chassisNo" },
+};
 
 export const motorChassisColumns: Column[] = [
   { key: "frameNo", label: "Frame no.", type: "mono", link: true },

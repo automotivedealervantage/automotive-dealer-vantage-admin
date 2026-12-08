@@ -64,10 +64,11 @@ export function toneFor(value: string | null | undefined): Tone {
       "within tat",
       "yes",
       "free",
+      "invoiced",
     ].includes(v)
   )
     return "green";
-  if (["rejected", "expired", "breached", "overdue", "critical", "failed", "inactive", "high", "wrong number"].includes(v) || v.startsWith("appointment missed"))
+  if (["rejected", "expired", "breached", "overdue", "critical", "failed", "inactive", "high", "wrong number", "cancelled"].includes(v) || v.startsWith("appointment missed"))
     return "red";
   if (
     [
@@ -88,11 +89,12 @@ export function toneFor(value: string | null | undefined): Tone {
       "motor pending",
       "chassis pending",
       "repair/pending",
+      "unallocated",
     ].includes(v)
   )
     return "orange";
-  if (["hold", "in progress", "processing", "parts on the way", "appointment booked", "on the way", "stock", "float motor fitted"].includes(v)) return "blue";
-  if (["sold", "paid service", "paid"].includes(v)) return "teal";
+  if (["hold", "in progress", "processing", "parts on the way", "appointment booked", "on the way", "stock", "float motor fitted", "allocated"].includes(v)) return "blue";
+  if (["sold", "paid service", "paid", "job complete"].includes(v)) return "teal";
   if (["other dealer sold", "super admin"].includes(v)) return "purple";
   return "gray";
 }

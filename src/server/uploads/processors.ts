@@ -1,6 +1,6 @@
 import "server-only";
 import { todayIST } from "@/lib/dates";
-import { normalizeFrame } from "@/lib/format";
+import { isRegNo, normalizeFrame, normalizeRegNo } from "@/lib/format";
 import type { SessionUser } from "@/lib/permissions";
 import { ACCIDENT_STATUSES, autoClaimStatus, serviceDueDates, serviceType, validateAccidentShares } from "@/lib/rules";
 import type { Branch, Claim, ClaimType, Dealer, ServiceVehicle, Vehicle } from "@/lib/types";
@@ -65,6 +65,8 @@ const pdi: Processor = async (rows, { dealer, branch }) => {
       const purchaseType = purchaseRaw === "TVSM" ? "TVSM" : purchaseRaw === "DEALER" ? "DEALER" : null;
       if (!purchaseType) throw new RowError("Purchase Type must be TVSM or Dealer.");
       const purchaseDealerName = purchaseType === "DEALER" ? required(text(r.get("purchaseDealerName"), 120), "Purchase Dealer Name (Purchase Type is Dealer)") : "";
+      const purchaseDealerCode = purchaseType === "DEALER" ? code(r.get("purchaseDealerCode"), 30) : "";
+      const purchaseDealerCity = purchaseType === "DEALER" ? text(r.get("purchaseDealerCity"), 80) : "";
       const billingDate = date(r.get("billingDate"), "Billing Date", { required: true, notFuture: true });
       const engineNo = code(r.get("engineNo"), 30);
       seen.add(chassisNo);
@@ -89,16 +91,21 @@ const pdi: Processor = async (rows, { dealer, branch }) => {
         stockLocation: stockLocation(location),
         purchaseType,
         purchaseDealerName,
+        purchaseDealerCode,
+        purchaseDealerCity,
         status: "STOCK",
         remark: "",
         customerName: "",
         mobileNo: "",
         registrationDate: "",
+        registrationNo: "",
         salesBranchName: "",
         customerType: "",
         insuranceCompany: "",
+        insurancePolicyNo: "",
         insuranceExpiryDate: "",
         insuranceHistory: [],
+        receivingDealerCode: "",
         receivingDealerName: "",
         receivingDealerLocation: "",
         dealerSaleDate: "",
@@ -122,6 +129,7 @@ const rto: Processor = async (rows, { user, dealer }) => {
   const [vehicles, customerTypes] = await Promise.all([store.list("vehicles", { dealerId: dealer.id }), store.list("customerTypes", { dealerId: dealer.id })]);
   const visible = user.role === "BRANCH" ? vehicles.filter((v) => v.branchId === user.branchId) : vehicles;
   const byChassis = new Map<string, Vehicle>(visible.map((v) => [normalizeFrame(v.chassisNo), v]));
+  const regTaken = new Set(vehicles.map((v) => v.registrationNo ?? "").filter(Boolean));
   const seen = new Set<string>();
   const results: UploadRowResult[] = [];
 
@@ -137,7 +145,11 @@ const rto: Processor = async (rows, { user, dealer }) => {
       const registrationDate = date(r.get("registrationDate"), "Registration Date", { required: true, notFuture: true });
       const customerTypeRaw = text(r.get("customerType"), 60);
       const insuranceCompany = text(r.get("insuranceCompany"), 120);
+      const insurancePolicyNo = code(r.get("insurancePolicyNo"), 60);
       const insuranceExpiryDate = date(r.get("insuranceExpiryDate"), "Insurance Expiry Date");
+      const registrationNo = normalizeRegNo(text(r.get("registrationNo"), 20));
+      if (registrationNo && !isRegNo(registrationNo)) throw new RowError(`Registration No "${registrationNo}" is not a valid vehicle number (e.g. MH12AB1234).`);
+      if (registrationNo && regTaken.has(registrationNo)) throw new RowError(`Registration No ${registrationNo} is already used for another vehicle.`);
 
       const vehicle = byChassis.get(chassisNo);
       if (!vehicle) throw new RowError("Chassis number not found in Vehicle Master. Add the PDI entry first.");
@@ -166,13 +178,16 @@ const rto: Processor = async (rows, { user, dealer }) => {
           mobileNo,
           customerType,
           registrationDate,
+          registrationNo,
           salesBranchName,
           insuranceCompany,
+          insurancePolicyNo,
           insuranceExpiryDate,
         });
         await syncServiceTracker(tx, updated);
       });
       vehicle.status = "SOLD";
+      if (registrationNo) regTaken.add(registrationNo);
       results.push(ok(r.row, chassisNo, "Updated", "RTO saved: vehicle SOLD and added to Service Tracker."));
     } catch (err) {
       results.push(ok(r.row, chassisNo, "Failed", failMessage(err)));
