@@ -70,9 +70,16 @@ function Computed({ kind, v }: { kind: CalcKind; v: FormValues }) {
       Closed: "Done",
       Cancelled: "Cancelled",
     };
+    // Same order the server enforces: a later step without the earlier ones is not saved.
+    const later = (...keys: string[]) => keys.some((k) => v[k]);
+    let blocked = "";
+    if (v.closedDate && !(v.invoiceNo && v.invoiceDate)) blocked = "Enter the invoice no. and date before the closed date";
+    if (later("invoiceNo", "invoiceDate", "closedDate") && !v.jobCompletedDate) blocked = "Enter the job complete date before invoicing";
+    if (later("jobCompletedDate", "invoiceNo", "invoiceDate", "closedDate") && !(v.technicianId || v.technician)) blocked = "Assign a technician first";
+    if (status === "Cancelled") blocked = "";
     items = [
-      { label: "Status (automatic)", value: status },
-      { label: "Next step", value: next[status] ?? "—" },
+      { label: "Status (automatic)", value: blocked ? "Not valid yet" : status },
+      { label: "Next step", value: blocked || (next[status] ?? "—") },
     ];
   } else if (kind === "accident") {
     const a = accidentAmounts({

@@ -1,6 +1,5 @@
 import type { Metadata } from "next";
 import { ListLayout } from "@/components/ListLayout";
-import { Notice } from "@/components/ui";
 import { canDelete } from "@/lib/permissions";
 import { EMPLOYEE_DESIGNATIONS } from "@/lib/types";
 import { requireModule } from "@/server/auth/dal";
@@ -31,7 +30,6 @@ export default async function EmployeesPage({ searchParams }: { searchParams: Pr
         { name: "designation", label: "Designation", options: [...EMPLOYEE_DESIGNATIONS] },
         { name: "status", label: "Status", options: ["Active", "Inactive"] },
       ]}
-      before={sp.saved ? <Notice kind="success">Employee saved.</Notice> : undefined}
       columns={employeeColumns}
       rows={rows}
       deleteAction={canDelete(user) ? deleteEmployeesAction : undefined}
