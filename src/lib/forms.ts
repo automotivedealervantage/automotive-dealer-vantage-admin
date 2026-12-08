@@ -182,7 +182,7 @@ export function valuesFrom(sections: FormSection[], record: object | null | unde
   const r = (record ?? {}) as Record<string, unknown>;
   for (const f of allFields(sections)) {
     const v = r[f.name];
-    out[f.name] = v === null || v === undefined ? "" : f.type === "money" || f.type === "number" ? (Number(v) ? String(v) : "") : String(v);
+    out[f.name] = v === null || v === undefined ? "" : String(v);
   }
   return out;
 }

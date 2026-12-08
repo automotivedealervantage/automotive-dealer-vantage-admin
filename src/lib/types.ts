@@ -8,6 +8,19 @@
 export type Role = "SUPER_ADMIN" | "DEALER" | "BRANCH";
 export type Department = "SALES" | "SERVICE" | "ADMIN";
 
+/** A file stored in Cloudinary (private, "authenticated" delivery); only its metadata is in Firestore. */
+export interface Attachment {
+  id: string;
+  publicId: string;
+  resourceType: "image" | "raw" | "video";
+  format: string;
+  version: number;
+  bytes: number;
+  name: string;
+  uploadedBy: string;
+  uploadedAt: string;
+}
+
 export interface BaseRecord {
   id: string;
   createdAt: string;
@@ -40,6 +53,13 @@ export interface Branch extends BaseRecord {
   name: string;
   mobile: string;
   active: boolean;
+  /**
+   * DEALER_ID / BRANCH_ID used for this branch in the manufacturer DMS
+   * export (Direct / Counter Invoice file). Rows are mapped to the branch by
+   * this pair; rows with an unmapped pair are rejected, never defaulted.
+   */
+  sourceDealerId?: string;
+  sourceBranchId?: string;
 }
 
 /** Super Admin profile. Its password lives in `credentials/{username}`. */
@@ -144,6 +164,13 @@ export interface Claim extends ScopedRecord {
   status: ClaimStatus;
   holdReason: string;
   remarks: string;
+  /**
+   * FSC only (Workshop Performance Report). Parts Amount = Non-Profit Parts
+   * (free services); Labour Amount = Free Service & PDI labour. null = not
+   * entered yet (shown as Pending in the report, never as zero).
+   */
+  partsAmount?: number | null;
+  labourAmount?: number | null;
 }
 
 export type ClaimDepartment = "Sales" | "Service";
@@ -165,6 +192,8 @@ export interface OtherClaim extends ScopedRecord {
 }
 
 export interface AccidentClaim extends ScopedRecord {
+  /** photos / documents (Cloudinary) */
+  attachments?: Attachment[];
   claimNo: string;
   registrationNo: string;
   frameNo: string;
@@ -280,6 +309,8 @@ export interface CreditBill extends ScopedRecord {
 export type ReplacementType = "Motor" | "Chassis";
 
 export interface MotorChassisCase extends ScopedRecord {
+  /** photos / documents (Cloudinary) */
+  attachments?: Attachment[];
   replacementType: ReplacementType;
   customerName: string;
   mobileNumber: string;
@@ -306,6 +337,8 @@ export interface MotorChassisCase extends ScopedRecord {
 export type TicketStatus = "Open" | "In Progress" | "Resolved" | "Closed";
 
 export interface SupportTicket extends ScopedRecord {
+  /** photos / documents (Cloudinary) */
+  attachments?: Attachment[];
   ticketNo: string;
   raisedBy: string;
   raisedByRole: string;
@@ -378,6 +411,159 @@ export interface AuditLog extends BaseRecord {
   summary: string;
 }
 
+// ---------------------------------------------------------------------------
+// Workshop Performance Report
+// ---------------------------------------------------------------------------
+
+/** Job Card / Vehicle Inflow: one record per job card (counted once). */
+export interface JobCard extends ScopedRecord {
+  jobCardNo: string;
+  /** YYYY-MM-DD; decides the report month */
+  jobCardDate: string;
+  /** "2026-27" */
+  fy: string;
+  /** "2026-04" */
+  month: string;
+  jobType: string;
+  status: string;
+  registrationNo: string;
+  frameNo: string;
+  customerName: string;
+  customerMobile: string;
+  serviceAdvisor: string;
+  remarks: string;
+  source: "Manual" | "Upload";
+  batchId: string;
+}
+
+export type InvoiceSource = "workshop" | "counter";
+
+/** Raw source columns of one Excel row, exactly as read (audit / reconciliation). */
+export type RawRow = Record<string, string>;
+
+export interface InvoiceRevision {
+  batchId: string;
+  at: string;
+  by: string;
+  partsBase: number;
+  partsSale: number;
+  labour: number;
+}
+
+/** Job Card Invoice (workshop): one record per Inv No, detail rows aggregated. */
+export interface WorkshopInvoice extends ScopedRecord {
+  invNo: string;
+  invDate: string;
+  fy: string;
+  month: string;
+  jcNo: string;
+  dealerRefNo: string;
+  /** sums of the detail rows */
+  partsAmt: number;
+  labourAmt: number;
+  /** invoice header values, applied once */
+  headerDisc: number;
+  rndOff: number;
+  invAmt: number;
+  /** partsAmt - headerDisc (30% of it is the parts profit) */
+  partsBase: number;
+  lineCount: number;
+  flags: string[];
+  raw: RawRow[];
+  batchId: string;
+  revisions: InvoiceRevision[];
+}
+
+/** Direct / Counter invoice: one record per DocNo, detail rows aggregated. */
+export interface CounterInvoice extends ScopedRecord {
+  docNo: string;
+  docDate: string;
+  fy: string;
+  month: string;
+  jcNo: string;
+  customerId: string;
+  custName: string;
+  sourceDealerId: string;
+  sourceBranchId: string;
+  partTaxable: number;
+  partNonTaxable: number;
+  lubTaxable: number;
+  lubNonTaxable: number;
+  lineDisc: number;
+  /** header values, applied once */
+  hDisc: number;
+  otherCharges: number;
+  retOthCharg: number;
+  invoiceValue: number;
+  /** Part_Taxable + Part_Non_Taxable */
+  partsSale: number;
+  /** partsSale - H_Disc (30% of it is the parts profit) */
+  partsBase: number;
+  lineCount: number;
+  flags: string[];
+  raw: RawRow[];
+  batchId: string;
+  revisions: InvoiceRevision[];
+}
+
+export type ImportSource = "workshopInvoice" | "counterInvoice" | "jobCards";
+export type ImportBatchStatus = "Processing" | "Complete" | "Failed";
+
+/** One Excel import (audit trail + reconciliation counts). */
+export interface ImportBatch extends ScopedRecord {
+  source: ImportSource;
+  fileName: string;
+  /** SHA-256 of the file */
+  fileHash: string;
+  uploadedBy: string;
+  status: ImportBatchStatus;
+  /** report months covered, "2026-04" */
+  months: string[];
+  sourceRows: number;
+  sectionRows: number;
+  records: number;
+  inserted: number;
+  updated: number;
+  unchanged: number;
+  rejected: number;
+  warnings: number;
+  /** other branches written by the same file (counter invoices map rows by DEALER_ID / BRANCH_ID) */
+  branchIds: string[];
+  error: string;
+}
+
+export interface ManualValueChange {
+  at: string;
+  by: string;
+  field: string;
+  from: number | null;
+  to: number | null;
+  reason: string;
+}
+
+/** Sources a branch may confirm as "nothing this month" (instead of Pending). */
+export type WprSourceKey = "jobCards" | "workshopInvoices" | "counterInvoices" | "fscClaims" | "warrantyClaims";
+
+/** Manual monthly values for one branch + month. null = not entered (Pending). */
+export interface WprMonthlyEntry extends ScopedRecord {
+  fy: string;
+  month: string;
+  warrantyPartsLabour: number | null;
+  otherLabour: number | null;
+  incentive: number | null;
+  /** sources confirmed as nil for the month */
+  nil: Partial<Record<WprSourceKey, boolean>>;
+  note: string;
+  history: ManualValueChange[];
+}
+
+/** App-wide settings kept in Firestore (settings/{id}); Super Admin edits them. */
+export interface AppSetting extends BaseRecord {
+  /** Workshop report: job card statuses counted in Vehicle Inflow */
+  countedJobCardStatuses?: string[];
+  updatedBy?: string;
+}
+
 export interface CollectionMap {
   dealers: Dealer;
   branches: Branch;
@@ -401,6 +587,12 @@ export interface CollectionMap {
   emailSettings: EmailSettings;
   emailLogs: EmailLog;
   auditLogs: AuditLog;
+  jobCards: JobCard;
+  workshopInvoices: WorkshopInvoice;
+  counterInvoices: CounterInvoice;
+  importBatches: ImportBatch;
+  wprMonthly: WprMonthlyEntry;
+  settings: AppSetting;
 }
 
 export type CollectionName = keyof CollectionMap;

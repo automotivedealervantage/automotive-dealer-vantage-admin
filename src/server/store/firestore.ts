@@ -60,6 +60,10 @@ function refOf(collection: CollectionName, id: string): DocumentReference | null
   return path ? db().doc(path) : null;
 }
 
+function refsOf(collection: CollectionName, ids: string[]): DocumentReference[] {
+  return [...new Set(ids)].map((id) => refOf(collection, id)).filter((r): r is DocumentReference => r !== null);
+}
+
 /**
  * Turns a list() call into Firestore queries:
  *  - branchId given             -> that branch's collection
@@ -153,12 +157,44 @@ function checkOwnerUnchanged(collection: CollectionName, current: Record<string,
   }
 }
 
+/**
+ * Small read cache for reference lists that nearly every page reads (dealer
+ * and branch names, scope pickers, customer types, settings). Entries live
+ * for a few seconds per server instance and are dropped on any write to the
+ * collection here, so a change is visible at once on this instance and
+ * within CACHE_MS on others. Never used for operational data.
+ */
+const CACHED: ReadonlySet<CollectionName> = new Set<CollectionName>(["dealers", "branches", "customerTypes", "settings"]);
+const CACHE_MS = 20_000;
+declare global {
+  var __advListCache: Map<string, { at: number; rows: Promise<unknown[]> }> | undefined;
+}
+const listCache = (globalThis.__advListCache ??= new Map());
+function invalidate(collection: CollectionName) {
+  if (!CACHED.has(collection)) return;
+  for (const k of listCache.keys()) if (k.startsWith(`${collection}|`)) listCache.delete(k);
+}
+
 class FirestoreStore implements DataStore {
   readonly kind = "firebase" as const;
 
-  async list<C extends CollectionName>(collection: C, where?: Where<CollectionMap[C]>) {
+  async list<C extends CollectionName>(collection: C, where?: Where<CollectionMap[C]>, opts?: { fields?: string[] }): Promise<CollectionMap[C][]> {
+    if (CACHED.has(collection)) {
+      const key = `${collection}|${JSON.stringify(where ?? {})}|${(opts?.fields ?? []).join(",")}`;
+      const hit = listCache.get(key);
+      if (hit && Date.now() - hit.at < CACHE_MS) return ((await hit.rows) as CollectionMap[C][]).map((r) => ({ ...r }));
+      const rows = this.listUncached(collection, where, opts);
+      listCache.set(key, { at: Date.now(), rows });
+      rows.catch(() => listCache.delete(key));
+      return (await rows).map((r) => ({ ...r }));
+    }
+    return this.listUncached(collection, where, opts);
+  }
+
+  private async listUncached<C extends CollectionName>(collection: C, where?: Where<CollectionMap[C]>, opts?: { fields?: string[] }) {
     const { queries, memoryFilter } = await plan(collection, where as AnyWhere, (q) => q.get());
-    const snaps = await Promise.all(queries.map((q) => q.get()));
+    const fields = opts?.fields?.length ? [...new Set(["id", "dealerId", "branchId", ...Object.keys(memoryFilter), ...opts.fields])] : null;
+    const snaps = await Promise.all(queries.map((q) => (fields ? q.select(...fields) : q).get()));
     return rowsOf(collection, snaps, memoryFilter);
   }
 
@@ -169,16 +205,28 @@ class FirestoreStore implements DataStore {
     return snap.exists ? (snap.data() as CollectionMap[C]) : null;
   }
 
+  async getMany<C extends CollectionName>(collection: C, ids: string[]) {
+    const refs = refsOf(collection, ids);
+    const out = new Map<string, CollectionMap[C]>();
+    for (let i = 0; i < refs.length; i += 300) {
+      const snaps = await db().getAll(...refs.slice(i, i + 300));
+      for (const s of snaps) if (s.exists) out.set(s.id, s.data() as CollectionMap[C]);
+    }
+    return out;
+  }
+
   async create<C extends CollectionName>(collection: C, input: NewRecord<CollectionMap[C]>) {
     const record = newRecord(collection, input);
     // create() fails if the id already exists.
     await refOf(collection, record.id)!.create(record);
+    invalidate(collection);
     return record;
   }
 
   async update<C extends CollectionName>(collection: C, id: string, patch: Partial<Omit<CollectionMap[C], "id" | "createdAt">>) {
     const ref = refOf(collection, id);
     if (!ref) throw new Error(`Record not found in ${collection}`);
+    invalidate(collection);
     return db().runTransaction(async (t) => {
       const snap = await t.get(ref);
       if (!snap.exists) throw new Error(`Record not found in ${collection}`);
@@ -187,12 +235,13 @@ class FirestoreStore implements DataStore {
       const updated: Record<string, unknown> = { ...current, ...patch, id, updatedAt: new Date().toISOString() };
       t.set(ref, updated);
       return updated as unknown as CollectionMap[C];
-    });
+    }).finally(() => invalidate(collection));
   }
 
   async remove<C extends CollectionName>(collection: C, id: string) {
     const ref = refOf(collection, id);
     if (ref) await ref.delete();
+    invalidate(collection);
   }
 
   /**
@@ -202,7 +251,17 @@ class FirestoreStore implements DataStore {
    * the end. Firestore retries the whole function if the data it read was
    * changed meanwhile, so duplicate checks and running numbers stay correct.
    */
-  transaction<R>(fn: (tx: DataStore) => Promise<R>): Promise<R> {
+  async transaction<R>(fn: (tx: DataStore) => Promise<R>): Promise<R> {
+    const touched = new Set<CollectionName>();
+    try {
+      return await this.runTx(fn, touched);
+    } finally {
+      // drop again after the commit, so no read made during the transaction re-caches old data
+      for (const c of touched) invalidate(c);
+    }
+  }
+
+  private runTx<R>(fn: (tx: DataStore) => Promise<R>, touched: Set<CollectionName>): Promise<R> {
     return db().runTransaction(async (t: Transaction) => {
       const buffer = new Map<string, { collection: CollectionName; id: string; record: unknown | null; isNew: boolean }>();
       const key = (c: CollectionName, id: string) => `${c}/${id}`;
@@ -231,6 +290,22 @@ class FirestoreStore implements DataStore {
           return [...rows.values()] as never;
         },
         get: (c, id) => readOne(c, id) as never,
+        async getMany(c, ids) {
+          const out = new Map<string, never>();
+          const unread: string[] = [];
+          for (const id of new Set(ids)) {
+            const buffered = buffer.get(key(c, id));
+            if (buffered) {
+              if (buffered.record) out.set(id, buffered.record as never);
+            } else unread.push(id);
+          }
+          const refs = refsOf(c, unread);
+          if (refs.length) {
+            const snaps = await t.getAll(...refs);
+            for (const s of snaps) if (s.exists) out.set(s.id, s.data() as never);
+          }
+          return out as never;
+        },
         async create(c, input) {
           const record = newRecord(c, input as never) as { id: string };
           if (await readOne(c, record.id)) throw new Error(`Duplicate id in ${c}`);
@@ -255,6 +330,8 @@ class FirestoreStore implements DataStore {
 
       const result = await fn(tx);
       for (const entry of buffer.values()) {
+        touched.add(entry.collection);
+        invalidate(entry.collection);
         const ref = refOf(entry.collection, entry.id);
         if (!ref) continue;
         if (entry.record === null) t.delete(ref);

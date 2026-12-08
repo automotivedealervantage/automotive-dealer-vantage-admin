@@ -22,14 +22,14 @@ export function claimKind(slug: string) {
 }
 
 /** Core fields (claim no., invoice date, SAP RSO, claim value) are Super Admin-only after creation. */
-export function claimSections(mode: "create" | "edit", canEditCore: boolean): FormSection[] {
+export function claimSections(mode: "create" | "edit", canEditCore: boolean, kind: ClaimKind = "warranty"): FormSection[] {
   const lockCore = mode === "edit" && !canEditCore;
   const sections: FormSection[] = [
     {
       title: "Claim",
       fields: [
         ...(mode === "edit" ? [{ name: "invoiceNo", label: "Claim / invoice no.", readOnly: true }] : []),
-        { name: "invoiceDate", label: "Invoice date", type: "date", required: true, notFuture: true, readOnly: lockCore },
+        { name: "invoiceDate", label: "Claim date (invoice date)", type: "date", required: true, notFuture: true, readOnly: lockCore, hint: "Decides the month in the Workshop Performance Report." },
         { name: "sapRsoNo", label: "SAP RSO no.", uppercase: true, maxLength: 40, readOnly: lockCore },
         { name: "claimValue", label: "Claim value (₹)", type: "money", required: true, min: 0.01, readOnly: lockCore },
       ],
@@ -45,6 +45,15 @@ export function claimSections(mode: "create" | "edit", canEditCore: boolean): Fo
       ],
     },
   ];
+  if (kind === "fsc") {
+    sections.push({
+      title: "Workshop report amounts",
+      fields: [
+        { name: "partsAmount", label: "Parts amount (₹)", type: "money", hint: "Non-Profit Parts (free services). Leave blank until known: the report shows it as Pending." },
+        { name: "labourAmount", label: "Labour amount (₹)", type: "money", hint: "Free Service & PDI labour (counted 100% in Net Profit)." },
+      ],
+    });
+  }
   if (mode === "edit") {
     sections.push({
       title: "Credit",

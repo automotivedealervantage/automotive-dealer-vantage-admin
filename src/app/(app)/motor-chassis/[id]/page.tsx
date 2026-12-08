@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { Attachments } from "@/components/Attachments";
 import { EntityForm } from "@/components/EntityForm";
 import { Badge, Card, Details, PageHeader, SavedNotice } from "@/components/ui";
 import { todayIST } from "@/lib/dates";
@@ -9,6 +10,7 @@ import { customerTypeOptions, readSP } from "@/server/common";
 import { motorChassisSections } from "@/server/modules/finance";
 import { updateMotorChassisAction } from "@/server/modules/finance.actions";
 import { ensureVisible, nameMaps } from "@/server/scope";
+import { cloudinaryReady } from "@/server/cloudinary";
 import { getStore } from "@/server/store";
 
 export const metadata: Metadata = { title: "Replacement case" };
@@ -45,6 +47,9 @@ export default async function MotorChassisCasePage({ params, searchParams }: { p
               ...(c.replacementType === "Motor" ? [{ label: "Float motor", value: c.temporaryMotor === "Yes" ? `${c.temporaryMotorNo} (from ${c.temporaryMotorSourceVehicleFrame || "—"})` : "No" }] : []),
             ]}
           />
+        </Card>
+        <Card title="Attachments" description="Photos and documents. Stored privately; links open only for users who can see this record.">
+          <Attachments entity="motorChassis" recordId={c.id} files={c.attachments ?? []} enabled={cloudinaryReady()} currentUser={user.username} isSuper={user.role === "SUPER_ADMIN"} />
         </Card>
         <Card title="Update case">
           <EntityForm sections={sections} dynamicOptions={{ customerType: customerTypes }} defaults={{ ...valuesFrom(sections, c), branchId: c.branchId }} action={updateMotorChassisAction.bind(null, c.id)} submitLabel="Save case" />

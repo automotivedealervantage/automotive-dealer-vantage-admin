@@ -1,0 +1,125 @@
+import type { Metadata } from "next";
+import Link from "next/link";
+import { FilterBar, queryString } from "@/components/FilterBar";
+import { ButtonLink, Card, Notice, PageHeader } from "@/components/ui";
+import { GroupTable, Kpis, MonthTable, ReportCharts, SourceStatus } from "@/components/wpr/ReportView";
+import { todayIST } from "@/lib/dates";
+import { formatDate } from "@/lib/dates";
+import { fyLabel, fyOptions, monthLabel, monthOf, MONTH_FILTER_OPTIONS } from "@/lib/wpr";
+import { requireModule } from "@/server/auth/dal";
+import { formScope, readSP } from "@/server/common";
+import { nameMaps } from "@/server/scope";
+import { buildReport, readWprFilters } from "@/server/wpr/report";
+
+export const metadata: Metadata = { title: "Workshop Performance Report" };
+
+export default async function WorkshopReportPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
+  const user = await requireModule("workshopReport");
+  const sp = await readSP(searchParams);
+  const filters = readWprFilters(sp);
+  const [report, scope, names] = await Promise.all([buildReport(user, filters), formScope(user), nameMaps()]);
+  const scopeQuery = { dealer: sp.dealer, branch: sp.branch, fy: filters.fy };
+  const printMonth = filters.month ?? (report.months.includes(monthOf(todayIST())) ? monthOf(todayIST()) : report.months[0]);
+  const periodLabel = filters.month ? monthLabel(filters.month, true) : fyLabel(filters.fy);
+
+  return (
+    <>
+      <PageHeader
+        title="Workshop Performance Report"
+        description={`${periodLabel} · ${report.groupBy === "dealer" ? "All dealers" : report.branches.length === 1 ? report.branches[0].name : `${report.branches.length} branches`}. Live figures from job cards, invoice imports, claims and monthly values.`}
+        actions={
+          <>
+            {user.role === "SUPER_ADMIN" && (
+              <ButtonLink href="/workshop-report/settings" icon="gear" variant="ghost">
+                Rules
+              </ButtonLink>
+            )}
+            <ButtonLink href={`/workshop-report/print${queryString({ ...scopeQuery, month: printMonth })}`} icon="printer">
+              Monthly PDF
+            </ButtonLink>
+            <ButtonLink href={`/workshop-report/print${queryString(scopeQuery)}`} icon="printer" variant="primary">
+              Full FY PDF
+            </ButtonLink>
+          </>
+        }
+      />
+      <FilterBar
+        action="/workshop-report"
+        sp={sp}
+        scopeMode={scope.mode}
+        scope={scope.options}
+        selects={[
+          { name: "fy", label: "Financial year", options: fyOptions(todayIST()).map((f) => ({ value: f, label: fyLabel(f) })), allLabel: "Current FY" },
+          { name: "month", label: "Month", options: MONTH_FILTER_OPTIONS, allLabel: "Full year" },
+        ]}
+      />
+      {report.scope.empty ? (
+        <Notice kind="error">The selected dealer or branch was not found in your access.</Notice>
+      ) : !report.branches.length ? (
+        <Notice kind="info">No active branch in this selection.</Notice>
+      ) : (
+        <div className="stack">
+          <Kpis report={report} />
+          <ReportCharts report={report} />
+          <Card
+            title={filters.month ? `${monthLabel(filters.month, true)} statement` : "April to March"}
+            description="Pending = not uploaded or not entered yet (never shown as zero). A dot on a month marks it incomplete; hover it to see what is missing."
+            flush
+          >
+            <MonthTable report={report} />
+          </Card>
+          {report.groups.length > 1 && (
+            <Card title={report.groupBy === "dealer" ? "Dealer-wise" : "Branch-wise"} description={`${periodLabel}. Choose a ${report.groupBy} in the filter to see its own report.`} flush>
+              <GroupTable report={report} />
+            </Card>
+          )}
+          <Card
+            title="Source status"
+            description="In = records exist · Nil = confirmed none for the month · 2/3 = branches in. Confirm a nil month or enter the manual values in Monthly Values."
+            actions={
+              <ButtonLink href={`/workshop-report/monthly${queryString(scopeQuery)}`} size="sm" icon="calendar">
+                Monthly values
+              </ButtonLink>
+            }
+            flush
+          >
+            <SourceStatus report={report} />
+          </Card>
+          {report.review.length > 0 && (
+            <Card title={`Needs review (${report.review.length})`} description="Flagged during import or missing amounts. The agreed formula is applied as is; these are shown so they can be checked." flush>
+              <div className="table-wrap">
+                <table className="table">
+                  <thead>
+                    <tr>
+                      <th>Type</th>
+                      <th>Reference</th>
+                      <th>Date</th>
+                      <th>Branch</th>
+                      <th>Issue</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {report.review.map((r, i) => (
+                      <tr key={`${r.ref}-${i}`}>
+                        <td>{r.kind}</td>
+                        <td className="mono">{r.href ? <Link href={r.href}>{r.ref}</Link> : r.ref}</td>
+                        <td>{formatDate(r.date)}</td>
+                        <td>{names.branch.get(r.branchId) ?? "—"}</td>
+                        <td>{r.message}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </Card>
+          )}
+          <p className="fine-print">
+            Rules: parts profit is 30% of (parts − header discount); labour and incentive count 100%; non-profit parts (FSC + warranty) are in revenue but not in net profit. Vehicle inflow counts job cards with status{" "}
+            {report.countedStatuses.join(", ")}
+            {report.isDefaultRule ? " (default rule, owner to confirm)" : ""}. Amounts are shown in whole rupees; calculations keep full precision.
+          </p>
+        </div>
+      )}
+    </>
+  );
+}

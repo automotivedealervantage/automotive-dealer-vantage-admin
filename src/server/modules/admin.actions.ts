@@ -99,6 +99,22 @@ export async function updateDealerAction(id: string, _prev: ActionState, formDat
   });
 }
 
+const SOURCE_CODE_RE = /^[A-Z0-9_-]{1,30}$/;
+
+/** TVS DEALER_ID / BRANCH_ID: both or neither, and one pair maps to one branch only. */
+async function sourceCodes(v: Record<string, string>, branchId: string | null): Promise<{ sourceDealerId: string; sourceBranchId: string } | { state: ActionState }> {
+  const sourceDealerId = (v.sourceDealerId ?? "").trim();
+  const sourceBranchId = (v.sourceBranchId ?? "").trim();
+  const bad = (fieldErrors: Record<string, string>) => ({ state: { error: "Please correct the highlighted fields.", fieldErrors } });
+  if (!sourceDealerId && !sourceBranchId) return { sourceDealerId: "", sourceBranchId: "" };
+  if (!sourceDealerId || !sourceBranchId) return bad({ [sourceDealerId ? "sourceBranchId" : "sourceDealerId"]: "Enter both TVS DEALER_ID and BRANCH_ID, or neither." });
+  if (!SOURCE_CODE_RE.test(sourceDealerId)) return bad({ sourceDealerId: "Use letters, numbers, - or _." });
+  if (!SOURCE_CODE_RE.test(sourceBranchId)) return bad({ sourceBranchId: "Use letters, numbers, - or _." });
+  const clash = (await getStore().list("branches")).find((b) => b.id !== branchId && b.sourceDealerId === sourceDealerId && b.sourceBranchId === sourceBranchId);
+  if (clash) return bad({ sourceBranchId: `This pair is already set on branch ${clash.code} (${clash.name}).` });
+  return { sourceDealerId, sourceBranchId };
+}
+
 export async function createBranchAction(_prev: ActionState, formData: FormData): Promise<ActionState> {
   let id = "";
   const result = await guarded(async () => {
@@ -112,13 +128,15 @@ export async function createBranchAction(_prev: ActionState, formData: FormData)
     if (!dealer) return { error: "Please correct the highlighted fields.", fieldErrors: { dealerId: "Select a dealer." } };
     if (!CODE_RE.test(v.code)) return { error: "Please correct the highlighted fields.", fieldErrors: { code: "Use 2-30 letters, numbers or -." } };
     if (await codeTaken(v.code)) return CODE_TAKEN;
+    const codes = await sourceCodes(v, null);
+    if ("state" in codes) return codes.state;
     const pw = await passwordsFrom(v);
     if ("state" in pw) return pw.state;
     if (!pw.changed.length) return { error: "Set at least one department password so the branch can log in." };
     const loginId = normalizeCode(v.code);
     const branch = await store.transaction(async (tx) => {
       if (await tx.get("credentials", loginId)) throw new RuleError("This ID is already used by another login.");
-      const created = await tx.create("branches", { dealerId: dealer.id, code: loginId, name: v.name, mobile: v.mobile, active: true });
+      const created = await tx.create("branches", { dealerId: dealer.id, code: loginId, name: v.name, mobile: v.mobile, active: true, ...codes });
       await tx.create("credentials", { id: loginId, role: "BRANCH", accountId: created.id, dealerId: dealer.id, branchId: created.id, passwords: pw.passwords, passwordHash: null });
       return created;
     });
@@ -139,16 +157,18 @@ export async function updateBranchAction(id: string, _prev: ActionState, formDat
     const parsed = parseForm(branchSections(true), formData);
     if ("state" in parsed) return parsed.state;
     const v = parsed.values;
+    const codes = await sourceCodes(v, id);
+    if ("state" in codes) return codes.state;
     const credential = await credentialOf(branch.code);
     const pw = await passwordsFrom(v, credential?.passwords);
     if ("state" in pw) return pw.state;
-    const patch = { name: v.name, mobile: v.mobile, active: v.active === "Active" };
+    const patch = { name: v.name, mobile: v.mobile, active: v.active === "Active", ...codes };
     await store.transaction(async (tx) => {
       await tx.update("branches", id, patch);
       if (credential) await tx.update("credentials", credential.id, { passwords: pw.passwords });
       else await tx.create("credentials", { id: normalizeCode(branch.code), role: "BRANCH", accountId: id, dealerId: branch.dealerId, branchId: id, passwords: pw.passwords, passwordHash: null });
     });
-    const summary = [changedFields(branch, { name: patch.name, mobile: patch.mobile, active: patch.active }), pw.changed.length ? `Password changed: ${pw.changed.join(", ")}` : ""].filter(Boolean).join("; ");
+    const summary = [changedFields(branch, { name: patch.name, mobile: patch.mobile, active: patch.active, sourceDealerId: patch.sourceDealerId, sourceBranchId: patch.sourceBranchId }), pw.changed.length ? `Password changed: ${pw.changed.join(", ")}` : ""].filter(Boolean).join("; ");
     await audit(user, "update", "branch", id, `${branch.code}: ${summary}`, { dealerId: branch.dealerId, branchId: id });
     return { ok: true, message: "Branch saved." };
   });

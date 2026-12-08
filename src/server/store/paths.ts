@@ -1,5 +1,5 @@
 import "server-only";
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import type { CollectionName } from "@/lib/types";
 
 /**
@@ -10,6 +10,7 @@ import type { CollectionName } from "@/lib/types";
  *   superAdmins/{id}                          Super Admin profile
  *   credentials/{LOGIN_ID}                    every login: role + password hashes
  *   loginGuards/{id}, passwordResets/{id}     login lockouts, OTP resets
+ *   settings/{id}                             app settings (e.g. workshop report rules)
  *   dealers/{dealerId}                        dealer profile
  *     branches/{branchId}                     branch profile
  *       vehicles|claims|tat|...               branch data
@@ -28,6 +29,7 @@ export const ROOT_COLLECTIONS: ReadonlySet<CollectionName> = new Set<CollectionN
   "credentials",
   "loginGuards",
   "passwordResets",
+  "settings",
   "dealers",
 ]);
 
@@ -43,6 +45,21 @@ export function newKey(): string {
   let out = "";
   for (const b of bytes) out += ALPHABET[b % ALPHABET.length];
   return out;
+}
+
+/**
+ * Deterministic key for a source reference (invoice no., job card no.,
+ * month...). The same reference always gives the same record id, so a
+ * duplicate becomes an update of the same document instead of a new one.
+ */
+export function keyFor(kind: string, ref: string): string {
+  const hash = createHash("sha256").update(`${kind}|${ref}`).digest("hex");
+  return `${kind.replace(/[^A-Za-z0-9]/g, "").slice(0, 6)}${hash.slice(0, 26)}`;
+}
+
+/** Record id inside a branch for a source reference. */
+export function branchRecordId(branchId: string, kind: string, ref: string): string {
+  return `${branchId}_${keyFor(kind, ref)}`;
 }
 
 /** Splits a nested record id into its keys, or null when it is not a valid id. */
@@ -103,6 +120,12 @@ export function idForNew(collection: CollectionName, data: { id?: string; dealer
   const dealerId = data.dealerId ?? "";
   const branchId = data.branchId ?? "";
   if (dealerId && splitId(dealerId)?.length !== 1) throw new Error(`Invalid dealerId for ${collection}`);
+  if (data.id !== undefined && collection !== "branches") {
+    // Deterministic ids (see keyFor) for records that must be unique by a source reference.
+    const owner = ownerOfId(collection, data.id);
+    if (!owner || owner.dealerId !== dealerId || owner.branchId !== branchId) throw new Error(`Invalid id for ${collection}`);
+    return data.id;
+  }
   if (collection === "branches") {
     if (!dealerId) throw new Error("A branch needs a dealer.");
     return `${dealerId}_${newKey()}`;

@@ -47,6 +47,13 @@ export function branchSections(edit: boolean): FormSection[] {
         ...(edit ? [{ name: "active", label: "Status", type: "select" as const, options: ["Active", "Inactive"], required: true }] : []),
       ],
     },
+    {
+      title: "Manufacturer DMS codes (workshop report)",
+      fields: [
+        { name: "sourceDealerId", label: "TVS DEALER_ID", uppercase: true, maxLength: 30, hint: "As in the Direct / Counter invoice export." },
+        { name: "sourceBranchId", label: "TVS BRANCH_ID", uppercase: true, maxLength: 30, hint: "Counter invoice rows with this pair go to this branch." },
+      ],
+    },
     passwordSection(edit),
   ];
 }
@@ -97,6 +104,7 @@ export const branchColumns: Column[] = [
   { key: "name", label: "Branch name" },
   { key: "dealer", label: "Dealer" },
   { key: "mobile", label: "Mobile" },
+  { key: "tvs", label: "TVS dealer / branch", type: "mono" },
   { key: "logins", label: "Department logins" },
   { key: "status", label: "Status", type: "badge" },
 ];
@@ -116,6 +124,7 @@ export async function listBranches(sp: SP): Promise<Row[]> {
       code: b.code,
       name: b.name,
       dealer: dealerName.get(b.dealerId) ?? "—",
+      tvs: b.sourceDealerId && b.sourceBranchId ? `${b.sourceDealerId} / ${b.sourceBranchId}` : "Not set",
       mobile: b.mobile,
       logins: loginsLabel(passwords.get(b.id)),
       status: b.active ? "Active" : "Inactive",

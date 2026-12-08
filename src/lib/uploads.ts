@@ -45,7 +45,8 @@ export interface UploadSpec {
 }
 
 export const MAX_UPLOAD_ROWS = 2000;
-export const MAX_UPLOAD_BYTES = 5 * 1024 * 1024;
+/** Vercel accepts request bodies up to 4.5 MB. */
+export const MAX_UPLOAD_BYTES = 4 * 1024 * 1024;
 
 const DATE = "Date (DD-MM-YYYY or an Excel date)";
 const AMOUNT = "Amount in ₹ (numbers only)";
@@ -125,7 +126,7 @@ export const UPLOADS: Record<UploadKey, UploadSpec> = {
   fsc: {
     key: "fsc",
     title: "FSC claims bulk upload",
-    description: "Adds new FSC claims and updates existing ones (matched by Ref No in the selected branch; their rejection value is kept). If any row has an error, nothing is saved.",
+    description: "Adds new FSC claims and updates existing ones (matched by Ref No in the selected branch; their rejection value is kept). Parts Amount and Labour Amount feed the Workshop Performance Report. If any row has an error, nothing is saved.",
     module: "fsc",
     superAdminOnly: true,
     scope: "branch",
@@ -133,7 +134,11 @@ export const UPLOADS: Record<UploadKey, UploadSpec> = {
     sheetName: "FSC Upload",
     backHref: "/claims/fsc",
     backLabel: "FSC Claim",
-    columns: claimColumns,
+    columns: [
+      ...claimColumns,
+      { key: "partsAmount", label: "Parts Amount", aliases: ["Parts Amt", "FSC Parts Amount"], format: `${AMOUNT}; blank = not entered (Pending in the workshop report)` },
+      { key: "labourAmount", label: "Labour Amount", aliases: ["Labour Amt", "Labor Amount", "FSC Labour Amount"], format: `${AMOUNT}; blank = not entered` },
+    ],
   },
   accident: {
     key: "accident",

@@ -12,8 +12,11 @@ export type NewRecord<T> = Omit<T, "id" | "createdAt" | "updatedAt"> & { id?: st
  */
 export interface DataStore {
   readonly kind: "firebase";
-  list<C extends CollectionName>(collection: C, where?: Where<CollectionMap[C]>): Promise<CollectionMap[C][]>;
+  /** `fields`: read only these fields (plus id / owner fields), for large documents. Ignored inside transactions. */
+  list<C extends CollectionName>(collection: C, where?: Where<CollectionMap[C]>, opts?: { fields?: (keyof CollectionMap[C] & string)[] }): Promise<CollectionMap[C][]>;
   get<C extends CollectionName>(collection: C, id: string): Promise<CollectionMap[C] | null>;
+  /** Several records by id in one round trip (missing or invalid ids are left out). */
+  getMany<C extends CollectionName>(collection: C, ids: string[]): Promise<Map<string, CollectionMap[C]>>;
   create<C extends CollectionName>(collection: C, data: NewRecord<CollectionMap[C]>): Promise<CollectionMap[C]>;
   update<C extends CollectionName>(
     collection: C,

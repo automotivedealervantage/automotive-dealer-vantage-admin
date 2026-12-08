@@ -51,7 +51,7 @@ export function UploadForm({
             </div>
           )}
           <div className="field">
-            <label htmlFor="file">Excel file (.xlsx, max 5 MB, 2,000 rows)</label>
+            <label htmlFor="file">Excel file (.xlsx, max 4 MB, 2,000 rows)</label>
             <input
               ref={fileRef}
               id="file"

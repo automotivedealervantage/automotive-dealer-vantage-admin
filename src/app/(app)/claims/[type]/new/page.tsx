@@ -19,7 +19,7 @@ export default async function NewClaimPage({ params }: { params: Promise<{ type:
         <Notice kind="info">
           The claim number ({kind.prefix}-NN) is generated automatically for the selected branch when you save. Credit details are entered later from the claim page.
         </Notice>
-        <EntityForm sections={claimSections("create", true)} scope={scope} defaults={{ deliveryStatus: "On The Way" }} action={createClaimAction.bind(null, kind.slug)} submitLabel="Create claim" cancelHref={`/claims/${kind.slug}`} />
+        <EntityForm sections={claimSections("create", true, kind.slug)} scope={scope} defaults={{ deliveryStatus: "On The Way" }} action={createClaimAction.bind(null, kind.slug)} submitLabel="Create claim" cancelHref={`/claims/${kind.slug}`} />
       </Card>
     </>
   );

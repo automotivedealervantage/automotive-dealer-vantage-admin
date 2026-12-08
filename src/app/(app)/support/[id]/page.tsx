@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { Attachments } from "@/components/Attachments";
 import { EntityForm } from "@/components/EntityForm";
 import { Badge, Card, Details, PageHeader, SavedNotice } from "@/components/ui";
 import { formatTimestamp } from "@/lib/dates";
@@ -9,6 +10,7 @@ import { readSP } from "@/server/common";
 import { commentSections, responseSections } from "@/server/modules/support";
 import { commentTicketAction, respondTicketAction } from "@/server/modules/support.actions";
 import { ensureVisible, nameMaps } from "@/server/scope";
+import { cloudinaryReady } from "@/server/cloudinary";
 import { getStore } from "@/server/store";
 
 export const metadata: Metadata = { title: "Ticket" };
@@ -47,6 +49,9 @@ export default async function TicketPage({ params, searchParams }: { params: Pro
             ]}
           />
           <p style={{ whiteSpace: "pre-wrap", marginTop: 14 }}>{t.description}</p>
+        </Card>
+        <Card title="Attachments" description="Screenshots and documents. Stored privately; links open only for users who can see this ticket.">
+          <Attachments entity="supportTickets" recordId={t.id} files={t.attachments ?? []} enabled={cloudinaryReady()} currentUser={user.username} isSuper={user.role === "SUPER_ADMIN"} />
         </Card>
         <div className="grid-2">
           <Card title="Activity">

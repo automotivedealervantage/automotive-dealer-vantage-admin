@@ -39,7 +39,7 @@ export async function GET(_request: NextRequest, { params }: { params: Promise<{
   }
   info.addRow({});
   info.addRow({ label: "About this upload", format: spec.description });
-  info.addRow({ label: "Limits", format: "Fill the first sheet from row 2. Maximum 2,000 rows and 5 MB per file. Only .xlsx files." });
+  info.addRow({ label: "Limits", format: "Fill the first sheet from row 2. Maximum 2,000 rows and 4 MB per file. Only .xlsx files." });
 
   const buffer = await wb.xlsx.writeBuffer();
   return new NextResponse(new Uint8Array(buffer as ArrayBuffer), {

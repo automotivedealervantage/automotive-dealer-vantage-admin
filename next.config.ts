@@ -8,9 +8,11 @@ const csp = [
   "default-src 'self'",
   `script-src 'self' 'unsafe-inline'${isDev ? " 'unsafe-eval'" : ""}`,
   "style-src 'self' 'unsafe-inline'",
-  "img-src 'self' data: blob:",
+  // Cloudinary: private attachments are shown through short-lived signed links
+  "img-src 'self' data: blob: https://res.cloudinary.com https://api.cloudinary.com",
   "font-src 'self' data:",
-  "connect-src 'self'",
+  // browser uploads go straight to Cloudinary with a server-issued signature
+  "connect-src 'self' https://api.cloudinary.com",
   "frame-ancestors 'none'",
   "base-uri 'self'",
   "form-action 'self'",
@@ -35,7 +37,7 @@ const nextConfig: NextConfig = {
   serverExternalPackages: ["exceljs", "bcryptjs"],
   experimental: {
     serverActions: {
-      bodySizeLimit: "6mb",
+      bodySizeLimit: "4.5mb",
     },
   },
   async headers() {

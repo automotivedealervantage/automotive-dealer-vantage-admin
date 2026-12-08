@@ -46,6 +46,8 @@ export type ModuleKey =
   | "emailFollowups"
   | "reports"
   | "reportOtherClaims"
+  | "jobCards"
+  | "workshopReport"
   | "adminSetup"
   | "auditLog";
 
@@ -61,6 +63,8 @@ const SALES_MODULES: ModuleKey[] = [
 
 const SERVICE_MODULES: ModuleKey[] = [
   "dashboard",
+  "jobCards",
+  "workshopReport",
   "warranty",
   "fsc",
   "otherClaims",
@@ -172,6 +176,15 @@ export const NAV: NavGroup[] = [
     ],
   },
   {
+    title: "Workshop Performance",
+    items: [
+      { href: "/workshop-report", label: "Performance Report", module: "workshopReport", icon: "chart" },
+      { href: "/job-cards", label: "Job Cards / Inflow", module: "jobCards", icon: "clipboard" },
+      { href: "/workshop-report/imports", label: "Invoice Imports", module: "workshopReport", icon: "upload" },
+      { href: "/workshop-report/monthly", label: "Monthly Values", module: "workshopReport", icon: "calendar" },
+    ],
+  },
+  {
     title: "Finance",
     items: [{ href: "/credit-bills", label: "Credit Bills", module: "creditBills", icon: "rupee" }],
   },
@@ -208,6 +221,11 @@ const AUDIT_ENTITY_MODULES: Record<string, ModuleKey[]> = {
   "other claim": ["otherClaims"],
   "accident claim": ["accident"],
   tat: ["tat"],
+  "job card": ["jobCards"],
+  "workshop invoice import": ["workshopReport"],
+  "counter invoice import": ["workshopReport"],
+  "job card import": ["jobCards"],
+  "workshop monthly values": ["workshopReport"],
   "service vehicle": ["serviceTracker"],
   service: ["serviceTracker"],
   "service call": ["serviceTracker"],

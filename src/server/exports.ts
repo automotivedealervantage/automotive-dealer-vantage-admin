@@ -8,6 +8,7 @@ import { auditColumns, branchColumns, dealerColumns, listAudit, listBranches, li
 import { alertColumns, listAlerts } from "./modules/alerts";
 import { CLAIM_KINDS, claimColumns, listClaims } from "./modules/claims";
 import { emailLogColumns, listEmailLogs } from "./modules/email";
+import { jobCardColumns, listJobCards } from "./modules/jobCards";
 import { creditBillColumns, listCreditBills, listMotorChassis, motorChassisColumns } from "./modules/finance";
 import { listOtherClaims, otherClaimColumns } from "./modules/otherClaims";
 import { dueColumns, listDue, listServiceVehicles, vehicleListColumns } from "./modules/service";
@@ -35,6 +36,7 @@ export const EXPORTS: Record<string, ExportDef> = {
   "claims-fsc": { module: "fsc", title: "FSC claims", columns: claimColumns, rows: async (u, sp) => (await listClaims(u, CLAIM_KINDS.fsc.type, "fsc", sp)).rows },
   "other-claims": { module: "otherClaims", title: "Other claims", columns: otherClaimColumns, rows: async (u, sp) => (await listOtherClaims(u, sp)).rows },
   "accident-claims": { module: "accident", title: "Accident claims", columns: accidentColumns, rows: async (u, sp) => (await listAccidents(u, sp)).rows },
+  "job-cards": { module: "jobCards", title: "Job cards", columns: jobCardColumns, rows: async (u, sp) => (await listJobCards(u, sp)).rows },
   tat: { module: "tat", title: "TAT", columns: tatColumns, rows: async (u, sp) => (await listTat(u, sp)).rows },
   "service-due": { module: "serviceTracker", title: "Service due list", columns: dueColumns, rows: async (u, sp) => (await listDue(u, sp)).rows },
   "service-vehicles": { module: "serviceTracker", title: "Service vehicles", columns: vehicleListColumns, rows: (u, sp) => listServiceVehicles(u, sp) },

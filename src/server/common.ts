@@ -8,6 +8,8 @@ import type { SessionUser } from "@/lib/permissions";
 import type { CollectionMap, CollectionName, ScopedRecord } from "@/lib/types";
 import { AccessError, assertSuperAdmin } from "@/server/auth/dal";
 import { audit } from "@/server/audit";
+import { destroyFile } from "@/server/cloudinary";
+import type { Attachment } from "@/lib/types";
 import { inScope, resolveViewScope, resolveWriteScope, ScopeError, scopeOptions, userCanSee, type ViewScope } from "@/server/scope";
 import { getStore } from "@/server/store";
 import type { Where } from "@/server/store/types";
@@ -31,10 +33,16 @@ export function scopeMode(user: SessionUser): "super" | "dealer" | "branch" {
 type Scoped = { [K in CollectionName]: CollectionMap[K] extends ScopedRecord ? K : never }[CollectionName];
 
 /** Records of a collection within the user's (optionally narrowed) scope. */
-export async function loadScoped<C extends Scoped>(user: SessionUser, collection: C, sp: SP = {}): Promise<{ rows: CollectionMap[C][]; scope: ViewScope }> {
+export async function loadScoped<C extends Scoped>(
+  user: SessionUser,
+  collection: C,
+  sp: SP = {},
+  /** extra equality filters (run inside Firestore for a dealer / branch scope) */
+  extra: Record<string, string> = {},
+): Promise<{ rows: CollectionMap[C][]; scope: ViewScope }> {
   const scope = await resolveViewScope(user, { dealer: sp.dealer, branch: sp.branch });
   if (scope.empty) return { rows: [], scope };
-  const where: Record<string, string> = {};
+  const where: Record<string, string> = { ...extra };
   if (scope.dealerId) where.dealerId = scope.dealerId;
   if (scope.branchId) where.branchId = scope.branchId;
   const rows = await getStore().list(collection, where as Where<CollectionMap[C]>);
@@ -118,16 +126,21 @@ export async function deleteRecords<C extends Scoped>(
     const unique = [...new Set(ids.filter((id) => typeof id === "string" && id.length > 0 && id.length < 80))].slice(0, 500);
     if (!unique.length) return { error: "Select at least one record." };
     let removed = 0;
+    const files: Attachment[] = [];
     await getStore().transaction(async (tx) => {
+      files.length = 0;
       for (const id of unique) {
         const row = await tx.get(collection, id);
         if (!row) continue;
+        files.push(...((row as { attachments?: Attachment[] }).attachments ?? []));
         if (cascade) await cascade(row, tx);
         await tx.remove(collection, id);
         await audit(user, "delete", entity, id, `Deleted ${entity} ${label(row)}`, { dealerId: (row as ScopedRecord).dealerId, branchId: (row as ScopedRecord).branchId }, tx);
         removed++;
       }
     });
+    // their files in Cloudinary go too (best effort, after the records are gone)
+    await Promise.all(files.map((f) => destroyFile(f)));
     return { ok: true, message: `${removed} ${entity} record(s) deleted.` };
   });
 }

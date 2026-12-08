@@ -7,7 +7,7 @@ import type { Branch, Claim, ClaimType, Dealer, ServiceVehicle, Vehicle } from "
 import type { UploadKey, UploadRowResult } from "@/lib/uploads";
 import { STOCK_LOCATIONS, syncServiceTracker } from "@/server/modules/vehicles";
 import { getStore, type DataStore } from "@/server/store";
-import { amount, code, date, mobile, required, RowError, text, type SheetRow } from "./excel";
+import { amount, code, date, mobile, required, RowError, text, type Cell, type SheetRow } from "./excel";
 
 export interface UploadContext {
   user: SessionUser;
@@ -185,6 +185,12 @@ const rto: Processor = async (rows, { user, dealer }) => {
 // Warranty / FSC claims (Super Admin; all-or-nothing)
 // ---------------------------------------------------------------------------
 
+/** Blank keeps the stored value (null = not entered); otherwise the amount. */
+function optionalAmount(value: Cell, label: string, current: number | null | undefined): number | null {
+  if (value === null || String(value).trim() === "") return current ?? null;
+  return amount(value, label);
+}
+
 function claimProcessor(type: ClaimType): Processor {
   return async (rows, { dealer, branch }) => {
     const existing = await getStore().list("claims", { dealerId: dealer.id, branchId: branch!.id, claimType: type });
@@ -231,6 +237,12 @@ function claimProcessor(type: ClaimType): Processor {
             rejectionValue,
             status: autoClaimStatus(claimValue, creditValue, rejectionValue),
             holdReason: "",
+            ...(type === "FSC"
+              ? {
+                  partsAmount: optionalAmount(r.get("partsAmount"), "Parts Amount", current?.partsAmount),
+                  labourAmount: optionalAmount(r.get("labourAmount"), "Labour Amount", current?.labourAmount),
+                }
+              : {}),
             remarks: current ? (notes ? `${current.remarks ? `${current.remarks}\n` : ""}${notes}` : current.remarks) : notes,
           },
         });

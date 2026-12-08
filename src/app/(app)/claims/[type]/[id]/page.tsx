@@ -24,7 +24,7 @@ export default async function ClaimPage({ params, searchParams }: { params: Prom
   if (claim.claimType !== kind.type) notFound();
   const names = await nameMaps();
   const canCore = canEditClaimCore(user);
-  const sections = claimSections("edit", canCore);
+  const sections = claimSections("edit", canCore, kind.slug);
   const pending = claimPending(claim.claimValue, claim.creditValue, claim.rejectionValue);
   return (
     <>

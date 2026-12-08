@@ -12,6 +12,11 @@ import { deleteRecords, fail, getOwned, guarded, parseForm, RuleError, writeScop
 import { getStore } from "@/server/store";
 import { claimKind, claimSections } from "./claims";
 
+/** Blank = not entered (null, shown as Pending in the workshop report); otherwise the amount. */
+function optionalMoney(value: string | undefined): number | null {
+  return String(value ?? "").trim() === "" ? null : num(value);
+}
+
 /** Date order checks shared by create and update. */
 function dateErrors(v: FormValues): Record<string, string> {
   const e: Record<string, string> = {};
@@ -29,7 +34,7 @@ export async function createClaimAction(slug: string, _prev: ActionState, formDa
   let id = "";
   const result = await guarded(async () => {
     const user = await assertModule(kind.module);
-    const parsed = parseForm(claimSections("create", true), formData);
+    const parsed = parseForm(claimSections("create", true, kind.slug), formData);
     if ("state" in parsed) return parsed.state;
     const v = parsed.values;
     const errors = dateErrors(v);
@@ -61,6 +66,7 @@ export async function createClaimAction(slug: string, _prev: ActionState, formDa
         status: "Pending",
         holdReason: "",
         remarks: v.remarks,
+        ...(kind.type === "FSC" ? { partsAmount: optionalMoney(v.partsAmount), labourAmount: optionalMoney(v.labourAmount) } : {}),
       });
       id = claim.id;
       await audit(user, "create", `${kind.type} claim`, claim.id, `${invoiceNo} created, value ${claim.claimValue}`, { dealerId: dealer.id, branchId: branch.id }, tx);
@@ -78,7 +84,7 @@ export async function updateClaimAction(slug: string, id: string, _prev: ActionS
     const claim = await getOwned(user, "claims", id);
     if (claim.claimType !== kind.type) throw new RuleError("Claim not found.");
     const canCore = canEditClaimCore(user);
-    const parsed = parseForm(claimSections("edit", canCore), formData);
+    const parsed = parseForm(claimSections("edit", canCore, kind.slug), formData);
     if ("state" in parsed) return parsed.state;
     const v = parsed.values;
     if (!canCore) {
@@ -105,6 +111,7 @@ export async function updateClaimAction(slug: string, id: string, _prev: ActionS
       status: v.status as ClaimStatus,
       holdReason: v.status === "Hold" ? v.holdReason : "",
       remarks: v.remarks,
+      ...(kind.type === "FSC" ? { partsAmount: optionalMoney(v.partsAmount), labourAmount: optionalMoney(v.labourAmount) } : {}),
     };
     const statusError = validateClaimStatus({
       status: next.status!,

@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { Attachments } from "@/components/Attachments";
 import { EntityForm } from "@/components/EntityForm";
 import { Badge, Card, Details, PageHeader, SavedNotice } from "@/components/ui";
 import { todayIST } from "@/lib/dates";
@@ -9,6 +10,7 @@ import { customerTypeOptions, readSP } from "@/server/common";
 import { accidentSections } from "@/server/modules/accident";
 import { updateAccidentAction } from "@/server/modules/accident.actions";
 import { ensureVisible, nameMaps } from "@/server/scope";
+import { cloudinaryReady } from "@/server/cloudinary";
 import { getStore } from "@/server/store";
 
 export const metadata: Metadata = { title: "Accident claim" };
@@ -47,6 +49,9 @@ export default async function AccidentPage({ params, searchParams }: { params: P
               { label: "Last updated", value: a.updatedAt, type: "timestamp" },
             ]}
           />
+        </Card>
+        <Card title="Attachments" description="Photos and documents. Stored privately; links open only for users who can see this record.">
+          <Attachments entity="accidentClaims" recordId={a.id} files={a.attachments ?? []} enabled={cloudinaryReady()} currentUser={user.username} isSuper={user.role === "SUPER_ADMIN"} />
         </Card>
         <Card title="Update accident claim">
           <EntityForm
