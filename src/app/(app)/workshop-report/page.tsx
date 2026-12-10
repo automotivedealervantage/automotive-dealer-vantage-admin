@@ -35,10 +35,10 @@ export default async function WorkshopReportPage({ searchParams }: { searchParam
                 Rules
               </ButtonLink>
             )}
-            <ButtonLink href={`/workshop-report/print${queryString({ ...scopeQuery, month: printMonth })}`} icon="printer">
+            <ButtonLink href={`/print/workshop-report${queryString({ ...scopeQuery, month: printMonth })}`} icon="printer">
               Monthly PDF
             </ButtonLink>
-            <ButtonLink href={`/workshop-report/print${queryString(scopeQuery)}`} icon="printer" variant="primary">
+            <ButtonLink href={`/print/workshop-report${queryString(scopeQuery)}`} icon="printer" variant="primary">
               Full FY PDF
             </ButtonLink>
           </>
