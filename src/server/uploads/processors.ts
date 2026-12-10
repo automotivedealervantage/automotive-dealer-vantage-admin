@@ -45,9 +45,20 @@ function stockLocation(value: string): string {
 }
 
 const pdi: Processor = async (rows, { dealer, branch }) => {
-  const existing = await getStore().list("vehicles", { dealerId: dealer.id });
+  const store = getStore();
+  // every dealer's vehicles (numbers only): a vehicle can be in one dealer's DMS only
+  const [everywhere, dealers] = await Promise.all([store.list("vehicles", undefined, { fields: ["chassisNo", "engineNo"] }), store.list("dealers")]);
+  const existing = everywhere.filter((v) => v.dealerId === dealer.id);
   const chassisTaken = new Set(existing.map((v) => normalizeFrame(v.chassisNo)));
   const engineTaken = new Set(existing.map((v) => normalizeFrame(v.engineNo)).filter(Boolean));
+  const dealerName = new Map(dealers.map((d) => [d.id, `${d.name} (${d.code})${d.city ? `, ${d.city}` : ""}`]));
+  const elsewhereChassis = new Map<string, string>();
+  const elsewhereEngine = new Map<string, string>();
+  for (const v of everywhere) {
+    if (v.dealerId === dealer.id) continue;
+    if (v.chassisNo) elsewhereChassis.set(normalizeFrame(v.chassisNo), v.dealerId);
+    if (v.engineNo) elsewhereEngine.set(normalizeFrame(v.engineNo), v.dealerId);
+  }
   const seen = new Set<string>();
   const results: UploadRowResult[] = [];
 
@@ -78,6 +89,11 @@ const pdi: Processor = async (rows, { dealer, branch }) => {
       }
       if (engineNo && engineTaken.has(engineNo)) {
         results.push(ok(r.row, chassisNo, "Skipped", `Engine number ${engineNo} already exists in this dealer's vehicles.`));
+        continue;
+      }
+      const otherDealer = elsewhereChassis.get(chassisNo) ?? (engineNo ? elsewhereEngine.get(engineNo) : undefined);
+      if (otherDealer) {
+        results.push(ok(r.row, chassisNo, "Skipped", `Already in the DMS of another dealer: ${dealerName.get(otherDealer) ?? "another dealer"}. Not added.`));
         continue;
       }
       await getStore().create("vehicles", {

@@ -1,8 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { useActionState, useMemo, useRef, useState, useTransition, type FormEvent, type ReactNode } from "react";
-import { initialActionState, type ActionState } from "@/lib/action-state";
+import { useActionState, useEffect, useMemo, useRef, useState, useTransition, type FormEvent, type ReactNode } from "react";
+import { initialActionState, type ActionState, type FormCheck, type Popup } from "@/lib/action-state";
 import { todayIST } from "@/lib/dates";
 import { money } from "@/lib/format";
 import {
@@ -19,6 +19,7 @@ import { accidentAmounts, autoClaimStatus, claimExtraCredit, claimPending, other
 import type { OtherClaim } from "@/lib/types";
 import { jobCardStatus } from "@/lib/wpr";
 import { lookupDealerByCode, lookupVehicleByFrame, type LookupKey } from "@/server/lookup.actions";
+import { InfoPopup } from "./InfoPopup";
 import { ScopeSelects, type ScopeChoice } from "./ScopeSelects";
 
 export type CalcKind = "claim" | "otherClaim" | "accident" | "jobCard";
@@ -31,6 +32,16 @@ export interface AutofillConfig {
   field: string;
   map: Partial<Record<LookupKey, string>>;
   source?: "frame" | "dealerCode";
+}
+
+/**
+ * Live server check while the form is filled (e.g. the vehicle already has an
+ * open job card, or is in another dealer's DMS): runs shortly after one of
+ * `fields` changes, can hide select options and show a pop-up.
+ */
+export interface FormCheckConfig {
+  fields: string[];
+  action: (values: Record<string, string>, branchId: string) => Promise<FormCheck>;
 }
 
 export interface FormScope {
@@ -251,6 +262,7 @@ export function EntityForm({
   danger,
   autofill,
   branchFields,
+  check,
 }: {
   sections: FormSection[];
   action: (prev: ActionState, formData: FormData) => Promise<ActionState>;
@@ -268,6 +280,7 @@ export function EntityForm({
   autofill?: AutofillConfig;
   /** per-branch field changes, e.g. { jobCardNo: { "<branchId>": { readOnly: true }, "*": {...} } } */
   branchFields?: Record<string, Record<string, Partial<FieldDef>>>;
+  check?: FormCheckConfig;
 }) {
   const [state, formAction] = useActionState(action, initialActionState);
   const [pending, startTransition] = useTransition();
@@ -278,6 +291,43 @@ export function EntityForm({
   const filled = useRef<Set<string>>(new Set());
   const lookupTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const lastLookup = useRef("");
+  const [popup, setPopup] = useState<Popup | null>(null);
+  const [hiddenOptions, setHiddenOptions] = useState<Record<string, string[]>>({});
+  const checkKey = check ? JSON.stringify(check.fields.map((f) => values[f] ?? "")) : "";
+  const initialCheckKey = useRef(checkKey);
+  const lastPopupKey = useRef("");
+
+  useEffect(() => {
+    if (!check || check.fields.every((f) => !(values[f] ?? "").trim())) {
+      const t = setTimeout(() => setHiddenOptions({}), 0);
+      return () => clearTimeout(t);
+    }
+    let cancelled = false;
+    const key = checkKey;
+    const t = setTimeout(async () => {
+      const r = await check.action(Object.fromEntries(check.fields.map((f) => [f, values[f] ?? ""])), branchId).catch(() => null);
+      if (cancelled || !r) return;
+      const hide = r.hide ?? {};
+      setHiddenOptions(hide);
+      // a choice that is no longer allowed is cleared (an existing record keeps its saved value)
+      setValues((prev) => {
+        let next = prev;
+        for (const [field, gone] of Object.entries(hide)) {
+          if (prev[field] && gone.includes(prev[field]) && prev[field] !== defaults[field]) next = { ...next, [field]: "" };
+        }
+        return next;
+      });
+      // pop-up once per record found, and not for the values a record was opened with
+      const found = r.popup ? JSON.stringify(r.popup) : "";
+      if (r.popup && key !== initialCheckKey.current && found !== lastPopupKey.current) setPopup(r.popup);
+      lastPopupKey.current = found;
+    }, 600);
+    return () => {
+      cancelled = true;
+      clearTimeout(t);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- re-run only when the checked values or the branch change
+  }, [checkKey, branchId]);
 
   async function runLookup(frame: string, branch: string) {
     if (!autofill) return;
@@ -327,6 +377,7 @@ export function EntityForm({
   const [seenState, setSeenState] = useState(state);
   if (state !== seenState) {
     setSeenState(state);
+    if (state.popup) setPopup(state.popup);
     const firstError = panels.findIndex((p) => p.errors > 0);
     if (firstError >= 0) setActive(firstError);
   }
@@ -353,7 +404,8 @@ export function EntityForm({
   }
 
   function optionsFor(f: FieldDef): Option[] {
-    const all = f.dynamic ? dynamicOptions[f.name] ?? [] : normalizeOptions(f.options);
+    const hide = hiddenOptions[f.name];
+    const all = (f.dynamic ? dynamicOptions[f.name] ?? [] : normalizeOptions(f.options)).filter((o) => !hide?.includes(o.value));
     if (!f.dependsOn) return all;
     const parent = f.dependsOn === "branchId" ? ctx.branchId : ctx[f.dependsOn];
     return all.filter((o) => o.group === parent);
@@ -361,6 +413,7 @@ export function EntityForm({
 
   return (
     <form onSubmit={onSubmit} noValidate>
+      {popup && <InfoPopup popup={popup} onClose={() => setPopup(null)} />}
       {state.error && (
         <div className="notice notice-error" role="alert" style={{ marginBottom: 14 }}>
           {state.error}

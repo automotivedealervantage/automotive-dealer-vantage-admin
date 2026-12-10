@@ -1,5 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { RejectForm } from "@/components/attendance/RejectForm";
+import { DataTable } from "@/components/DataTable";
 import { SectionTabs } from "@/components/SectionTabs";
 import { Badge, ButtonLink, Card, Details, Notice, PageHeader, SavedNotice } from "@/components/ui";
 import { detailGroups } from "@/lib/details";
@@ -8,6 +10,7 @@ import { inflowCategory, monthLabel } from "@/lib/wpr";
 import { requireModule } from "@/server/auth/dal";
 import { readSP } from "@/server/common";
 import { jobCardEditable, jobCardSections } from "@/server/modules/jobCards";
+import { reopenJobCardAction } from "@/server/modules/jobCards.actions";
 import { ensureVisible, nameMaps } from "@/server/scope";
 import { getStore } from "@/server/store";
 import { wprSettings } from "@/server/wpr/settings";
@@ -32,6 +35,8 @@ export default async function JobCardPage({ params, searchParams }: { params: Pr
   const editable = jobCardEditable(user, j);
   const groups = detailGroups(jobCardSections("edit"), j, { shown: { serviceAdvisorId: j.serviceAdvisor, technicianId: j.technician ?? "" } });
   const tatEntry = tat[0];
+  const reopened = j.reopenHistory ?? [];
+  const canReopen = j.status === "Closed" && user.role === "SUPER_ADMIN";
   return (
     <>
       <PageHeader
@@ -71,7 +76,12 @@ export default async function JobCardPage({ params, searchParams }: { params: Pr
       ) : (
         <SavedNotice sp={sp} text={`Job card saved. Status: ${j.status}.`} />
       )}
-      {!editable && <Notice kind="info">This job card is Closed: it can be viewed but no longer changed.</Notice>}
+      {!editable && <Notice kind="info">This job card is Closed: it can be viewed but no longer changed. Only Super Admin can reopen it.</Notice>}
+      {reopened.length > 0 && j.status !== "Closed" && (
+        <Notice kind="warn">
+          Reopened by Super Admin ({reopened[reopened.length - 1].by}): {reopened[reopened.length - 1].reason}. Enter the invoice and closed date again to close it.
+        </Notice>
+      )}
       <SectionTabs
         tabs={[
           ...groups.map((g) => ({
@@ -103,8 +113,38 @@ export default async function JobCardPage({ params, searchParams }: { params: Pr
               </Card>
             ),
           },
+          ...(reopened.length
+            ? [
+                {
+                  key: "reopen",
+                  label: `Reopen history (${reopened.length})`,
+                  content: (
+                    <Card flush title="Reopen history" description="Each time Super Admin reopened this Closed job card, with the closed date and invoice it had then.">
+                      <DataTable
+                        columns={[
+                          { key: "at", label: "Reopened", type: "timestamp" },
+                          { key: "by", label: "By" },
+                          { key: "reason", label: "Reason", wrap: true },
+                          { key: "closedDate", label: "Was closed on", type: "date" },
+                          { key: "invoiceNo", label: "Invoice no." },
+                          { key: "invoiceDate", label: "Invoice date", type: "date" },
+                        ]}
+                        rows={reopened.map((r, i) => ({ id: String(i), ...r })).reverse()}
+                      />
+                    </Card>
+                  ),
+                },
+              ]
+            : []),
         ]}
       />
+      {canReopen && (
+        <div style={{ marginTop: 16 }}>
+          <Card title="Reopen job card (Super Admin)" description="The job card goes back to Job Complete. Its closed date and invoice are cleared and kept in the reopen history; the change is recorded in the audit log.">
+            <RejectForm action={reopenJobCardAction.bind(null, j.id)} label="Reopen job card" reasonLabel="Reason for reopening (required)" />
+          </Card>
+        </div>
+      )}
     </>
   );
 }

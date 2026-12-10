@@ -10,6 +10,7 @@ import { assertModule, assertSuperAdmin } from "@/server/auth/dal";
 import { audit, changedFields } from "@/server/audit";
 import { assertCustomerType, deleteRecords, fail, getOwned, guarded, parseForm, RuleError, writeScope } from "@/server/common";
 import { getStore } from "@/server/store";
+import { otherDealerVehiclePopup } from "./vehicleChecks";
 import { insuranceSections, pdiSections, rtoSections, syncServiceTracker, transferSections } from "./vehicles";
 
 async function duplicateCheck(dealerId: string, v: FormValues, exceptId?: string): Promise<Record<string, string>> {
@@ -48,6 +49,8 @@ export async function createVehicleAction(_prev: ActionState, formData: FormData
     const { dealer, branch } = await writeScope(user, formData);
     const dup = await duplicateCheck(dealer.id, parsed.values);
     if (Object.keys(dup).length) return fail(dup);
+    const popup = await otherDealerVehiclePopup(dealer.id, parsed.values.chassisNo, parsed.values.engineNo);
+    if (popup) return { error: popup.message, popup };
     const vehicle = await getStore().create("vehicles", {
       dealerId: dealer.id,
       branchId: branch.id,
@@ -85,6 +88,8 @@ export async function updateVehicleAction(id: string, _prev: ActionState, formDa
     if ("state" in parsed) return parsed.state;
     const dup = await duplicateCheck(vehicle.dealerId, parsed.values, vehicle.id);
     if (Object.keys(dup).length) return fail(dup);
+    const popup = await otherDealerVehiclePopup(vehicle.dealerId, parsed.values.chassisNo, parsed.values.engineNo, vehicle.id);
+    if (popup) return { error: popup.message, popup };
     const data = pdiData(parsed.values);
     if (vehicle.registrationDate && data.billingDate > vehicle.registrationDate) return fail({ billingDate: "Billing date cannot be after the registration date." });
     await getStore().transaction(async (tx) => {

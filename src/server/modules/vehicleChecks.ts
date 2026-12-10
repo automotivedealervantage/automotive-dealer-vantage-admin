@@ -1,0 +1,167 @@
+import "server-only";
+import type { Popup } from "@/lib/action-state";
+import { formatDate } from "@/lib/dates";
+import { normalizeFrame, normalizeRegNo } from "@/lib/format";
+import type { SessionUser } from "@/lib/permissions";
+import type { JobCard, Vehicle } from "@/lib/types";
+import { userCanSee } from "@/server/scope";
+import { getStore } from "@/server/store";
+
+/**
+ * Checks across every dealer and branch in the DMS (one vehicle is in one
+ * dealer's DMS at a time, and has one open job card at a time).
+ *
+ * Firestore keeps records per branch, so each check asks every branch for the
+ * one frame / registration number (indexed equality lookups that read only the
+ * matching records). Another dealer's customer name and mobile are never shown.
+ */
+
+const FREE_SERVICE = /^(\d+)(st|nd|rd|th) Free Service$/;
+
+/** "2nd Free Service" -> 2; other job types -> 0. */
+export function freeServiceNo(jobType: string): number {
+  const m = FREE_SERVICE.exec(jobType.trim());
+  return m ? Number(m[1]) : 0;
+}
+
+async function allBranchIds(): Promise<string[]> {
+  return (await getStore().list("branches")).map((b) => b.id);
+}
+
+async function names() {
+  const store = getStore();
+  const [dealers, branches] = await Promise.all([store.list("dealers"), store.list("branches")]);
+  return {
+    dealer: new Map(dealers.map((d) => [d.id, d])),
+    branch: new Map(branches.map((b) => [b.id, b])),
+  };
+}
+
+function dealerLabel(n: Awaited<ReturnType<typeof names>>, dealerId: string): string {
+  const d = n.dealer.get(dealerId);
+  if (!d) return "—";
+  return `${d.name} (${d.code})${d.city ? `, ${d.city}` : ""}`;
+}
+
+function branchLabel(n: Awaited<ReturnType<typeof names>>, branchId: string): string {
+  const b = n.branch.get(branchId);
+  return b ? `${b.name} (${b.code})` : "—";
+}
+
+/** Every vehicle in the DMS with this chassis number or engine number. */
+export async function vehiclesAnywhere(chassisInput: string, engineInput = ""): Promise<Vehicle[]> {
+  const chassisNo = normalizeFrame(chassisInput);
+  const engineNo = normalizeFrame(engineInput);
+  if (!chassisNo && !engineNo) return [];
+  const store = getStore();
+  const branchIds = await allBranchIds();
+  const lists = await Promise.all(
+    branchIds.flatMap((branchId) => [chassisNo ? store.list("vehicles", { branchId, chassisNo }) : Promise.resolve([]), engineNo ? store.list("vehicles", { branchId, engineNo }) : Promise.resolve([])]),
+  );
+  const byId = new Map<string, Vehicle>();
+  for (const v of lists.flat()) byId.set(v.id, v);
+  return [...byId.values()];
+}
+
+/**
+ * Pop-up when the vehicle is already in the DMS of another dealer (PDI, stock,
+ * sold or sold to another dealer): a vehicle can be taken in PDI by one dealer only.
+ * Vehicles of the user's own dealer are left to the normal duplicate check.
+ */
+export async function otherDealerVehiclePopup(dealerId: string, chassisNo: string, engineNo = "", exceptId?: string): Promise<Popup | null> {
+  const found = (await vehiclesAnywhere(chassisNo, engineNo)).filter((v) => v.id !== exceptId && v.dealerId !== dealerId);
+  const v = found[0];
+  if (!v) return null;
+  const n = await names();
+  const sameChassis = normalizeFrame(v.chassisNo) === normalizeFrame(chassisNo);
+  const status = v.status === "STOCK" ? "PDI done, in stock" : v.status === "SOLD" ? "Sold (retail)" : "Sold to another dealer";
+  return {
+    title: "Vehicle already in another dealer's DMS",
+    message: `This ${sameChassis ? "chassis" : "engine"} number is already entered (PDI) in the DMS of another dealer, so it cannot be taken in PDI here. Ask that dealer or Super Admin if this is a mistake.`,
+    rows: [
+      { label: "Dealer", value: dealerLabel(n, v.dealerId) },
+      { label: "Branch", value: branchLabel(n, v.branchId) },
+      { label: "Chassis no.", value: v.chassisNo },
+      { label: "Engine no.", value: v.engineNo },
+      { label: "Model", value: v.modelDescription || "—" },
+      { label: "Status", value: status },
+      { label: "PDI entered on", value: formatDate(v.createdAt.slice(0, 10)) },
+    ],
+  };
+}
+
+/** Every job card in the DMS for this frame number or registration number. */
+export async function jobCardsAnywhere(frameInput: string, regInput: string): Promise<JobCard[]> {
+  const frameNo = normalizeFrame(frameInput);
+  const registrationNo = normalizeRegNo(regInput);
+  if (!frameNo && !registrationNo) return [];
+  const store = getStore();
+  const branchIds = await allBranchIds();
+  const lists = await Promise.all(
+    branchIds.flatMap((branchId) => [
+      frameNo ? store.list("jobCards", { branchId, frameNo }) : Promise.resolve([]),
+      registrationNo ? store.list("jobCards", { branchId, registrationNo }) : Promise.resolve([]),
+    ]),
+  );
+  const byId = new Map<string, JobCard>();
+  for (const j of lists.flat()) byId.set(j.id, j);
+  return [...byId.values()];
+}
+
+/** Open = not Closed and not Cancelled. */
+export const isOpenJobCard = (j: { status: string }) => j.status !== "Closed" && j.status !== "Cancelled";
+
+/** Pop-up for an open job card of the same vehicle (any dealer), else null. */
+export async function openJobCardPopup(user: SessionUser, cards: JobCard[], exceptId?: string): Promise<Popup | null> {
+  const open = cards.filter((j) => j.id !== exceptId && isOpenJobCard(j)).sort((a, b) => b.jobCardDate.localeCompare(a.jobCardDate));
+  const j = open[0];
+  if (!j) return null;
+  const n = await names();
+  const own = userCanSee(user, j);
+  return {
+    title: "Job card already open for this vehicle",
+    message: `Job card ${j.jobCardNo} of this vehicle is still ${j.status} (not Closed). A new job card can be opened only after it is Closed or Cancelled.`,
+    rows: [
+      { label: "Dealer", value: dealerLabel(n, j.dealerId) },
+      { label: "Branch", value: branchLabel(n, j.branchId) },
+      { label: "Job card no.", value: j.jobCardNo },
+      { label: "Job card date", value: formatDate(j.jobCardDate) },
+      { label: "Job type", value: j.jobType },
+      { label: "Status", value: j.status },
+      { label: "Registration no.", value: j.registrationNo || "—" },
+      { label: "Frame no.", value: j.frameNo || "—" },
+      ...(own ? [{ label: "Service advisor", value: j.serviceAdvisor || "—" }] : []),
+    ],
+    ...(own ? { href: `/job-cards/${j.id}`, hrefLabel: "Open that job card" } : {}),
+  };
+}
+
+/** Free services already done for the vehicle (not Cancelled): the highest number and its job card. */
+export function freeServicesDone(cards: JobCard[], exceptId?: string): { max: number; last: JobCard | null } {
+  let max = 0;
+  let last: JobCard | null = null;
+  for (const j of cards) {
+    if (j.id === exceptId || j.status === "Cancelled") continue;
+    const no = freeServiceNo(j.jobType);
+    if (no > max) {
+      max = no;
+      last = j;
+    }
+  }
+  return { max, last };
+}
+
+/** Free service job types that can no longer be chosen (the done one and every earlier one). */
+export function hiddenFreeServices(jobTypes: string[], max: number): string[] {
+  return jobTypes.filter((t) => {
+    const no = freeServiceNo(t);
+    return no > 0 && no <= max;
+  });
+}
+
+/** Error for a free service that is already done, else null. */
+export function freeServiceError(jobType: string, done: { max: number; last: JobCard | null }): string | null {
+  const no = freeServiceNo(jobType);
+  if (!no || no > done.max || !done.last) return null;
+  return `${done.last.jobType} is already done for this vehicle (job card ${done.last.jobCardNo}, ${formatDate(done.last.jobCardDate)}). ${jobType === done.last.jobType ? "The same free service cannot be done again." : "An earlier free service cannot be done after it."}`;
+}

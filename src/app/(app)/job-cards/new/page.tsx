@@ -6,6 +6,7 @@ import type { FieldDef } from "@/lib/forms";
 import { requireModule } from "@/server/auth/dal";
 import { customerTypeOptions, formScope } from "@/server/common";
 import { employeeOptions } from "@/server/modules/employees";
+import { jobCardCheckAction } from "@/server/modules/vehicleChecks.actions";
 import { JOB_CARD_AUTOFILL, jobCardSections, jobCardSeries } from "@/server/modules/jobCards";
 import { createJobCardAction } from "@/server/modules/jobCards.actions";
 
@@ -48,6 +49,7 @@ export default async function NewJobCardPage() {
           dynamicOptions={{ customerType: customerTypes, serviceAdvisorId: advisors, technicianId: technicians }}
           defaults={{ jobCardDate: todayIST() }}
           autofill={JOB_CARD_AUTOFILL}
+          check={{ fields: ["frameNo", "registrationNo"], action: jobCardCheckAction.bind(null, "") }}
           branchFields={{ jobCardNo: numberField }}
           calc="jobCard"
           action={createJobCardAction}

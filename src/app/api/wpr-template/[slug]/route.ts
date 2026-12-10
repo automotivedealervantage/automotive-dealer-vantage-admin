@@ -18,7 +18,7 @@ export async function GET(_request: NextRequest, { params }: { params: Promise<{
   const wb = new ExcelJS.Workbook();
   wb.creator = "ADV DMS";
   const sheet = wb.addWorksheet(spec.short, { views: [{ state: "frozen", ySplit: 1 }] });
-  sheet.columns = spec.columns.map((c) => ({ header: c.label, key: c.key, width: Math.max(12, c.label.length + 4) }));
+  sheet.columns = spec.columns.map((c) => ({ header: c.label, key: c.key, width: Math.max(12, c.label.length + 4), style: { alignment: { horizontal: "center", vertical: "middle" } } }));
   sheet.getRow(1).font = { bold: true };
   const info = wb.addWorksheet("About");
   info.columns = [

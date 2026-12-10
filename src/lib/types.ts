@@ -496,6 +496,8 @@ export interface JobCard extends ScopedRecord {
   policyNo?: string;
   insuranceExpiryDate?: string;
   accidentClaimId?: string;
+  /** Super Admin reopened this Closed job card (newest last); the closed and invoice details it had are kept here */
+  reopenHistory?: { at: string; by: string; reason: string; closedDate: string; invoiceNo: string; invoiceDate: string }[];
 }
 
 export const EMPLOYEE_DEPARTMENTS = ["Sales", "Service", "Finance"] as const;

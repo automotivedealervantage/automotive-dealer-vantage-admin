@@ -71,7 +71,7 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
   const header = ws.getRow(1);
   header.font = { bold: true, color: { argb: "FFFFFFFF" } };
   header.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FF0B2545" } };
-  header.alignment = { vertical: "middle" };
+  header.alignment = { horizontal: "center", vertical: "middle" };
   ws.autoFilter = { from: { row: 1, column: 1 }, to: { row: 1, column: columns.length } };
 
   const totals = columns.filter((c) => c.total);
@@ -90,6 +90,14 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
     );
     totalRow.font = { bold: true };
   }
+
+  // every data cell centred (client rule for all sheets); long text columns also wrap
+  ws.eachRow((row, n) => {
+    if (n === 1) return;
+    row.eachCell({ includeEmpty: true }, (cell, col) => {
+      cell.alignment = { horizontal: "center", vertical: "middle", wrapText: !!columns[col - 1]?.wrap };
+    });
+  });
 
   const buffer = await wb.xlsx.writeBuffer();
   await audit(user, "export", def.title, key, `Exported ${rows.length} row(s) of ${def.title}`);

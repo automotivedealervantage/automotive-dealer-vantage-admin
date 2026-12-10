@@ -9,6 +9,7 @@ import { insuranceStatus } from "@/lib/rules";
 import { requireModule } from "@/server/auth/dal";
 import { readSP } from "@/server/common";
 import { pdiSections, PURCHASE_DEALER_AUTOFILL } from "@/server/modules/vehicles";
+import { pdiCheckAction } from "@/server/modules/vehicleChecks.actions";
 import { updateVehicleAction } from "@/server/modules/vehicles.actions";
 import { canAccess } from "@/lib/permissions";
 import { ensureVisible, nameMaps } from "@/server/scope";
@@ -197,6 +198,7 @@ export default async function VehiclePage({ params, searchParams }: { params: Pr
                       defaults={{ ...valuesFrom(pdiSections, v), branchId: v.branchId }}
                       autofill={PURCHASE_DEALER_AUTOFILL}
                       action={updateVehicleAction.bind(null, v.id)}
+                      check={{ fields: ["chassisNo", "engineNo"], action: pdiCheckAction.bind(null, v.id) }}
                       submitLabel="Save changes"
                     />
                   </Card>

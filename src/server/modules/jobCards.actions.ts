@@ -8,13 +8,33 @@ import { canAccess, type SessionUser } from "@/lib/permissions";
 import { nextAccidentNumber } from "@/lib/rules";
 import type { JobCard } from "@/lib/types";
 import { fyOf, jobCardStatus, monthOf, nextJobCardNo } from "@/lib/wpr";
-import { assertModule } from "@/server/auth/dal";
+import { assertModule, assertSuperAdmin } from "@/server/auth/dal";
 import { audit, changedFields } from "@/server/audit";
-import { assertCustomerType, deleteRecords, fail, getOwned, guarded, parseForm, writeScope } from "@/server/common";
+import { assertCustomerType, deleteRecords, fail, getOwned, guarded, parseForm, RuleError, writeScope } from "@/server/common";
 import { getStore, type DataStore } from "@/server/store";
 import { branchRecordId } from "@/server/store/paths";
 import { pickEmployee } from "./employees";
 import { jobCardEditable, jobCardSections, jobCardSeriesId } from "./jobCards";
+import { freeServiceError, freeServicesDone, jobCardsAnywhere, openJobCardPopup } from "./vehicleChecks";
+
+/**
+ * One open job card per vehicle in the whole DMS (any dealer), and a free
+ * service only once and in order. Returns a pop-up / field error, or null.
+ */
+async function vehicleRules(user: SessionUser, d: { frameNo: string; registrationNo: string; jobType: string }, check: { open: boolean; freeService: boolean }, exceptId?: string): Promise<ActionState | null> {
+  if (!check.open && !check.freeService) return null;
+  const cards = await jobCardsAnywhere(d.frameNo, d.registrationNo);
+  if (!cards.length) return null;
+  if (check.open) {
+    const popup = await openJobCardPopup(user, cards, exceptId);
+    if (popup) return { error: popup.message, popup };
+  }
+  if (check.freeService) {
+    const err = freeServiceError(d.jobType, freeServicesDone(cards, exceptId));
+    if (err) return fail({ jobType: err });
+  }
+  return null;
+}
 
 const NUMBER_RE = /^[A-Z0-9/_.-]+$/;
 
@@ -173,6 +193,8 @@ export async function createJobCardAction(_prev: ActionState, formData: FormData
     const errors = { ...detailErrors(d), ...people.errors };
     if (Object.keys(errors).length) return fail(errors);
     if (d.jobType === "Accident") await assertCustomerType(branch.id, d.customerType);
+    const blocked = await vehicleRules(user, d, { open: true, freeService: true });
+    if (blocked) return blocked;
     const status = jobCardStatus(people.data);
     const makeClaim = d.jobType === "Accident" && canAccess(user, "accident");
 
@@ -214,6 +236,11 @@ export async function updateJobCardAction(id: string, _prev: ActionState, formDa
     let status = jobCardStatus({ ...people.data, ...work.progress });
     // an imported job card keeps its DMS status until work is entered here
     if (j.source === "Upload" && status === "Unallocated") status = j.status;
+    if (status !== "Cancelled") {
+      const vehicleChanged = d.frameNo !== normalizeFrame(j.frameNo) || d.registrationNo !== normalizeRegNo(j.registrationNo);
+      const blocked = await vehicleRules(user, d, { open: vehicleChanged || j.status === "Cancelled", freeService: vehicleChanged || d.jobType !== j.jobType }, j.id);
+      if (blocked) return blocked;
+    }
     const patch = { ...d, ...people.data, ...work.progress, status };
     const makeClaim = d.jobType === "Accident" && !j.accidentClaimId && canAccess(user, "accident");
     await getStore().transaction(async (tx) => {
@@ -226,6 +253,36 @@ export async function updateJobCardAction(id: string, _prev: ActionState, formDa
   });
   if (result.ok && saved) redirect(`/job-cards/${id}?saved=${saved}`);
   return result;
+}
+
+/**
+ * Super Admin: reopen a Closed job card. It goes back to Job Complete; the
+ * closed date and invoice it had are cleared and kept in its reopen history.
+ */
+export async function reopenJobCardAction(id: string, _prev: ActionState, formData: FormData): Promise<ActionState> {
+  return guarded(async () => {
+    const user = await assertSuperAdmin();
+    const j = await getOwned(user, "jobCards", id);
+    if (j.status !== "Closed") throw new RuleError("Only a Closed job card can be reopened.");
+    const reason = String(formData.get("reason") ?? "").trim().slice(0, 500);
+    if (reason.length < 5) return { error: "Give the reason for reopening (at least 5 characters).", fieldErrors: { reason: "Required" } };
+    const blocked = await vehicleRules(user, { frameNo: j.frameNo, registrationNo: j.registrationNo, jobType: j.jobType }, { open: true, freeService: false }, j.id);
+    if (blocked) throw new RuleError(`Cannot reopen: ${blocked.error}`);
+    const entry = { at: new Date().toISOString(), by: user.username, reason, closedDate: j.closedDate ?? "", invoiceNo: j.invoiceNo ?? "", invoiceDate: j.invoiceDate ?? "" };
+    await getStore().transaction(async (tx) => {
+      await tx.update("jobCards", id, { status: "Job Complete", closedDate: "", invoiceNo: "", invoiceDate: "", reopenHistory: [...(j.reopenHistory ?? []), entry] });
+      await audit(
+        user,
+        "status",
+        "job card",
+        id,
+        `${j.jobCardNo} reopened: Closed → Job Complete (was closed ${entry.closedDate || "—"}, invoice ${entry.invoiceNo || "—"} ${entry.invoiceDate}). Reason: ${reason}`,
+        { dealerId: j.dealerId, branchId: j.branchId },
+        tx,
+      );
+    });
+    return { ok: true, message: "Job card reopened. Status: Job Complete." };
+  });
 }
 
 export async function deleteJobCardsAction(ids: string[]): Promise<ActionState> {

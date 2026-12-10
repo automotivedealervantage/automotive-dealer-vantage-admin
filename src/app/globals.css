@@ -2963,3 +2963,108 @@ table.table {
   background: var(--accent);
   color: #fff;
 }
+
+/* ---------- Info pop-up (duplicate vehicle / open job card) ---------- */
+.info-popup {
+  max-width: 560px;
+  padding: 22px 24px 20px;
+  border-top: 4px solid var(--orange-600, #d97706);
+}
+.info-popup-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 8px;
+}
+.info-popup-head h2 {
+  font-size: 17px;
+  font-weight: 700;
+  margin: 0;
+}
+.info-popup-icon {
+  flex: none;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  font-weight: 800;
+  color: #fff;
+  background: var(--orange-600, #d97706);
+}
+.info-popup > p {
+  margin: 0 0 14px;
+  color: var(--ink-soft);
+  font-size: 14px;
+  line-height: 1.5;
+}
+.info-popup-rows {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px 18px;
+  margin: 0 0 18px;
+  padding: 14px 16px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface-2, #f6f8fb);
+}
+.info-popup-rows dt {
+  font-size: 12px;
+  color: var(--ink-mute);
+}
+.info-popup-rows dd {
+  margin: 2px 0 0;
+  font-size: 14px;
+  font-weight: 600;
+  word-break: break-word;
+}
+.info-popup-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+@media (max-width: 560px) {
+  .info-popup-rows {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* ---------- Card that opens on click (Inflow vs Delivered: Summary / Vehicle list) ---------- */
+.fold-card > summary {
+  list-style: none;
+  cursor: pointer;
+  user-select: none;
+  border-bottom-color: transparent;
+}
+.fold-card > summary::-webkit-details-marker {
+  display: none;
+}
+.fold-card[open] > summary {
+  border-bottom-color: var(--line);
+}
+.fold-card > summary:hover {
+  background: var(--surface-2);
+}
+.fold-card > summary:focus-visible {
+  outline: 2px solid var(--blue-600, #1d5fd1);
+  outline-offset: -2px;
+}
+.fold-chevron {
+  flex: none;
+  width: 10px;
+  height: 10px;
+  border-right: 2px solid var(--ink-mute);
+  border-bottom: 2px solid var(--ink-mute);
+  transform: rotate(-45deg);
+  transition: transform 0.15s ease;
+  margin: 0 4px 0 2px;
+}
+.fold-card[open] .fold-chevron {
+  transform: rotate(45deg);
+}
+.fold-card > summary {
+  border-radius: var(--radius-lg);
+}
+.fold-card[open] > summary {
+  border-radius: var(--radius-lg) var(--radius-lg) 0 0;
+}

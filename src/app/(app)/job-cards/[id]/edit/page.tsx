@@ -6,6 +6,7 @@ import { valuesFrom } from "@/lib/forms";
 import { requireModule } from "@/server/auth/dal";
 import { customerTypeOptions } from "@/server/common";
 import { employeeOptions } from "@/server/modules/employees";
+import { jobCardCheckAction } from "@/server/modules/vehicleChecks.actions";
 import { JOB_CARD_AUTOFILL, jobCardEditable, jobCardSections } from "@/server/modules/jobCards";
 import { updateJobCardAction } from "@/server/modules/jobCards.actions";
 import { ensureVisible, nameMaps } from "@/server/scope";
@@ -57,6 +58,7 @@ export default async function EditJobCardPage({ params }: { params: Promise<{ id
             technicianId: keep(technicians, j.technicianId, j.technician),
           }}
           autofill={JOB_CARD_AUTOFILL}
+          check={{ fields: ["frameNo", "registrationNo"], action: jobCardCheckAction.bind(null, j.id) }}
           calc="jobCard"
           action={updateJobCardAction.bind(null, j.id)}
           submitLabel="Save job card"
