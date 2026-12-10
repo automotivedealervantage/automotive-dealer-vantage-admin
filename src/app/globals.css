@@ -458,6 +458,7 @@ code,
 .cat-orange { --cat: #c2410c; --cat-light: #fdba74; }
 .cat-amber { --cat: #a16207; --cat-light: #fcd34d; }
 .cat-teal { --cat: #0f766e; --cat-light: #5eead4; }
+.cat-green { --cat: #15803d; --cat-light: #86efac; }
 .cat-violet { --cat: #7e22ce; --cat-light: #d8b4fe; }
 .cat-slate { --cat: #475569; --cat-light: #cbd5e1; }
 .cat-rose { --cat: #be185d; --cat-light: #fda4af; }
@@ -2920,4 +2921,45 @@ table.table {
 .email-table tr.email-total td {
   font-weight: 600;
   background: var(--surface-2);
+}
+
+/* Service Inflow vs Delivered: summary table with clickable figures */
+.inflow-table th small {
+  display: block;
+  font-weight: 500;
+  color: var(--ink-mute);
+}
+.inflow-table thead th {
+  white-space: normal;
+  min-width: 110px;
+  vertical-align: bottom;
+}
+.inflow-table th.inflow-date {
+  vertical-align: middle;
+  font-weight: 600;
+  white-space: nowrap;
+  background: var(--surface-2);
+}
+.inflow-table tr.inflow-first td,
+.inflow-table tr.inflow-first th {
+  border-top: 2px solid var(--line-strong);
+}
+.inflow-table tfoot td {
+  font-weight: 700;
+}
+.inflow-num {
+  display: inline-block;
+  min-width: 34px;
+  padding: 2px 8px;
+  border-radius: 6px;
+  font-weight: 600;
+  text-decoration: none;
+  color: var(--accent);
+}
+.inflow-num:hover {
+  background: var(--accent-soft);
+}
+.inflow-num.is-active {
+  background: var(--accent);
+  color: #fff;
 }

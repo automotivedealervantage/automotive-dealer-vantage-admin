@@ -55,6 +55,8 @@ export interface Branch extends BaseRecord {
   name: string;
   mobile: string;
   active: boolean;
+  /** weekly off, GPS / QR verification and branch permissions for employee attendance */
+  attendance?: BranchAttendanceSettings;
   /**
    * DEALER_ID / BRANCH_ID used for this branch in the manufacturer DMS
    * export (Direct / Counter Invoice file). Rows are mapped to the branch by
@@ -526,7 +528,188 @@ export interface Employee extends ScopedRecord {
   mobile: string;
   /** monthly salary (₹) */
   salary?: number | null;
+  /** date of joining (YYYY-MM-DD); salary of a joining month counts from this date */
+  joiningDate?: string;
   active: boolean;
+}
+
+// ---------------------------------------------------------------------------
+// Employee attendance & simple salary
+// ---------------------------------------------------------------------------
+
+/**
+ * Employee login (document id = the Employee ID, i.e. the employee code,
+ * unique across all dealers). Holds only a bcrypt hash, never the password.
+ * `sessionVersion` goes up on every password change / sign-out-everywhere,
+ * which ends the employee's open sessions.
+ */
+export interface EmployeeLogin extends BaseRecord {
+  employeeId: string;
+  dealerId: string;
+  branchId: string;
+  passwordHash: string | null;
+  mustChangePassword: boolean;
+  sessionVersion: number;
+  passwordSetAt: string;
+  passwordSetBy: string;
+  lastLoginAt: string;
+}
+
+export const ATTENDANCE_STATUSES = ["Present", "Half Day", "Leave", "Absent", "Weekly Off"] as const;
+export type AttendanceStatus = (typeof ATTENDANCE_STATUSES)[number];
+
+/** EMPLOYEE_PWA = punched by the employee in the app; MANUAL = entered / corrected by a manager. */
+export type AttendanceSource = "EMPLOYEE_PWA" | "MANUAL";
+export type AttendanceApproval = "Approved" | "Pending" | "Rejected";
+
+export type GpsResult = "Verified" | "Outside radius" | "Low accuracy" | "Location denied" | "Not required";
+
+/** Location captured once, at the moment of a punch (never tracked in between). */
+export interface GpsEvidence {
+  lat: number | null;
+  lng: number | null;
+  /** reported accuracy of the reading, metres */
+  accuracyM: number | null;
+  /** device time of the reading (display only) */
+  capturedAt: string;
+  /** distance from the branch location, metres */
+  distanceM: number | null;
+  result: GpsResult;
+}
+
+/** A manager's correction waiting for approval; the record keeps its values until approved. */
+export interface AttendanceChange {
+  status: AttendanceStatus;
+  /** HH:MM (IST) or "" */
+  punchIn: string;
+  punchOut: string;
+  reason: string;
+  requestedBy: string;
+  requestedAt: string;
+}
+
+/** One attendance record per employee per date (the id is derived from both, so a second one cannot exist). */
+export interface EmployeeAttendance extends ScopedRecord {
+  employeeId: string;
+  employeeCode: string;
+  employeeName: string;
+  department: string;
+  /** business date in IST, YYYY-MM-DD */
+  date: string;
+  /** YYYY-MM */
+  month: string;
+  /** server timestamps (UTC ISO) */
+  punchInAt: string | null;
+  punchOutAt: string | null;
+  durationMin: number | null;
+  gpsIn: GpsEvidence | null;
+  gpsOut: GpsEvidence | null;
+  /** branch QR scanned at the punch (null = QR not required) */
+  qrIn: boolean | null;
+  qrOut: boolean | null;
+  /** QR code used at punch in (the same code cannot be used again for punch out) */
+  qrInCode?: string;
+  /** null while a punch is open or a record is only a request */
+  status: AttendanceStatus | null;
+  source: AttendanceSource;
+  /** source before a manager's correction */
+  originalSource?: AttendanceSource;
+  approval: AttendanceApproval;
+  /** why a punch needs review (outside radius, location denied ...) */
+  reviewNote: string;
+  /** reason given for a manual entry / correction */
+  reason: string;
+  enteredBy: string;
+  enteredAt: string;
+  approvedBy: string;
+  approvedAt: string;
+  rejectReason: string;
+  pendingChange: AttendanceChange | null;
+}
+
+/** Audit trail of an attendance record: before / after of every punch, entry, correction, approval. */
+export interface AttendanceAudit extends ScopedRecord {
+  attendanceId: string;
+  employeeId: string;
+  date: string;
+  action: "punch_in" | "punch_out" | "manual_create" | "correction_request" | "approve" | "reject";
+  before: Record<string, unknown> | null;
+  after: Record<string, unknown> | null;
+  reason: string;
+  actor: string;
+  approver: string;
+}
+
+/** Weekly off rule from a date on (0 = Sunday ... 6 = Saturday). */
+export interface WeeklyOffRule {
+  days: number[];
+  effectiveFrom: string;
+  at: string;
+  by: string;
+}
+
+/** Attendance settings of a branch (kept on the branch record). */
+export interface BranchAttendanceSettings {
+  /** every weekly-off rule ever saved, oldest first; the rule in force on a date is the last one effective by then */
+  weeklyOff: WeeklyOffRule[];
+  geofenceEnabled: boolean;
+  latitude: number | null;
+  longitude: number | null;
+  radiusM: number;
+  /** readings less accurate than this are not accepted as verified */
+  maxAccuracyM: number;
+  /** what happens to a punch that is outside the radius / without location */
+  outsidePolicy: "review" | "reject";
+  qrEnabled: boolean;
+  /** branch login may enter and approve manual attendance */
+  branchCanManage: boolean;
+  /** branch login may see salaries and payroll */
+  branchCanSeeSalary: boolean;
+  history: { at: string; by: string; summary: string }[];
+  updatedAt: string;
+  updatedBy: string;
+}
+
+export type SalarySlipStatus = "Final" | "Reopened";
+
+/** Monthly salary slip: a frozen snapshot of the calculation (one per employee per month). */
+export interface SalarySlip extends ScopedRecord {
+  employeeId: string;
+  employeeCode: string;
+  employeeName: string;
+  mobile: string;
+  designation: string;
+  department: string;
+  dealerName: string;
+  branchName: string;
+  /** YYYY-MM */
+  month: string;
+  monthlySalary: number;
+  calendarDays: number;
+  weeklyOffDates: string[];
+  weeklyOffDays: number;
+  workingDays: number;
+  presentDays: number;
+  leaveDays: number;
+  halfDays: number;
+  absentDays: number;
+  /** working days of the month before the date of joining */
+  notJoinedDays: number;
+  /** extra weekly offs marked by a manager on working days (paid) */
+  markedOffDays: number;
+  deductionDays: number;
+  perDaySalary: number;
+  deductionAmount: number;
+  netSalary: number;
+  formulaVersion: string;
+  status: SalarySlipStatus;
+  finalizedBy: string;
+  finalizedAt: string;
+  reopenedBy: string;
+  reopenedAt: string;
+  reopenReason: string;
+  /** earlier finalised versions (after a reopen) */
+  history: { finalizedAt: string; finalizedBy: string; netSalary: number; deductionDays: number; reopenedAt: string; reopenedBy: string; reopenReason: string }[];
 }
 
 export type InvoiceSource = "workshop" | "counter";
@@ -686,6 +869,10 @@ export interface CollectionMap {
   auditLogs: AuditLog;
   jobCards: JobCard;
   employees: Employee;
+  employeeLogins: EmployeeLogin;
+  attendance: EmployeeAttendance;
+  attendanceAudit: AttendanceAudit;
+  salarySlips: SalarySlip;
   workshopInvoices: WorkshopInvoice;
   counterInvoices: CounterInvoice;
   importBatches: ImportBatch;

@@ -8,21 +8,23 @@ import { assertModule } from "@/server/auth/dal";
 import { audit, changedFields } from "@/server/audit";
 import { deleteRecords, fail, getOwned, guarded, parseForm, writeScope } from "@/server/common";
 import { getStore } from "@/server/store";
-import { employeeCode, employeeSections, employeeSerial } from "./employees";
+import { canSeeSalary, employeeCode, employeeSections, employeeSerial, freeEmployeeCode, reserveEmployeeId, takenEmployeeCodes } from "./employees";
 
-function data(v: FormValues) {
+/** Form values -> employee fields; salary only when the user may set it (else it is left unchanged). */
+function data(v: FormValues, withSalary: boolean) {
   return {
     name: v.name.replace(/\s+/g, " ").trim(),
     department: v.department as EmployeeDepartment,
     designation: v.designation as EmployeeDesignation,
     mobile: v.mobile,
-    salary: String(v.salary ?? "").trim() === "" ? null : num(v.salary),
+    joiningDate: v.joiningDate ?? "",
+    ...(withSalary ? { salary: String(v.salary ?? "").trim() === "" ? null : num(v.salary) } : {}),
     active: v.active !== "Inactive",
   };
 }
 
 /** Same name + designation, or same mobile, in one branch is a duplicate. */
-function duplicate(list: Employee[], d: ReturnType<typeof data>, exceptId?: string): Record<string, string> {
+function duplicate(list: Employee[], d: { name: string; mobile: string; designation: EmployeeDesignation }, exceptId?: string): Record<string, string> {
   const others = list.filter((e) => e.id !== exceptId);
   if (d.mobile && others.some((e) => e.mobile === d.mobile)) return { mobile: "Another employee of the branch has this mobile number." };
   if (others.some((e) => e.name.toLowerCase() === d.name.toLowerCase() && e.designation === d.designation)) return { name: `A ${d.designation.toLowerCase()} with this name already exists in the branch.` };
@@ -32,17 +34,21 @@ function duplicate(list: Employee[], d: ReturnType<typeof data>, exceptId?: stri
 export async function createEmployeeAction(_prev: ActionState, formData: FormData): Promise<ActionState> {
   const result = await guarded(async () => {
     const user = await assertModule("employees");
-    const parsed = parseForm(employeeSections("create"), formData);
+    const salary = canSeeSalary(user);
+    const parsed = parseForm(employeeSections("create", { salary }), formData);
     if ("state" in parsed) return parsed.state;
     const { dealer, branch } = await writeScope(user, formData);
-    const d = data(parsed.values);
-    // the running number is taken inside a transaction, so two saves at once never get the same code
+    const d = data(parsed.values, salary);
+    const taken = await takenEmployeeCodes();
+    // the running number and the Employee ID are taken inside a transaction, so two saves at once never get the same code
     const outcome = await getStore().transaction(async (tx) => {
       const list = await tx.list("employees", { branchId: branch.id });
       const dup = duplicate(list, d);
       if (Object.keys(dup).length) return { dup };
-      const serial = list.reduce((m, e) => Math.max(m, employeeSerial(e)), 0) + 1;
-      const e = await tx.create("employees", { dealerId: dealer.id, branchId: branch.id, ...d, employeeCode: employeeCode(d.name, serial), codeSerial: serial });
+      const next = list.reduce((m, e) => Math.max(m, employeeSerial(e)), 0) + 1;
+      const { code, serial } = await freeEmployeeCode(tx, d.name, next, taken);
+      const e = await tx.create("employees", { dealerId: dealer.id, branchId: branch.id, salary: null, ...d, employeeCode: code, codeSerial: serial });
+      await reserveEmployeeId(tx, e);
       return { e };
     });
     if ("dup" in outcome) return fail(outcome.dup!);
@@ -58,9 +64,10 @@ export async function updateEmployeeAction(id: string, _prev: ActionState, formD
   return guarded(async () => {
     const user = await assertModule("employees");
     const e = await getOwned(user, "employees", id);
-    const parsed = parseForm(employeeSections("edit"), formData);
+    const salary = canSeeSalary(user);
+    const parsed = parseForm(employeeSections("edit", { salary }), formData);
     if ("state" in parsed) return parsed.state;
-    const d = data(parsed.values);
+    const d = data(parsed.values, salary);
     const dup = duplicate(await getStore().list("employees", { branchId: e.branchId }), d, e.id);
     if (Object.keys(dup).length) return fail(dup);
     // the code stays as given (it is printed on job cards); an old record without one gets it now

@@ -5,7 +5,7 @@ import type { SessionUser } from "@/lib/permissions";
 import { ACCIDENT_STATUSES, autoClaimStatus, serviceDueDates, serviceType, validateAccidentShares } from "@/lib/rules";
 import { EMPLOYEE_DEPARTMENTS, EMPLOYEE_DESIGNATIONS, type Branch, type Claim, type ClaimType, type Dealer, type ServiceVehicle, type Vehicle } from "@/lib/types";
 import type { UploadKey, UploadRowResult } from "@/lib/uploads";
-import { employeeCode, employeeSerial } from "@/server/modules/employees";
+import { canSeeSalary, employeeSerial, freeEmployeeCode, reserveEmployeeId, takenEmployeeCodes } from "@/server/modules/employees";
 import { STOCK_LOCATIONS, syncServiceTracker } from "@/server/modules/vehicles";
 import { getStore, type DataStore } from "@/server/store";
 import { amount, code, date, mobile, required, RowError, text, type Cell, type SheetRow } from "./excel";
@@ -453,8 +453,11 @@ const service: Processor = async (rows, { dealer, branch }) => {
 // Employees: new employees, codes in series per branch; duplicates skipped
 // ---------------------------------------------------------------------------
 
-const employees: Processor = async (rows, { dealer, branch }) => {
+const employees: Processor = async (rows, { user, dealer, branch }) => {
   const existing = await getStore().list("employees", { branchId: branch!.id });
+  const taken = await takenEmployeeCodes();
+  // salaries are imported only by users who may see them
+  const withSalary = canSeeSalary(user);
   const mobiles = new Set(existing.map((e) => e.mobile).filter(Boolean));
   const names = new Set(existing.map((e) => `${e.name.toLowerCase()}|${e.designation}`));
   let serial = existing.reduce((m, e) => Math.max(m, employeeSerial(e)), 0);
@@ -471,7 +474,8 @@ const employees: Processor = async (rows, { dealer, branch }) => {
       const designation = desRaw ? EMPLOYEE_DESIGNATIONS.find((d) => d.toLowerCase() === desRaw) : "Other";
       if (!designation) throw new RowError(`Designation must be one of: ${EMPLOYEE_DESIGNATIONS.join(", ")}.`);
       const salaryCell = r.get("salary");
-      const salary = salaryCell === null || salaryCell === undefined || String(salaryCell).trim() === "" ? null : amount(salaryCell, "Salary");
+      const salary = !withSalary || salaryCell === null || salaryCell === undefined || String(salaryCell).trim() === "" ? null : amount(salaryCell, "Salary");
+      const joiningDate = date(r.get("joiningDate"), "Date of joining");
       if (mobiles.has(mob)) {
         results.push(ok(r.row, name, "Skipped", `Mobile ${mob} is already an employee of this branch.`));
         continue;
@@ -480,13 +484,17 @@ const employees: Processor = async (rows, { dealer, branch }) => {
         results.push(ok(r.row, name, "Skipped", `A ${designation.toLowerCase()} named ${name} already exists in this branch.`));
         continue;
       }
-      const next = serial + 1;
-      const code = employeeCode(name, next);
-      await getStore().create("employees", { dealerId: dealer.id, branchId: branch!.id, name, mobile: mob, department, designation, salary, active: true, employeeCode: code, codeSerial: next });
+      const { code, serial: next } = await getStore().transaction(async (tx) => {
+        const free = await freeEmployeeCode(tx, name, serial + 1, taken);
+        const e = await tx.create("employees", { dealerId: dealer.id, branchId: branch!.id, name, mobile: mob, department, designation, salary, joiningDate, active: true, employeeCode: free.code, codeSerial: free.serial });
+        await reserveEmployeeId(tx, e);
+        return free;
+      });
       serial = next;
+      taken.add(code);
       mobiles.add(mob);
       names.add(`${name.toLowerCase()}|${designation}`);
-      results.push(ok(r.row, name, "Added", `Employee code ${code}.`));
+      results.push(ok(r.row, name, "Added", `Employee ID ${code}.`));
     } catch (err) {
       results.push(ok(r.row, name, "Failed", failMessage(err)));
     }

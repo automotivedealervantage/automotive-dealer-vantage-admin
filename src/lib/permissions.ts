@@ -11,6 +11,18 @@
  *      SERVICE -> everything except the Vehicle Master group and admin setup
  *      ADMIN   -> Sales + Service modules (no admin setup)
  *
+ * Employee attendance & salary (ADMIN department, the dealer's / branch's
+ * management login):
+ *   - attendance          register, today's dashboard (dealer + branch ADMIN)
+ *   - attendanceManage    manual entry, corrections, approvals, employee app
+ *                         passwords (dealer ADMIN; branch ADMIN only when the
+ *                         branch is allowed in its attendance settings)
+ *   - payroll             salaries, payroll, salary slips (dealer ADMIN; branch
+ *                         ADMIN only when allowed: salary visibility is separate)
+ *   - attendanceSettings  weekly off, GPS / QR, branch permissions (dealer ADMIN)
+ *   - attendanceQr        branch QR screen for punching (any dealer / branch login)
+ * Employees themselves never get a DMS session: the employee app has its own.
+ *
  * This file is pure so both the server (enforcement) and the sidebar
  * (visibility) use the same rules. Server checks are the source of truth.
  */
@@ -28,6 +40,11 @@ export interface SessionUser {
   displayName: string;
   dealerName: string | null;
   branchName: string | null;
+  /**
+   * Branch logins only: what the branch's attendance settings allow. Read
+   * fresh from the branch record on every request (never from the cookie).
+   */
+  grants?: { manageAttendance: boolean; salary: boolean };
 }
 
 export type ModuleKey =
@@ -49,6 +66,11 @@ export type ModuleKey =
   | "jobCards"
   | "employees"
   | "workshopReport"
+  | "attendance"
+  | "attendanceManage"
+  | "payroll"
+  | "attendanceSettings"
+  | "attendanceQr"
   | "adminSetup"
   | "auditLog";
 
@@ -88,6 +110,15 @@ export function canAccess(user: SessionUser | null, module: ModuleKey): boolean 
   if (!user || !roleAllowedHere(user.role)) return false;
   if (user.role === "SUPER_ADMIN") return true;
   if (module === "adminSetup" || module === "auditLog") return false;
+  if (module === "attendanceQr") return true;
+  if (module === "attendance" || module === "attendanceManage" || module === "payroll" || module === "attendanceSettings") {
+    if (user.department !== "ADMIN") return false;
+    if (user.role === "DEALER") return true;
+    if (module === "attendance") return true;
+    if (module === "attendanceManage") return !!user.grants?.manageAttendance;
+    if (module === "payroll") return !!user.grants?.salary;
+    return false;
+  }
   switch (user.department) {
     case "SALES":
       return SALES_MODULES.includes(module);
@@ -138,7 +169,7 @@ export interface NavItem {
 }
 
 /** Category colour in the Quick Menu (TVS-style tiles); see .menu-cat-* in globals.css. */
-export type NavTone = "indigo" | "orange" | "amber" | "teal" | "violet" | "slate" | "rose" | "blue";
+export type NavTone = "indigo" | "orange" | "amber" | "teal" | "green" | "violet" | "slate" | "rose" | "blue";
 
 export interface NavGroup {
   title: string;
@@ -193,10 +224,25 @@ export const NAV: NavGroup[] = [
     tone: "teal",
     items: [
       { href: "/job-cards", label: "Job Cards / Inflow", module: "jobCards", icon: "clipboard" },
+      { href: "/service-inflow", label: "Inflow vs Delivered", module: "jobCards", icon: "chart" },
       { href: "/tat", label: "TAT Management", module: "tat", icon: "clock" },
       { href: "/service-tracker", label: "Service Tracker", module: "serviceTracker", icon: "wrench" },
       { href: "/motor-chassis", label: "Motor & Chassis", module: "motorChassis", icon: "gear" },
       { href: "/employees", label: "Employees", module: "employees", icon: "user" },
+    ],
+  },
+  {
+    title: "Attendance & Salary",
+    short: "Attendance",
+    icon: "calendar",
+    tone: "green",
+    items: [
+      { href: "/attendance", label: "Attendance Dashboard", module: "attendance", icon: "calendar" },
+      { href: "/attendance/register", label: "Attendance Register", module: "attendance", icon: "list" },
+      { href: "/attendance/approvals", label: "Manual Approval", module: "attendanceManage", icon: "check" },
+      { href: "/payroll", label: "Salary / Payroll", module: "payroll", icon: "rupee" },
+      { href: "/attendance/settings", label: "Weekly Off & GPS", module: "attendanceSettings", icon: "gear" },
+      { href: "/attendance/qr", label: "Branch QR Screen", module: "attendanceQr", icon: "grid" },
     ],
   },
   {
@@ -258,6 +304,10 @@ const AUDIT_ENTITY_MODULES: Record<string, ModuleKey[]> = {
   tat: ["tat"],
   "job card": ["jobCards"],
   employee: ["employees"],
+  "employee login": ["attendanceManage"],
+  attendance: ["attendance"],
+  "attendance settings": ["attendanceSettings"],
+  "salary slip": ["payroll"],
   "workshop invoice import": ["workshopReport"],
   "counter invoice import": ["workshopReport"],
   "job card import": ["jobCards"],

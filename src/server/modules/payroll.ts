@@ -1,0 +1,185 @@
+import "server-only";
+import { attendanceSettingsOf, calculateSalary, isMonth, monthName, prevMonth, type AttendanceFacts, type SalaryResult } from "@/lib/attendance";
+import { todayIST } from "@/lib/dates";
+import type { SessionUser } from "@/lib/permissions";
+import type { Column, Row, Stat } from "@/lib/table";
+import type { Branch, Dealer, Employee, SalarySlip } from "@/lib/types";
+import type { SP } from "@/server/common";
+import { userCanSee } from "@/server/scope";
+import { getStore, type DataStore } from "@/server/store";
+
+/**
+ * Monthly payroll of one branch: the preview is calculated live from
+ * approved attendance; a finalised slip is a snapshot that no later change
+ * (attendance, salary, weekly off) can alter until it is reopened.
+ */
+
+export function payrollMonth(sp: SP): string {
+  return isMonth(sp.month) ? sp.month! : prevMonth(todayIST().slice(0, 7));
+}
+
+export interface PayrollLine {
+  employee: Employee;
+  slip: SalarySlip | null;
+  calc: SalaryResult | null;
+  /** why the slip cannot be finalised yet */
+  problems: string[];
+}
+
+/** Employees who belong in the month: joined by the month end, and active or with attendance in the month. */
+function inMonth(e: Employee, month: string, withRecords: Set<string>, withSlip: Set<string>): boolean {
+  if (withSlip.has(e.id)) return true;
+  if (e.joiningDate && e.joiningDate > `${month}-31`) return false;
+  return e.active || withRecords.has(e.id);
+}
+
+export async function payrollLines(branch: Branch, month: string, store: DataStore = getStore()): Promise<PayrollLine[]> {
+  const [employees, records, slips] = await Promise.all([
+    store.list("employees", { branchId: branch.id }),
+    store.list("attendance", { branchId: branch.id, month }),
+    store.list("salarySlips", { branchId: branch.id, month }),
+  ]);
+  const rules = attendanceSettingsOf(branch).weeklyOff;
+  const today = todayIST();
+  const byEmp = new Map<string, Map<string, AttendanceFacts>>();
+  for (const r of records) {
+    if (!byEmp.has(r.employeeId)) byEmp.set(r.employeeId, new Map());
+    byEmp.get(r.employeeId)!.set(r.date, r);
+  }
+  const slipOf = new Map(slips.map((s) => [s.employeeId, s]));
+  return employees
+    .filter((e) => inMonth(e, month, new Set(byEmp.keys()), new Set(slipOf.keys())))
+    .sort((a, b) => a.employeeCode.localeCompare(b.employeeCode, "en-IN", { numeric: true }))
+    .map((e) => {
+      const slip = slipOf.get(e.id) ?? null;
+      if (slip?.status === "Final") return { employee: e, slip, calc: null, problems: [] };
+      const problems: string[] = [];
+      const salary = typeof e.salary === "number" && e.salary > 0 ? e.salary : 0;
+      if (!salary) problems.push("Monthly salary is not set in the employee master");
+      const calc = calculateSalary({ monthlySalary: salary, month, weeklyOffRules: rules, joiningDate: e.joiningDate, records: byEmp.get(e.id) ?? new Map(), today });
+      if (calc.workingDays <= 0) problems.push("No working days in the month (check the weekly off)");
+      if (calc.issues.length)
+        problems.push(
+          `${calc.issues.length} date(s) not resolved: ${calc.issues
+            .slice(0, 4)
+            .map((i) => `${i.date.slice(8)} ${i.problem}`)
+            .join("; ")}${calc.issues.length > 4 ? " …" : ""}`,
+        );
+      return { employee: e, slip, calc, problems };
+    });
+}
+
+/** Snapshot stored on finalisation (one slip per employee per month). */
+export function slipSnapshot(
+  e: Employee,
+  dealer: Dealer,
+  branch: Branch,
+  month: string,
+  calc: SalaryResult,
+): Omit<SalarySlip, "id" | "createdAt" | "updatedAt" | "status" | "finalizedBy" | "finalizedAt" | "reopenedBy" | "reopenedAt" | "reopenReason" | "history" | "formulaVersion"> {
+  return {
+    dealerId: e.dealerId,
+    branchId: e.branchId,
+    employeeId: e.id,
+    employeeCode: e.employeeCode,
+    employeeName: e.name,
+    mobile: e.mobile ?? "",
+    designation: e.designation ?? "",
+    department: e.department ?? "",
+    dealerName: dealer.name,
+    branchName: branch.name,
+    month,
+    monthlySalary: e.salary ?? 0,
+    calendarDays: calc.calendarDays,
+    weeklyOffDates: calc.weeklyOffDates,
+    weeklyOffDays: calc.weeklyOffDays,
+    workingDays: calc.workingDays,
+    presentDays: calc.presentDays,
+    leaveDays: calc.leaveDays,
+    halfDays: calc.halfDays,
+    absentDays: calc.absentDays,
+    notJoinedDays: calc.notJoinedDays,
+    markedOffDays: calc.markedOffDays,
+    deductionDays: calc.deductionDays,
+    perDaySalary: calc.perDaySalary,
+    deductionAmount: calc.deductionAmount,
+    netSalary: calc.netSalary,
+  };
+}
+
+export const payrollColumns: Column[] = [
+  { key: "employeeCode", label: "Employee ID", type: "mono", link: true },
+  { key: "employeeName", label: "Employee name" },
+  { key: "designation", label: "Designation" },
+  { key: "salary", label: "Monthly salary", type: "money" },
+  { key: "workingDays", label: "Working days", type: "number" },
+  { key: "present", label: "Present", type: "number" },
+  { key: "leave", label: "Leave", type: "number" },
+  { key: "halfDay", label: "Half day", type: "number" },
+  { key: "absent", label: "Absent", type: "number" },
+  { key: "deductionDays", label: "Deduction days", type: "number" },
+  { key: "perDay", label: "Per day", type: "money" },
+  { key: "deduction", label: "Deduction", type: "money" },
+  { key: "net", label: "Net salary", type: "money" },
+  { key: "status", label: "Status", type: "badge" },
+  { key: "problems", label: "To resolve", wrap: true },
+  { key: "weeklyOff", label: "Weekly off days", type: "number", exportOnly: true },
+  { key: "notJoined", label: "Days before joining", type: "number", exportOnly: true },
+  { key: "finalizedBy", label: "Finalised by", exportOnly: true },
+];
+
+export interface PayrollView {
+  branch: Branch | null;
+  month: string;
+  rows: Row[];
+  stats: Stat[];
+  readyIds: string[];
+  problem?: string;
+}
+
+/** Branch for payroll: a branch login's own branch, else the chosen one (in scope). */
+export async function payrollView(user: SessionUser, sp: SP): Promise<PayrollView> {
+  const month = payrollMonth(sp);
+  const branchId = user.role === "BRANCH" ? (user.branchId ?? "") : (sp.branch ?? "");
+  if (!branchId) return { branch: null, month, rows: [], stats: [], readyIds: [], problem: "Select the dealer and branch, then Apply." };
+  const store = getStore();
+  const branch = await store.get("branches", branchId);
+  if (!branch || !userCanSee(user, { dealerId: branch.dealerId, branchId: branch.id })) return { branch: null, month, rows: [], stats: [], readyIds: [], problem: "Branch not found, or you do not have access to it." };
+  if (month > todayIST().slice(0, 7)) return { branch, month, rows: [], stats: [], readyIds: [], problem: `${monthName(month)} has not started yet.` };
+  const lines = await payrollLines(branch, month, store);
+  const rows: Row[] = lines.map(({ employee: e, slip, calc, problems }) => {
+    const final = slip?.status === "Final";
+    const s = final ? slip! : null;
+    return {
+      id: e.id,
+      href: final ? `/payroll/${slip!.id}` : `/attendance/register?view=employee&employee=${e.id}&month=${month}`,
+      employeeCode: e.employeeCode,
+      employeeName: e.name,
+      designation: e.designation,
+      salary: s ? s.monthlySalary : (e.salary ?? null),
+      workingDays: s ? s.workingDays : calc!.workingDays,
+      present: s ? s.presentDays : calc!.presentDays,
+      leave: s ? s.leaveDays : calc!.leaveDays,
+      halfDay: s ? s.halfDays : calc!.halfDays,
+      absent: s ? s.absentDays : calc!.absentDays,
+      deductionDays: s ? s.deductionDays : calc!.deductionDays,
+      perDay: s ? s.perDaySalary : calc!.perDaySalary,
+      deduction: s ? s.deductionAmount : calc!.deductionAmount,
+      net: s ? s.netSalary : problems.length ? null : calc!.netSalary,
+      status: final ? "Final" : problems.length ? "Needs attention" : slip?.status === "Reopened" ? "Reopened – ready" : "Ready",
+      problems: problems.join(" · "),
+      weeklyOff: s ? s.weeklyOffDays : calc!.weeklyOffDays,
+      notJoined: s ? s.notJoinedDays : calc!.notJoinedDays,
+      finalizedBy: s ? s.finalizedBy : "",
+    };
+  });
+  const n = (st: string) => rows.filter((r) => String(r.status).startsWith(st)).length;
+  const finalNet = rows.filter((r) => r.status === "Final").reduce((a, r) => a + Number(r.net ?? 0), 0);
+  const stats: Stat[] = [
+    { label: "Employees", value: String(rows.length), tone: "blue" },
+    { label: "Ready to finalise", value: String(n("Ready") + n("Reopened")), tone: "green" },
+    { label: "Needs attention", value: String(n("Needs attention")), tone: "orange", sub: "unmarked / pending dates or no salary" },
+    { label: "Final slips", value: String(n("Final")), tone: "teal", sub: `net ₹ ${finalNet.toLocaleString("en-IN", { maximumFractionDigits: 2 })}` },
+  ];
+  return { branch, month, rows, stats, readyIds: rows.filter((r) => r.status === "Ready" || r.status === "Reopened – ready").map((r) => r.id) };
+}

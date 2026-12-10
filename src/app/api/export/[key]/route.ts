@@ -46,7 +46,7 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
     if (v.length <= 200) sp[k] = v.trim();
   });
   const rows = (await def.rows(user, sp)).slice(0, MAX_ROWS);
-  const columns = def.columns.filter((c) => !c.screenOnly);
+  const columns = (typeof def.columns === "function" ? def.columns(user) : def.columns).filter((c) => !c.screenOnly);
 
   const wb = new ExcelJS.Workbook();
   wb.creator = "ADV DMS";

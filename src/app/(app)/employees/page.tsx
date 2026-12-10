@@ -5,7 +5,7 @@ import { ButtonLink } from "@/components/ui";
 import { EMPLOYEE_DEPARTMENTS, EMPLOYEE_DESIGNATIONS } from "@/lib/types";
 import { requireModule } from "@/server/auth/dal";
 import { formScope, readSP } from "@/server/common";
-import { employeeColumns, listEmployees } from "@/server/modules/employees";
+import { employeeColumnsFor, listEmployees } from "@/server/modules/employees";
 import { deleteEmployeesAction } from "@/server/modules/employees.actions";
 
 export const metadata: Metadata = { title: "Employees" };
@@ -17,7 +17,7 @@ export default async function EmployeesPage({ searchParams }: { searchParams: Pr
   return (
     <ListLayout
       title="Employees"
-      description="Staff of each branch by department. Codes are given automatically (first 4 letters of the name + running number). Job cards take the service advisor and technician from this list."
+      description="Staff of each branch by department. Employee IDs are given automatically (first 4 letters of the name + running number) and are also the login ID for the attendance app. Job cards take the service advisor and technician from this list."
       path="/employees"
       sp={sp}
       exportKey="employees"
@@ -37,7 +37,7 @@ export default async function EmployeesPage({ searchParams }: { searchParams: Pr
         { name: "designation", label: "Designation", options: [...EMPLOYEE_DESIGNATIONS] },
         { name: "status", label: "Status", options: ["Active", "Inactive"] },
       ]}
-      columns={employeeColumns}
+      columns={employeeColumnsFor(user)}
       rows={rows}
       deleteAction={canDelete(user) ? deleteEmployeesAction : undefined}
       deleteLabel="employees"

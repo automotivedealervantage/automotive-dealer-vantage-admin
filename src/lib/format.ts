@@ -1,5 +1,6 @@
 const inr = new Intl.NumberFormat("en-IN", { maximumFractionDigits: 2, minimumFractionDigits: 2 });
 const inrWhole = new Intl.NumberFormat("en-IN", { maximumFractionDigits: 0 });
+const inrCount = new Intl.NumberFormat("en-IN", { maximumFractionDigits: 2 });
 
 /** ₹ 1,23,456.00 */
 export function money(value: number | null | undefined): string {
@@ -15,8 +16,9 @@ export function round2(value: number): number {
   return Math.round((value + Number.EPSILON) * 100) / 100;
 }
 
+/** 1,23,456 (a fraction is kept, e.g. 5.5 deduction days) */
 export function count(value: number): string {
-  return inrWhole.format(value);
+  return inrCount.format(value);
 }
 
 /** Keep only digits. */

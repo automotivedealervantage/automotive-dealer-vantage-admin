@@ -17,6 +17,7 @@ export const getSessionUser = cache(async (): Promise<SessionUser | null> => {
   if (!session) return null;
 
   const store = getStore();
+  let grants: SessionUser["grants"] = undefined;
   if (session.role === "SUPER_ADMIN") {
     const admin = await store.get("superAdmins", session.uid);
     if (!admin?.active) return null;
@@ -26,11 +27,14 @@ export const getSessionUser = cache(async (): Promise<SessionUser | null> => {
     if (session.role === "BRANCH") {
       const branch = session.branchId ? await store.get("branches", session.branchId) : null;
       if (!branch?.active || branch.dealerId !== dealer.id) return null;
+      // what the dealer allows this branch login (attendance settings), always read fresh
+      grants = { manageAttendance: !!branch.attendance?.branchCanManage, salary: !!branch.attendance?.branchCanSeeSalary };
     }
   }
-  const { iat: _iat, ...user } = session;
+  const { iat: _iat, grants: _cookieGrants, ...user } = session;
   void _iat;
-  return user;
+  void _cookieGrants;
+  return grants ? { ...user, grants } : user;
 });
 
 /** Pages: must be logged in. */

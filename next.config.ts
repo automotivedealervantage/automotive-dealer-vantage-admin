@@ -34,14 +34,19 @@ const nextConfig: NextConfig = {
   // Dev only: also allow http://127.0.0.1:3001 (when another app holds localhost:3001).
   allowedDevOrigins: ["127.0.0.1"],
   reactStrictMode: true,
-  serverExternalPackages: ["exceljs", "bcryptjs"],
+  serverExternalPackages: ["exceljs", "bcryptjs", "pdf-lib"],
   experimental: {
     serverActions: {
       bodySizeLimit: "4.5mb",
     },
   },
   async headers() {
-    return [{ source: "/:path*", headers: securityHeaders }];
+    // A later entry overrides the same header of an earlier one.
+    return [
+      { source: "/:path*", headers: securityHeaders },
+      // branch location ("Use my current location") in attendance settings
+      { source: "/attendance/settings/:path*", headers: [{ key: "Permissions-Policy", value: "camera=(), microphone=(), geolocation=(self)" }] },
+    ];
   },
 };
 

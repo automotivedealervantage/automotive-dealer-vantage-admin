@@ -23,6 +23,7 @@ export function FilterBar({
   search,
   date,
   selects = [],
+  inputs = [],
   dealerOnly = false,
   hidden = {},
 }: {
@@ -34,6 +35,8 @@ export function FilterBar({
   /** label for the from/to date range filter */
   date?: string;
   selects?: FilterSelect[];
+  /** single date / month pickers (e.g. the attendance date) */
+  inputs?: { name: string; label: string; type: "date" | "month"; value?: string }[];
   /** show only the dealer filter (no branch) */
   dealerOnly?: boolean;
   /** fixed query values kept when filtering (e.g. a tab) */
@@ -84,6 +87,13 @@ export function FilterBar({
           <input id="f-q" name="q" className="input" type="search" placeholder={search} defaultValue={sp.q ?? ""} maxLength={100} />
         </div>
       )}
+      {/* always visible (not under "More filters") */}
+      {inputs.map((i) => (
+        <div className="field" key={i.name}>
+          <label htmlFor={`f-${i.name}`}>{i.label}</label>
+          <input id={`f-${i.name}`} name={i.name} type={i.type} className="input" defaultValue={sp[i.name] ?? i.value ?? ""} />
+        </div>
+      ))}
       {search && (scopeMode !== "branch" || selects.length > 0 || !!date) ? <FilterMore count={extraCount}>{extra}</FilterMore> : extra}
       <div className="filter-actions">
         <button className="btn btn-primary" type="submit">

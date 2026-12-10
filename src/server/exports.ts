@@ -9,18 +9,22 @@ import { alertColumns, listAlerts } from "./modules/alerts";
 import { CLAIM_KINDS, claimColumns, listClaims } from "./modules/claims";
 import { emailLogColumns, listEmailLogs } from "./modules/email";
 import { jobCardColumns, listJobCards } from "./modules/jobCards";
+import { buildInflowReport, inflowDetailColumns, inflowSummaryColumns, inflowSummaryExportRows } from "./modules/serviceInflow";
 import { creditBillColumns, listCreditBills, listMotorChassis, motorChassisColumns } from "./modules/finance";
 import { listOtherClaims, otherClaimColumns } from "./modules/otherClaims";
 import { dueColumns, listDue, listServiceVehicles, vehicleListColumns } from "./modules/service";
 import { listTickets, ticketColumns } from "./modules/support";
 import { listTat, tatColumns } from "./modules/tat";
-import { employeeColumns, listEmployees } from "./modules/employees";
+import { employeeColumnsFor, listEmployees } from "./modules/employees";
+import { payrollColumns, payrollView } from "./modules/payroll";
+import { dayRegister, employeeMonth, employeeMonthColumns, monthColumns, monthParam, monthRegister, registerColumns } from "./modules/attendance";
 import { insuranceColumns, listVehicles, soldColumns, stockColumns, transferColumns, vehicleColumns } from "./modules/vehicles";
 
 export interface ExportDef {
   module: ModuleKey;
   title: string;
-  columns: Column[];
+  /** fixed columns, or per user (e.g. salary only for payroll users) */
+  columns: Column[] | ((user: SessionUser) => Column[]);
   rows: (user: SessionUser, sp: SP) => Promise<Row[]>;
 }
 
@@ -38,8 +42,14 @@ export const EXPORTS: Record<string, ExportDef> = {
   "claims-fsc": { module: "fsc", title: "FSC claims", columns: claimColumns, rows: async (u, sp) => (await listClaims(u, CLAIM_KINDS.fsc.type, "fsc", sp)).rows },
   "other-claims": { module: "otherClaims", title: "Other claims", columns: otherClaimColumns, rows: async (u, sp) => (await listOtherClaims(u, sp)).rows },
   "accident-claims": { module: "accident", title: "Accident claims", columns: accidentColumns, rows: async (u, sp) => (await listAccidents(u, sp)).rows },
-  employees: { module: "employees", title: "Employees", columns: employeeColumns, rows: async (u, sp) => (await listEmployees(u, sp)).rows },
+  employees: { module: "employees", title: "Employees", columns: employeeColumnsFor, rows: async (u, sp) => (await listEmployees(u, sp)).rows },
   "job-cards": { module: "jobCards", title: "Job cards", columns: jobCardColumns, rows: async (u, sp) => (await listJobCards(u, sp)).rows },
+  "service-inflow": { module: "jobCards", title: "Service inflow vehicles", columns: inflowDetailColumns, rows: async (u, sp) => (await buildInflowReport(u, sp)).details },
+  "service-inflow-summary": { module: "jobCards", title: "Service inflow summary", columns: inflowSummaryColumns, rows: async (u, sp) => inflowSummaryExportRows(await buildInflowReport(u, sp)) },
+  "attendance-day": { module: "attendance", title: "Attendance register", columns: registerColumns, rows: async (u, sp) => (await dayRegister(u, sp)).rows },
+  "attendance-month": { module: "attendance", title: "Attendance month summary", columns: monthColumns, rows: async (u, sp) => (await monthRegister(u, sp)).rows },
+  "attendance-employee": { module: "attendance", title: "Employee attendance", columns: employeeMonthColumns, rows: async (u, sp) => (await employeeMonth(u, sp.employee ?? "", monthParam(sp)))?.rows ?? [] },
+  payroll: { module: "payroll", title: "Payroll", columns: payrollColumns, rows: async (u, sp) => (await payrollView(u, sp)).rows },
   tat: { module: "tat", title: "TAT", columns: tatColumns, rows: async (u, sp) => (await listTat(u, sp)).rows },
   "service-due": { module: "serviceTracker", title: "Service due list", columns: dueColumns, rows: async (u, sp) => (await listDue(u, sp)).rows },
   "service-vehicles": { module: "serviceTracker", title: "Service vehicles", columns: vehicleListColumns, rows: (u, sp) => listServiceVehicles(u, sp) },

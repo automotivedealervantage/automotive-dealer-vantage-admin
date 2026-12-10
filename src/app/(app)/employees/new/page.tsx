@@ -3,7 +3,7 @@ import { EntityForm } from "@/components/EntityForm";
 import { Card, PageHeader } from "@/components/ui";
 import { requireModule } from "@/server/auth/dal";
 import { formScope } from "@/server/common";
-import { employeeSections } from "@/server/modules/employees";
+import { canSeeSalary, employeeSections } from "@/server/modules/employees";
 import { createEmployeeAction } from "@/server/modules/employees.actions";
 
 export const metadata: Metadata = { title: "New employee" };
@@ -16,7 +16,7 @@ export default async function NewEmployeePage() {
       <PageHeader title="New employee" back={{ href: "/employees", label: "Employees" }} />
       <Card>
         <EntityForm
-          sections={employeeSections("create")}
+          sections={employeeSections("create", { salary: canSeeSalary(user) })}
           scope={scope}
           defaults={{ active: "Active", department: "Service", designation: "Technician" }}
           action={createEmployeeAction}

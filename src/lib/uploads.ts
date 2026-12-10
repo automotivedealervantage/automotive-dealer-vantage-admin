@@ -208,7 +208,7 @@ export const UPLOADS: Record<UploadKey, UploadSpec> = {
     key: "employees",
     title: "Employees bulk import",
     description:
-      "Adds the branch's employees. Each gets the next employee code of the branch automatically (first 4 letters of the name + running number, e.g. DHAR01). An employee already in the branch (same mobile, or same name and designation) is skipped.",
+      "Adds the branch's employees. Each gets the next Employee ID automatically (first 4 letters of the name + running number, e.g. DHAR01), unique in the whole DMS. An employee already in the branch (same mobile, or same name and designation) is skipped.",
     module: "employees",
     scope: "branch",
     allOrNothing: false,
@@ -220,7 +220,8 @@ export const UPLOADS: Record<UploadKey, UploadSpec> = {
       { key: "mobile", label: "Mobile", aliases: ["Mobile No", "Mobile Number", "Phone"], required: true, format: "10 digits" },
       { key: "department", label: "Department", required: true, format: "Sales, Service or Finance" },
       { key: "designation", label: "Designation", format: "e.g. Service Advisor, Technician, Sales Executive, Accountant (blank = Other)" },
-      { key: "salary", label: "Salary", aliases: ["Monthly Salary"], format: AMOUNT },
+      { key: "salary", label: "Salary", aliases: ["Monthly Salary"], format: `${AMOUNT}; imported only by users who may see salaries` },
+      { key: "joiningDate", label: "Date of Joining", aliases: ["Joining Date", "DOJ"], format: DATE },
     ],
   },
 };

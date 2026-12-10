@@ -1,36 +1,83 @@
 import "server-only";
 import type { FormSection, Option } from "@/lib/forms";
-import type { SessionUser } from "@/lib/permissions";
+import { canAccess, type SessionUser } from "@/lib/permissions";
 import type { Column, Row, Stat } from "@/lib/table";
 import { EMPLOYEE_DEPARTMENTS, EMPLOYEE_DESIGNATIONS, type Employee, type EmployeeDesignation } from "@/lib/types";
 import { loadScoped, matches, type SP } from "@/server/common";
 import { nameMaps } from "@/server/scope";
-import { getStore } from "@/server/store";
+import { getStore, type DataStore } from "@/server/store";
 
 /**
  * Workshop employees of a branch. Job cards pick their service advisor and
  * technician from here, so names are spelled the same everywhere.
  */
-export function employeeSections(mode: "create" | "edit"): FormSection[] {
+/**
+ * Employee Master form. `salary`: only users who may see salaries (payroll)
+ * get the salary field; for everyone else it is neither shown nor changed.
+ */
+export function employeeSections(mode: "create" | "edit", opts: { salary: boolean } = { salary: true }): FormSection[] {
   return [
     {
       title: "Employee",
       fields: [
-        ...(mode === "edit" ? [{ name: "employeeCode", label: "Employee code", readOnly: true, hint: "Given automatically: first 4 letters of the name + running number of the branch." }] : []),
-        { name: "name", label: "Name", required: true, maxLength: 80, hint: mode === "create" ? "The employee code is made from the name, e.g. DHARMESH → DHAR01." : undefined },
-        { name: "mobile", label: "Mobile", type: "mobile", required: true },
+        ...(mode === "edit"
+          ? [{ name: "employeeCode", label: "Employee ID", readOnly: true, hint: "Given automatically (first 4 letters of the name + running number) and unique in the DMS. It is also the employee's login ID for the attendance app." }]
+          : []),
+        { name: "name", label: "Employee name", required: true, maxLength: 80, hint: mode === "create" ? "The Employee ID is made from the name, e.g. DHARMESH → DHAR01." : undefined },
+        { name: "mobile", label: "Mobile number", type: "mobile", required: true },
         { name: "department", label: "Department", type: "select", options: EMPLOYEE_DEPARTMENTS, required: true },
         { name: "designation", label: "Designation", type: "select", options: EMPLOYEE_DESIGNATIONS, required: true },
+        { name: "joiningDate", label: "Date of joining", type: "date", hint: "Salary of the joining month counts from this date." },
       ],
     },
     {
-      title: "Salary & status",
+      title: opts.salary ? "Salary & status" : "Status",
       fields: [
-        { name: "salary", label: "Monthly salary (₹)", type: "money" },
-        { name: "active", label: "Status", type: "select", options: ["Active", "Inactive"], required: true, hint: "Inactive employees are no longer offered on new job cards." },
+        ...(opts.salary ? [{ name: "salary", label: "Monthly salary (₹)", type: "money" as const, hint: "Fixed monthly salary used by payroll." }] : []),
+        { name: "active", label: "Status", type: "select", options: ["Active", "Inactive"], required: true, hint: "Inactive employees cannot log in or punch, and are not offered on new job cards." },
       ],
     },
   ];
+}
+
+/** Whether the user may see / change salaries. */
+export const canSeeSalary = (user: SessionUser) => canAccess(user, "payroll");
+
+/**
+ * Employee ID (= employee code) that is free in the whole DMS: the branch's
+ * next running number, moved on while the code is already taken anywhere.
+ * Reads only, so it can run at the start of a transaction.
+ */
+export async function freeEmployeeCode(tx: DataStore, name: string, firstSerial: number, taken: Set<string>): Promise<{ code: string; serial: number }> {
+  for (let serial = firstSerial; serial < firstSerial + 200; serial++) {
+    const code = employeeCode(name, serial);
+    if (taken.has(code)) continue;
+    if (await tx.get("employeeLogins", code)) continue;
+    return { code, serial };
+  }
+  throw new Error("No free employee code found.");
+}
+
+/** Every employee code in use (for the uniqueness check above). */
+export async function takenEmployeeCodes(): Promise<Set<string>> {
+  const all = await getStore().list("employees", undefined, { fields: ["employeeCode"] });
+  return new Set(all.map((e) => e.employeeCode).filter(Boolean));
+}
+
+/** Reserves the Employee ID in the login register (no password yet). Write only. */
+export async function reserveEmployeeId(tx: DataStore, e: Pick<Employee, "id" | "employeeCode" | "dealerId" | "branchId">): Promise<void> {
+  await tx.create("employeeLogins", {
+    id: e.employeeCode,
+    employeeId: e.id,
+    dealerId: e.dealerId,
+    branchId: e.branchId,
+    passwordHash: null,
+    mustChangePassword: true,
+    sessionVersion: 0,
+    passwordSetAt: "",
+    passwordSetBy: "",
+    lastLoginAt: "",
+  });
 }
 
 /** Letters of the name, uppercase, first 4 (DHARMESH -> DHAR). */
@@ -51,19 +98,27 @@ export function employeeCode(name: string, serial: number): string {
 }
 
 export const employeeColumns: Column[] = [
-  { key: "employeeCode", label: "Employee code", type: "mono", link: true },
-  { key: "name", label: "Name" },
+  { key: "employeeCode", label: "Employee ID", type: "mono", link: true },
+  { key: "name", label: "Employee name" },
   { key: "mobile", label: "Mobile" },
   { key: "department", label: "Department" },
   { key: "designation", label: "Designation" },
-  { key: "salary", label: "Salary", type: "money", total: true },
+  { key: "joiningDate", label: "Date of joining", type: "date" },
+  { key: "salary", label: "Monthly salary", type: "money", total: true },
   { key: "status", label: "Status", type: "badge" },
+  { key: "appLogin", label: "App login" },
   { key: "branch", label: "Branch" },
   { key: "dealer", label: "Dealer", exportOnly: true },
 ];
 
+/** Columns the user may see (salary only for payroll users). */
+export function employeeColumnsFor(user: SessionUser): Column[] {
+  return canSeeSalary(user) ? employeeColumns : employeeColumns.filter((c) => c.key !== "salary");
+}
+
 export async function listEmployees(user: SessionUser, sp: SP): Promise<{ rows: Row[]; stats: Stat[] }> {
-  const [{ rows: all }, names] = await Promise.all([loadScoped(user, "employees", sp), nameMaps()]);
+  const [{ rows: all }, names, logins] = await Promise.all([loadScoped(user, "employees", sp), nameMaps(), employeeLoginStates(user)]);
+  const salary = canSeeSalary(user);
   const list = all
     .filter((e) => !sp.designation || e.designation === sp.designation)
     .filter((e) => !sp.department || e.department === sp.department)
@@ -78,8 +133,10 @@ export async function listEmployees(user: SessionUser, sp: SP): Promise<{ rows: 
     designation: e.designation,
     employeeCode: e.employeeCode,
     mobile: e.mobile,
-    salary: e.salary ?? null,
+    joiningDate: e.joiningDate ?? "",
+    salary: salary ? e.salary ?? null : null,
     status: e.active ? "Active" : "Inactive",
+    appLogin: logins.has(e.id) ? (e.active ? logins.get(e.id) : "Blocked (inactive)") : "Not set",
     branch: names.branch.get(e.branchId) ?? "—",
     dealer: names.dealer.get(e.dealerId) ?? "—",
   }));
@@ -114,4 +171,11 @@ export async function pickEmployee(id: string, branchId: string, designation: Em
   if (!e || e.branchId !== branchId || e.designation !== designation) return "invalid";
   if (!e.active && id !== currentId) return "invalid";
   return e;
+}
+
+/** Employee app login state per employee id ("Active", "Must change password"). */
+export async function employeeLoginStates(user: SessionUser): Promise<Map<string, string>> {
+  const where = user.role === "SUPER_ADMIN" ? undefined : user.role === "DEALER" ? { dealerId: user.dealerId ?? "" } : { branchId: user.branchId ?? "" };
+  const list = await getStore().list("employeeLogins", where);
+  return new Map(list.filter((l) => l.passwordHash).map((l) => [l.employeeId, l.mustChangePassword ? "Temporary password" : "Active"]));
 }
