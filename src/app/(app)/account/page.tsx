@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { EntityForm } from "@/components/EntityForm";
+import { SectionTabs } from "@/components/SectionTabs";
 import { Card, Details, PageHeader } from "@/components/ui";
 import type { FormSection } from "@/lib/forms";
 import { navFor, roleLabel } from "@/lib/permissions";
@@ -25,24 +26,42 @@ export default async function AccountPage() {
   return (
     <>
       <PageHeader title="My account" description="Your login, what you can access, and your password." />
-      <div className="stack">
-        <Card title="Login">
-          <Details
-            items={[
-              { label: "Login ID", value: user.username },
-              { label: "Role", value: roleLabel(user) },
-              { label: "Dealer", value: user.dealerName ?? (user.role === "SUPER_ADMIN" ? "All dealers" : "") },
-              { label: "Branch", value: user.branchName ?? (user.role === "BRANCH" ? "" : "All branches") },
-            ]}
-          />
-          <p className="text-mute" style={{ marginTop: 14 }}>
-            <b>Access:</b> {modules.join(", ")}
-          </p>
-        </Card>
-        <Card title={user.department ? `Change ${user.department.toLowerCase()} password` : "Change password"} description={user.department ? `This changes only the ${user.department} department password of ${user.username}.` : undefined}>
-          <EntityForm sections={sections} action={changePasswordAction} submitLabel="Change password" />
-        </Card>
-      </div>
+      <SectionTabs
+        tabs={[
+          {
+            key: "login",
+            label: "Login & access",
+            content: (
+              <>
+            <Card title="Login">
+              <Details
+                items={[
+                  { label: "Login ID", value: user.username },
+                  { label: "Role", value: roleLabel(user) },
+                  { label: "Dealer", value: user.dealerName ?? (user.role === "SUPER_ADMIN" ? "All dealers" : "") },
+                  { label: "Branch", value: user.branchName ?? (user.role === "BRANCH" ? "" : "All branches") },
+                ]}
+              />
+              <p className="text-mute" style={{ marginTop: 14 }}>
+                <b>Access:</b> {modules.join(", ")}
+              </p>
+            </Card>
+              </>
+            ),
+          },
+          {
+            key: "password",
+            label: "Change password",
+            content: (
+              <>
+            <Card title={user.department ? `Change ${user.department.toLowerCase()} password` : "Change password"} description={user.department ? `This changes only the ${user.department} department password of ${user.username}.` : undefined}>
+              <EntityForm sections={sections} action={changePasswordAction} submitLabel="Change password" />
+            </Card>
+              </>
+            ),
+          },
+        ]}
+      />
     </>
   );
 }

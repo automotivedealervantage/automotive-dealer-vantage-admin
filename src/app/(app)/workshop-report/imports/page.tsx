@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { DataTable } from "@/components/DataTable";
+import { SectionTabs } from "@/components/SectionTabs";
 import { ButtonLink, Card, PageHeader, Tabs } from "@/components/ui";
 import { ImportForm } from "@/components/wpr/ImportForm";
 import { canAccess } from "@/lib/permissions";
@@ -70,6 +71,12 @@ export default async function ImportsPage({ searchParams }: { searchParams: Prom
         }
       />
       <Tabs items={allowed.map((s) => ({ key: s.slug, href: `/workshop-report/imports?source=${s.slug}`, label: s.short }))} active={spec.slug} />
+      <SectionTabs
+        tabs={[
+          {
+            key: "import",
+            label: "Import file",
+            content: (
       <div className="import-layout">
         <div className="stack">
           <Card title={spec.title} description={spec.description}>
@@ -82,9 +89,6 @@ export default async function ImportsPage({ searchParams }: { searchParams: Prom
               referenceLabel={spec.reference}
               recordLabel={recordLabel}
             />
-          </Card>
-          <Card title="Import history" description="Every import is kept with its file fingerprint, counts and who imported it." flush>
-            <DataTable columns={batchColumns} rows={rows} emptyTitle="No imports yet" emptyText="Imported files will be listed here." initialPageSize={10} />
           </Card>
         </div>
         <Card title="Expected headings">
@@ -102,6 +106,20 @@ export default async function ImportsPage({ searchParams }: { searchParams: Prom
           )}
         </Card>
       </div>
+            ),
+          },
+          {
+            key: "history",
+            label: "Import history",
+            count: rows.length,
+            content: (
+          <Card title="Import history" description="Every import is kept with its file fingerprint, counts and who imported it." flush>
+            <DataTable columns={batchColumns} rows={rows} emptyTitle="No imports yet" emptyText="Imported files will be listed here." initialPageSize={10} />
+          </Card>
+            ),
+          },
+        ]}
+      />
     </>
   );
 }

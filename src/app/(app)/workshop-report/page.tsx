@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { FilterBar, queryString } from "@/components/FilterBar";
+import { SectionTabs } from "@/components/SectionTabs";
 import { ButtonLink, Card, Notice, PageHeader } from "@/components/ui";
 import { GroupTable, Kpis, MonthTable, ReportCharts, SourceStatus } from "@/components/wpr/ReportView";
 import { todayIST } from "@/lib/dates";
@@ -59,60 +60,101 @@ export default async function WorkshopReportPage({ searchParams }: { searchParam
         <Notice kind="info">No active branch in this selection.</Notice>
       ) : (
         <div className="stack">
-          <Kpis report={report} />
-          <ReportCharts report={report} />
-          <Card
-            title={filters.month ? `${monthLabel(filters.month, true)} statement` : "April to March"}
-            description="Pending = not uploaded or not entered yet (never shown as zero). A dot on a month marks it incomplete; hover it to see what is missing."
-            flush
-          >
-            <MonthTable report={report} />
-          </Card>
-          {report.groups.length > 1 && (
-            <Card title={report.groupBy === "dealer" ? "Dealer-wise" : "Branch-wise"} description={`${periodLabel}. Choose a ${report.groupBy} in the filter to see its own report.`} flush>
-              <GroupTable report={report} />
-            </Card>
-          )}
-          <Card
-            title="Source status"
-            description="In = records exist · Nil = confirmed none for the month · 2/3 = branches in. Confirm a nil month or enter the manual values in Monthly Values."
-            actions={
-              <ButtonLink href={`/workshop-report/monthly${queryString(scopeQuery)}`} size="sm" icon="calendar">
-                Monthly values
-              </ButtonLink>
-            }
-            flush
-          >
-            <SourceStatus report={report} />
-          </Card>
-          {report.review.length > 0 && (
-            <Card title={`Needs review (${report.review.length})`} description="Flagged during import or missing amounts. The agreed formula is applied as is; these are shown so they can be checked." flush>
-              <div className="table-wrap">
-                <table className="table">
-                  <thead>
-                    <tr>
-                      <th>Type</th>
-                      <th>Reference</th>
-                      <th>Date</th>
-                      <th>Branch</th>
-                      <th>Issue</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {report.review.map((r, i) => (
-                      <tr key={`${r.ref}-${i}`}>
-                        <td>{r.kind}</td>
-                        <td className="mono">{r.href ? <Link href={r.href}>{r.ref}</Link> : r.ref}</td>
-                        <td>{formatDate(r.date)}</td>
-                        <td>{names.branch.get(r.branchId) ?? "—"}</td>
-                        <td>{r.message}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            </Card>
-          )}
+          <SectionTabs
+            tabs={[
+                {
+                  key: "summary",
+                  label: "Summary",
+                  content: (
+                    <div className="stack">
+              <Kpis report={report} />
+              <ReportCharts report={report} />
+                    </div>
+                  ),
+                },
+                {
+                  key: "months",
+                  label: filters.month ? "Month statement" : "Month-wise",
+                  content: (
+                    <div className="stack">
+              <Card
+                title={filters.month ? `${monthLabel(filters.month, true)} statement` : "April to March"}
+                description="Pending = not uploaded or not entered yet (never shown as zero). A dot on a month marks it incomplete; hover it to see what is missing."
+                flush
+              >
+                <MonthTable report={report} />
+              </Card>
+                    </div>
+                  ),
+                },
+                report.groups.length > 1 && {
+                  key: "groups",
+                  label: report.groupBy === "dealer" ? "Dealer-wise" : "Branch-wise",
+                  content: (
+                    <div className="stack">
+                <Card title={report.groupBy === "dealer" ? "Dealer-wise" : "Branch-wise"} description={`${periodLabel}. Choose a ${report.groupBy} in the filter to see its own report.`} flush>
+                  <GroupTable report={report} />
+                </Card>
+                    </div>
+                  ),
+                },
+                {
+                  key: "sources",
+                  label: "Source status",
+                  content: (
+                    <div className="stack">
+              <Card
+                title="Source status"
+                description="In = records exist · Nil = confirmed none for the month · 2/3 = branches in. Confirm a nil month or enter the manual values in Monthly Values."
+                actions={
+                  <ButtonLink href={`/workshop-report/monthly${queryString(scopeQuery)}`} size="sm" icon="calendar">
+                    Monthly values
+                  </ButtonLink>
+                }
+                flush
+              >
+                <SourceStatus report={report} />
+              </Card>
+                    </div>
+                  ),
+                },
+                report.review.length > 0 && {
+                  key: "review",
+                  label: "Needs review",
+                  count: report.review.length,
+                  content: (
+                    <div className="stack">
+                <Card title={`Needs review (${report.review.length})`} description="Flagged during import or missing amounts. The agreed formula is applied as is; these are shown so they can be checked." flush>
+                  <div className="table-wrap">
+                    <table className="table">
+                      <thead>
+                        <tr>
+                          <th>Type</th>
+                          <th>Reference</th>
+                          <th>Date</th>
+                          <th>Branch</th>
+                          <th>Issue</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {report.review.map((r, i) => (
+                          <tr key={`${r.ref}-${i}`}>
+                            <td>{r.kind}</td>
+                            <td className="mono">{r.href ? <Link href={r.href}>{r.ref}</Link> : r.ref}</td>
+                            <td>{formatDate(r.date)}</td>
+                            <td>{names.branch.get(r.branchId) ?? "—"}</td>
+                            <td>{r.message}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </Card>
+                    </div>
+                  ),
+                },
+            ]}
+          />
           <p className="fine-print">
             Rules: parts profit is 30% of (parts − header discount); labour and incentive count 100%; non-profit parts (FSC + warranty) are in revenue but not in net profit. Vehicle inflow counts job cards with status{" "}
             {report.countedStatuses.join(", ")}

@@ -137,14 +137,24 @@ export interface NavItem {
   icon: string;
 }
 
+/** Category colour in the Quick Menu (TVS-style tiles); see .menu-cat-* in globals.css. */
+export type NavTone = "indigo" | "orange" | "amber" | "teal" | "violet" | "slate" | "rose" | "blue";
+
 export interface NavGroup {
   title: string;
+  /** short name on the category tile */
+  short: string;
+  icon: string;
+  tone: NavTone;
   items: NavItem[];
 }
 
 export const NAV: NavGroup[] = [
   {
     title: "Overview",
+    short: "Overview",
+    icon: "dashboard",
+    tone: "indigo",
     items: [
       { href: "/dashboard", label: "Dashboard", module: "dashboard", icon: "dashboard" },
       { href: "/alerts", label: "Follow-up & Alerts", module: "alerts", icon: "bell" },
@@ -152,6 +162,9 @@ export const NAV: NavGroup[] = [
   },
   {
     title: "Vehicles & Sales",
+    short: "Sales",
+    icon: "car",
+    tone: "orange",
     items: [
       { href: "/vehicles", label: "Vehicle Master", module: "vehicles", icon: "car" },
       { href: "/vehicles/stock", label: "Stock Vehicles", module: "vehicles", icon: "layers" },
@@ -162,6 +175,9 @@ export const NAV: NavGroup[] = [
   },
   {
     title: "Claims",
+    short: "Claims",
+    icon: "shield",
+    tone: "amber",
     items: [
       { href: "/claims/warranty", label: "Warranty Claim", module: "warranty", icon: "shield" },
       { href: "/claims/fsc", label: "FSC Claim", module: "fsc", icon: "ticket" },
@@ -172,6 +188,9 @@ export const NAV: NavGroup[] = [
   },
   {
     title: "Workshop & Service",
+    short: "Service",
+    icon: "wrench",
+    tone: "teal",
     items: [
       { href: "/job-cards", label: "Job Cards / Inflow", module: "jobCards", icon: "clipboard" },
       { href: "/tat", label: "TAT Management", module: "tat", icon: "clock" },
@@ -182,6 +201,9 @@ export const NAV: NavGroup[] = [
   },
   {
     title: "Workshop Performance",
+    short: "Performance",
+    icon: "chart",
+    tone: "violet",
     items: [
       { href: "/workshop-report", label: "Performance Report", module: "workshopReport", icon: "chart" },
       { href: "/workshop-report/imports", label: "Invoice Imports", module: "workshopReport", icon: "upload" },
@@ -190,10 +212,16 @@ export const NAV: NavGroup[] = [
   },
   {
     title: "Finance",
+    short: "Accounts",
+    icon: "rupee",
+    tone: "slate",
     items: [{ href: "/credit-bills", label: "Credit Bills", module: "creditBills", icon: "rupee" }],
   },
   {
     title: "Reports & Support",
+    short: "Reports",
+    icon: "list",
+    tone: "rose",
     items: [
       { href: "/reports", label: "Reports", module: "reportOtherClaims", icon: "chart" },
       { href: "/support", label: "Support", module: "support", icon: "help" },
@@ -201,6 +229,9 @@ export const NAV: NavGroup[] = [
   },
   {
     title: "Administration",
+    short: "Admin",
+    icon: "gear",
+    tone: "blue",
     items: [
       { href: "/admin/dealers", label: "Dealers", module: "adminSetup", icon: "building" },
       { href: "/admin/branches", label: "Branches", module: "adminSetup", icon: "pin" },
