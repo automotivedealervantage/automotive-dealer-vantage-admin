@@ -400,8 +400,29 @@ code,
 .shell {
   transition: grid-template-columns 0.18s ease;
 }
-.shell.is-collapsed {
+.shell.is-rail {
   grid-template-columns: var(--rail-w, 64px) minmax(0, 1fr);
+}
+/* hover on the rail: the full menu slides out over the page (the page does not move) */
+@media (min-width: 961px) {
+  .shell.is-rail .sidebar {
+    width: var(--rail-w, 64px);
+    overflow-x: hidden;
+    transition: width 0.22s ease, box-shadow 0.22s ease;
+  }
+  .shell.is-peek .sidebar {
+    width: var(--sidebar-w);
+    box-shadow: 12px 0 32px rgba(7, 26, 51, 0.28);
+  }
+  /* content keeps its full width while the panel widens, so it is revealed, not squeezed */
+  .shell.is-peek .sidebar > * {
+    min-width: var(--sidebar-w);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .shell.is-rail .sidebar {
+    transition: none;
+  }
 }
 .shell.is-collapsed .sidebar-brand small,
 .shell.is-collapsed .sidebar-profile,
@@ -610,7 +631,7 @@ button.nav-link {
   align-content: start;
   gap: 20px;
 }
-.shell.is-collapsed .qm-panel {
+.shell.is-rail .qm-panel {
   left: var(--rail-w, 64px);
   width: min(720px, calc(100vw - var(--rail-w, 64px)));
 }
@@ -757,7 +778,7 @@ button.nav-link {
 }
 @media (max-width: 960px) {
   .qm-panel,
-  .shell.is-collapsed .qm-panel {
+  .shell.is-rail .qm-panel {
     left: 0;
     width: 100vw;
     padding: 16px;
@@ -2564,7 +2585,7 @@ table.table {
   .collapse-btn {
     display: none;
   }
-  .shell.is-collapsed {
+  .shell.is-rail {
     grid-template-columns: 1fr;
   }
   .shell.is-collapsed .nav-label,
