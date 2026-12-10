@@ -180,9 +180,22 @@ export function validateClaimStatus(c: Pick<Claim, "status" | "claimValue" | "cr
   if (c.status === "Partially Credited" && (c.creditValue <= 0 || pending <= 0)) {
     return "Partially Credited needs a credit value and a remaining pending value.";
   }
+  if (c.status === "Rejected" && pending > 0) {
+    return `Pending Value is ${pending.toFixed(2)}. Enter it as rejection value (or credit), or keep the claim Pending / Partially Credited.`;
+  }
   if (c.status === "Hold" && !c.holdReason.trim()) return "Hold Reason is required when status is Hold.";
   if (c.creditValue > 0 && !c.status) return "Select a claim status.";
   return null;
+}
+
+/**
+ * Days between two stages (e.g. LR date -> delivery date, invoice -> credit).
+ * Still open: counts to today. Finished: the last count stays (it no longer grows).
+ */
+export function stageDays(from: string | undefined, to: string | undefined, today = todayIST()): number | null {
+  if (!from || !isValidDate(from)) return null;
+  const end = to && isValidDate(to) ? to : today;
+  return Math.max(0, daysBetween(from, end));
 }
 
 /** Delivery date entered => Delivered. Delivered without a date is invalid. */
@@ -264,9 +277,10 @@ export function durationLabel(ms: number): string {
  * Resolved / Closed: elapsed stops at the resolved time (delivery as fallback).
  * Breached when elapsed hours exceed the record's TAT limit.
  */
-export function tatState(t: Pick<TatRecord, "status" | "startDatetime" | "resolvedDatetime" | "deliveryDatetime" | "vehicleInDatetime" | "tatLimitHours">, now = nowISTLocal()): TatState {
+export function tatState(t: Pick<TatRecord, "status" | "startDatetime" | "resolvedDatetime" | "deliveryDatetime" | "vehicleInDatetime" | "tatLimitHours" | "stopDatetime">, now = nowISTLocal()): TatState {
   const active = TAT_ACTIVE_STATUSES.includes(t.status);
-  const end = active ? now : t.resolvedDatetime || t.deliveryDatetime || now;
+  // work start -> work stop; without a stop time: now (still open) or when it was resolved / delivered
+  const end = t.stopDatetime || (active ? now : t.resolvedDatetime || t.deliveryDatetime || now);
   const elapsedMs = isValidDateTime(t.startDatetime) && isValidDateTime(end) ? Math.max(0, msBetweenLocal(t.startDatetime, end)) : 0;
   const breached = Boolean(t.startDatetime && t.tatLimitHours > 0 && elapsedMs > t.tatLimitHours * 3_600_000);
   const totalVehicleTimeLabel =

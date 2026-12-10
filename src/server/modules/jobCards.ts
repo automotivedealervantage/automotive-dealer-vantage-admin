@@ -2,7 +2,7 @@ import "server-only";
 import { todayIST } from "@/lib/dates";
 import type { FormSection } from "@/lib/forms";
 import type { SessionUser } from "@/lib/permissions";
-import type { Column, Row, Stat } from "@/lib/table";
+import { ACTIONS_COLUMN, type Column, type Row, type Stat } from "@/lib/table";
 import { fyOf, INFLOW_CATEGORIES, inflowCategory, isFy, JOB_TYPES, monthLabel, nextJobCardNo, resolveMonth } from "@/lib/wpr";
 import { dateFilter, loadScoped, matches, type SP } from "@/server/common";
 import { nameMaps } from "@/server/scope";
@@ -100,23 +100,25 @@ export async function jobCardSeries(): Promise<Map<string, string>> {
   return out;
 }
 
+/** Same order as the TVS DMS job card list, so staff find the columns where they expect them. */
 export const jobCardColumns: Column[] = [
-  { key: "jobCardNo", label: "Job card", type: "mono", link: true },
-  { key: "jobCardDate", label: "Date", type: "date" },
-  { key: "jobType", label: "Job type" },
-  { key: "category", label: "Inflow category", type: "badge" },
+  { key: "jobCardNo", label: "Job card no.", type: "mono", link: true },
+  { key: "jobCardDate", label: "Job card date", type: "date" },
+  { key: "customerName", label: "Customer name" },
+  { key: "registrationNo", label: "Registration no." },
+  { key: "frameNo", label: "Frame no." },
   { key: "status", label: "Status", type: "badge" },
-  { key: "registrationNo", label: "Reg. no." },
-  { key: "customerName", label: "Customer" },
+  { key: "modelDescription", label: "Model" },
+  { key: "jobType", label: "Job type" },
+  { key: "customerMobile", label: "Mobile no." },
   { key: "technician", label: "Technician" },
   { key: "branch", label: "Branch" },
+  ACTIONS_COLUMN,
+  { key: "category", label: "Inflow category", exportOnly: true },
   { key: "counted", label: "Counted in inflow", exportOnly: true },
   { key: "dealer", label: "Dealer", exportOnly: true },
   { key: "month", label: "Report month", exportOnly: true },
-  { key: "frameNo", label: "Frame no.", exportOnly: true },
-  { key: "customerMobile", label: "Mobile", exportOnly: true },
   { key: "serviceAdvisor", label: "Service advisor", exportOnly: true },
-  { key: "modelDescription", label: "Model", exportOnly: true },
   { key: "jobCompletedDate", label: "Job complete", type: "date", exportOnly: true },
   { key: "invoiceNo", label: "Invoice no.", exportOnly: true },
   { key: "invoiceDate", label: "Invoice date", type: "date", exportOnly: true },
@@ -126,6 +128,11 @@ export const jobCardColumns: Column[] = [
   { key: "source", label: "Source", exportOnly: true },
   { key: "remarks", label: "Remarks", exportOnly: true },
 ];
+
+/** A Closed job card is final; only Super Admin can still correct it. */
+export function jobCardEditable(user: SessionUser, j: { status: string }): boolean {
+  return j.status !== "Closed" || user.role === "SUPER_ADMIN";
+}
 
 /** FY selected in the URL, else the current FY. */
 export function selectedFy(sp: SP): string {
@@ -147,6 +154,7 @@ export async function listJobCards(user: SessionUser, sp: SP): Promise<{ rows: R
   const rows: Row[] = list.map((j) => ({
     id: j.id,
     href: `/job-cards/${j.id}`,
+    editHref: jobCardEditable(user, j) ? `/job-cards/${j.id}/edit` : undefined,
     jobCardNo: j.jobCardNo,
     jobCardDate: j.jobCardDate,
     month: monthLabel(j.month, true),

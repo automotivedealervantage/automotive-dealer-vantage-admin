@@ -11,20 +11,13 @@ import { splitId } from "@/server/store/paths";
 export interface VehicleLookup {
   found: boolean;
   message: string;
-  values?: Partial<Record<VehicleLookupKey, string>>;
+  values?: Partial<Record<LookupKey, string>>;
 }
 
-export type VehicleLookupKey =
-  | "registrationNo"
-  | "customerName"
-  | "mobile"
-  | "customerType"
-  | "modelDescription"
-  | "engineNo"
-  | "chassisNo"
-  | "insuranceCompany"
-  | "policyNo"
-  | "insuranceExpiryDate";
+/** Everything a lookup can fill (frame lookup + dealer code lookup). */
+export type LookupKey = VehicleLookupKey | "dealerName" | "dealerCity";
+
+export type VehicleLookupKey = "registrationNo" | "customerName" | "mobile" | "customerType" | "modelDescription" | "engineNo" | "chassisNo" | "insuranceCompany" | "policyNo" | "insuranceExpiryDate";
 
 /**
  * Frame number -> vehicle and customer details, for the Job Card, Accident
@@ -81,4 +74,43 @@ export async function lookupVehicleByFrame(frameInput: string, branchInput: stri
     };
   }
   return { found: false, message: "No vehicle with this frame number in Vehicle Master or Service Tracker. Enter the details." };
+}
+
+/**
+ * Dealer code -> dealer name and city, for the purchase dealer (PDI) and the
+ * receiving dealer (other dealer sale). Looks in the dealers set up in the
+ * DMS, then in this dealer's own earlier vehicle entries with that code.
+ * Returns only the name and city: never logins, mobiles or ids of another dealer.
+ */
+export async function lookupDealerByCode(codeInput: string, branchInput: string): Promise<VehicleLookup> {
+  const user = await getSessionUser();
+  if (!user || !canAccess(user, "vehicles")) return { found: false, message: "" };
+  const code = String(codeInput ?? "")
+    .trim()
+    .toUpperCase()
+    .slice(0, 30);
+  if (code.length < 2 || !/^[A-Z0-9-]+$/.test(code)) return { found: false, message: "" };
+  const store = getStore();
+
+  const dealer = (await store.list("dealers")).find((d) => d.code.toUpperCase() === code);
+  if (dealer) {
+    return { found: true, message: `Dealer ${code}: ${dealer.name}${dealer.city ? `, ${dealer.city}` : ""}.`, values: { dealerName: dealer.name, dealerCity: dealer.city ?? "" } };
+  }
+
+  // the same code entered before on this dealer's own vehicles
+  const branchId = user.role === "BRANCH" ? (user.branchId ?? "") : String(branchInput ?? "");
+  const dealerId = user.role === "SUPER_ADMIN" ? (splitId(branchId)?.length === 2 ? splitId(branchId)![0] : "") : (user.dealerId ?? "");
+  if (dealerId) {
+    const [bought, sold] = await Promise.all([store.list("vehicles", { dealerId, purchaseDealerCode: code }), store.list("vehicles", { dealerId, receivingDealerCode: code })]);
+    const seen = [
+      ...bought.filter((v) => userCanSee(user, v)).map((v) => ({ name: v.purchaseDealerName, city: v.purchaseDealerCity ?? "", at: v.updatedAt })),
+      ...sold.filter((v) => userCanSee(user, v)).map((v) => ({ name: v.receivingDealerName, city: v.receivingDealerLocation, at: v.updatedAt })),
+    ]
+      .filter((x) => x.name)
+      .sort((a, b) => b.at.localeCompare(a.at));
+    if (seen[0]) {
+      return { found: true, message: `Filled from an earlier vehicle with dealer code ${code}.`, values: { dealerName: seen[0].name, dealerCity: seen[0].city } };
+    }
+  }
+  return { found: false, message: `Dealer code ${code} is not set up in the DMS. Enter the dealer name and city.` };
 }

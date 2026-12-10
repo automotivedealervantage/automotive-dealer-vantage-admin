@@ -1,10 +1,10 @@
 import "server-only";
 import { notFound } from "next/navigation";
-import { daysBetween, todayIST } from "@/lib/dates";
+import { todayIST } from "@/lib/dates";
 import { moneyShort } from "@/lib/format";
 import type { FormSection } from "@/lib/forms";
 import type { ModuleKey, SessionUser } from "@/lib/permissions";
-import { claimExtraCredit, claimPending, CLAIM_STATUSES, DELIVERY_STATUSES } from "@/lib/rules";
+import { claimExtraCredit, claimPending, CLAIM_STATUSES, DELIVERY_STATUSES, stageDays } from "@/lib/rules";
 import type { Column, Row, Stat } from "@/lib/table";
 import type { ClaimType } from "@/lib/types";
 import { dateFilter, loadScoped, matches, type SP } from "@/server/common";
@@ -15,6 +15,9 @@ export const CLAIM_KINDS = {
   fsc: { type: "FSC" as ClaimType, module: "fsc" as ModuleKey, title: "FSC Claim", prefix: "FSC" },
 };
 export type ClaimKind = keyof typeof CLAIM_KINDS;
+
+const CREDITED = { field: "status", in: ["Credited", "Partially Credited"] };
+const REJECTED = { field: "status", in: ["Rejected"] };
 
 export function claimKind(slug: string) {
   if (slug !== "warranty" && slug !== "fsc") notFound();
@@ -58,10 +61,10 @@ export function claimSections(mode: "create" | "edit", canEditCore: boolean, kin
     sections.push({
       title: "Credit",
       fields: [
-        { name: "creditValue", label: "Credit value (₹)", type: "money" },
-        { name: "creditDate", label: "Credit date", type: "date", notFuture: true },
-        { name: "rejectionValue", label: "Rejection value (₹)", type: "money" },
-        { name: "status", label: "Claim status", type: "select", options: CLAIM_STATUSES, required: true, hint: "Credited is allowed only when nothing is pending." },
+        { name: "status", label: "Claim status", type: "select", options: CLAIM_STATUSES, required: true, hint: "Claim value = credit + rejection + pending. Credited needs nothing pending." },
+        { name: "creditValue", label: "Credit value (₹)", type: "money", requiredIf: CREDITED },
+        { name: "creditDate", label: "Credit date", type: "date", notFuture: true, requiredIf: CREDITED },
+        { name: "rejectionValue", label: "Rejection value (₹)", type: "money", requiredIf: REJECTED, hint: "Rejected: the part of the claim value not paid." },
         { name: "holdReason", label: "Hold reason", showIf: { field: "status", in: ["Hold"] }, requiredIf: { field: "status", in: ["Hold"] }, maxLength: 300 },
       ],
     });
@@ -81,7 +84,8 @@ export const claimColumns: Column[] = [
   { key: "pendingValue", label: "Pending", type: "money", total: true },
   { key: "deliveryStatus", label: "Delivery", type: "badge" },
   { key: "status", label: "Status", type: "badge" },
-  { key: "ageDays", label: "Age", type: "days" },
+  { key: "lrDeliveryDays", label: "Age LR→delivery", type: "days" },
+  { key: "ageDays", label: "Age invoice→credit", type: "days" },
   { key: "branch", label: "Branch" },
   { key: "dealer", label: "Dealer", exportOnly: true },
   { key: "lrDate", label: "LR date", type: "date", exportOnly: true },
@@ -126,7 +130,9 @@ export async function listClaims(user: SessionUser, type: ClaimType, slug: strin
       status: c.status,
       holdReason: c.holdReason,
       remarks: c.remarks,
-      ageDays: pending > 0 && c.invoiceDate ? Math.max(0, daysBetween(c.invoiceDate, today)) : null,
+      // running while open; once credited the last count stays (never blank for a credited claim)
+      lrDeliveryDays: stageDays(c.lrDate, c.deliveryDate, today),
+      ageDays: c.creditDate ? stageDays(c.invoiceDate, c.creditDate, today) : pending > 0 ? stageDays(c.invoiceDate, "", today) : null,
       branch: names.branch.get(c.branchId) ?? "—",
       dealer: names.dealer.get(c.dealerId) ?? "—",
     };

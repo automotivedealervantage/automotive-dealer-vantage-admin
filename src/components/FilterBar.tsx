@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { normalizeOptions, type Option } from "@/lib/forms";
+import { FilterMore } from "./FilterMore";
 import { Icon } from "./Icon";
 import { ScopeSelects, type ScopeChoice } from "./ScopeSelects";
 
@@ -39,18 +40,10 @@ export function FilterBar({
   hidden?: Record<string, string>;
 }) {
   const active = Object.entries(sp).some(([k, v]) => v && k !== "saved" && k !== "deleted" && !(k in hidden));
-  const resetHref = Object.keys(hidden).length ? `${action}?${new URLSearchParams(hidden).toString()}` : action;
-  return (
-    <form className="filters" method="get" action={action} role="search">
-      {Object.entries(hidden).map(([k, v]) => (
-        <input key={k} type="hidden" name={k} value={v} />
-      ))}
-      {search && (
-        <div className="field field-grow">
-          <label htmlFor="f-q">Search</label>
-          <input id="f-q" name="q" className="input" type="search" placeholder={search} defaultValue={sp.q ?? ""} maxLength={100} />
-        </div>
-      )}
+  const extraKeys = ["dealer", "branch", "from", "to", ...selects.map((x) => x.name)];
+  const extraCount = extraKeys.filter((k) => sp[k] && !(k in hidden)).length;
+  const extra = (
+    <>
       <ScopeSelects mode={scopeMode} options={scope} defaultDealer={sp.dealer ?? ""} defaultBranch={sp.branch ?? ""} hideBranch={dealerOnly} />
       {selects.map((s) => (
         <div className="field" key={s.name}>
@@ -77,6 +70,21 @@ export function FilterBar({
           </div>
         </>
       )}
+    </>
+  );
+  const resetHref = Object.keys(hidden).length ? `${action}?${new URLSearchParams(hidden).toString()}` : action;
+  return (
+    <form className="filters" method="get" action={action} role="search">
+      {Object.entries(hidden).map(([k, v]) => (
+        <input key={k} type="hidden" name={k} value={v} />
+      ))}
+      {search && (
+        <div className="field field-grow">
+          <label htmlFor="f-q">Search</label>
+          <input id="f-q" name="q" className="input" type="search" placeholder={search} defaultValue={sp.q ?? ""} maxLength={100} />
+        </div>
+      )}
+      {search && (scopeMode !== "branch" || selects.length > 0 || !!date) ? <FilterMore count={extraCount}>{extra}</FilterMore> : extra}
       <div className="filter-actions">
         <button className="btn btn-primary" type="submit">
           <Icon name="filter" size={15} /> Apply

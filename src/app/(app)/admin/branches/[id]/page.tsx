@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { EntityForm } from "@/components/EntityForm";
+import { SectionTabs } from "@/components/SectionTabs";
 import { Card, Details, PageHeader, SavedNotice } from "@/components/ui";
 import { valuesFrom } from "@/lib/forms";
 import { requireModule } from "@/server/auth/dal";
@@ -26,22 +27,40 @@ export default async function BranchPage({ params, searchParams }: { params: Pro
     <>
       <PageHeader title={branch.name} description={`Branch ID ${branch.code}`} back={{ href: "/admin/branches", label: "Branches" }} />
       <SavedNotice sp={sp} text="Branch created." />
-      <div className="stack">
-        <Card title="Branch account">
-          <Details
-            items={[
-              { label: "Branch ID", value: branch.code },
-              { label: "Dealer", value: dealer ? <Link href={`/admin/dealers/${dealer.id}`}>{dealer.name}</Link> : "—" },
-              { label: "Status", value: branch.active ? "Active" : "Inactive", type: "badge" },
-              { label: "Dealer status", value: dealer?.active ? "Active" : "Inactive", type: "badge" },
-              { label: "Created", value: branch.createdAt, type: "timestamp" },
-            ]}
-          />
-        </Card>
-        <Card title="Edit branch">
-          <EntityForm sections={sections} defaults={defaults} action={updateBranchAction.bind(null, branch.id)} submitLabel="Save changes" />
-        </Card>
-      </div>
+      <SectionTabs
+        tabs={[
+          {
+            key: "account",
+            label: "Branch account",
+            content: (
+              <>
+                <Card title="Branch account">
+                  <Details
+                    items={[
+                      { label: "Branch ID", value: branch.code },
+                      { label: "Dealer", value: dealer ? <Link href={`/admin/dealers/${dealer.id}`}>{dealer.name}</Link> : "—" },
+                      { label: "Status", value: branch.active ? "Active" : "Inactive", type: "badge" },
+                      { label: "Dealer status", value: dealer?.active ? "Active" : "Inactive", type: "badge" },
+                      { label: "Created", value: branch.createdAt, type: "timestamp" },
+                    ]}
+                  />
+                </Card>
+              </>
+            ),
+          },
+          {
+            key: "edit",
+            label: "Edit branch",
+            content: (
+              <>
+                <Card title="Edit branch">
+                  <EntityForm sections={sections} defaults={defaults} action={updateBranchAction.bind(null, branch.id)} submitLabel="Save changes" />
+                </Card>
+              </>
+            ),
+          },
+        ]}
+      />
     </>
   );
 }

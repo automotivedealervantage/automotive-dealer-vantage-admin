@@ -11,8 +11,6 @@ import {
   motorChassisPendingDays,
   otherClaimView,
   REPLACEMENT_DONE_STATUSES,
-  serviceLabel,
-  serviceStatus,
   TAT_ACTIVE_STATUSES,
   tatState,
   type Priority,
@@ -22,7 +20,7 @@ import { loadScoped, matches, type SP } from "@/server/common";
 import { nameMaps } from "@/server/scope";
 
 export const OVERDUE_DAYS = 15;
-export const ALERT_MODULES = ["Warranty", "FSC", "Other Claim", "Accident", "TAT", "Service", "Follow-up call", "Credit Bill", "Motor/Chassis", "Insurance", "Support"] as const;
+export const ALERT_MODULES = ["Warranty", "FSC", "Other Claim", "Accident", "TAT", "Follow-up call", "Credit Bill", "Motor/Chassis", "Insurance", "Support"] as const;
 
 interface Alert {
   id: string;
@@ -157,23 +155,7 @@ export async function collectAlerts(user: SessionUser, sp: SP): Promise<Alert[]>
   if (canAccess(user, "serviceTracker")) {
     const [v, e, c] = await Promise.all([loadScoped(user, "serviceVehicles", sp), loadScoped(user, "serviceEntries", sp), loadScoped(user, "serviceCalls", sp)]);
     const vehicles = new Map(v.rows.map((x) => [x.id, x]));
-    for (const s of e.rows) {
-      const st = serviceStatus(s, today);
-      const sv = vehicles.get(s.vehicleId);
-      if (!sv || (st !== "Due" && st !== "Appointment Missed / Service Not Done")) continue;
-      push({
-        id: `svc:${s.id}`,
-        module: "Service",
-        reference: `${sv.frameNo} · ${sv.customerName}`,
-        detail: `${serviceLabel(s.serviceNo)}: ${st}`,
-        since: s.dueStartDate,
-        ageDays: age(s.dueStartDate),
-        dueDate: s.dueEndDate,
-        href: `/service-tracker/${sv.id}`,
-        dealerId: s.dealerId,
-        branchId: s.branchId,
-      });
-    }
+    // Services due / missed are followed up in Service Tracker itself, not here (client request).
     // latest call per service with a follow-up date due
     const latest = new Map<string, (typeof c.rows)[number]>();
     for (const call of c.rows) {

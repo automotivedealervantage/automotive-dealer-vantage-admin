@@ -122,6 +122,8 @@ export async function updateClaimAction(slug: string, id: string, _prev: ActionS
     });
     if (statusError) errors[next.status === "Hold" ? "holdReason" : "status"] = statusError;
     if (next.status === "Rejected" && next.rejectionValue! <= 0) errors.rejectionValue = "Enter the rejection value for a rejected claim.";
+    if ((next.status === "Credited" || next.status === "Partially Credited") && next.creditValue! <= 0) errors.creditValue = "Enter the credit value.";
+    if ((next.status === "Credited" || next.status === "Partially Credited") && !next.creditDate) errors.creditDate = "Enter the credit date.";
     if (Object.keys(errors).length) return fail(errors);
 
     await getStore().update("claims", id, next);

@@ -390,6 +390,122 @@ code,
 .menu-btn {
   display: none;
 }
+.collapse-btn {
+  margin-left: -10px;
+}
+
+/* Collapsed sidebar: icon rail (desktop). Hover an icon for its name. */
+.shell {
+  transition: grid-template-columns 0.18s ease;
+}
+.shell.is-collapsed {
+  grid-template-columns: var(--rail-w, 64px) minmax(0, 1fr);
+}
+.shell.is-collapsed .sidebar-brand small,
+.shell.is-collapsed .sidebar-profile,
+.shell.is-collapsed .nav-label {
+  display: none;
+}
+.shell.is-collapsed .sidebar-brand {
+  padding: 14px 8px 12px;
+}
+.shell.is-collapsed .sidebar-brand img {
+  width: 48px;
+  margin: 0 auto;
+}
+.shell.is-collapsed .sidebar-nav {
+  padding: 6px 8px 16px;
+}
+.shell.is-collapsed .nav-group-title {
+  padding: 6px 0;
+}
+.shell.is-collapsed .nav-group-title span {
+  display: none;
+}
+.shell.is-collapsed .nav-group-title::after {
+  content: "";
+  display: block;
+  height: 1px;
+  margin: 0 6px;
+  background: rgba(255, 255, 255, 0.1);
+}
+.shell.is-collapsed .nav-link {
+  justify-content: center;
+  padding: 9px 0;
+}
+.shell.is-collapsed .nav-link.is-active::before {
+  left: -8px;
+}
+
+/* ---------- Section tabs (forms and record pages) ---------- */
+[role="tabpanel"][hidden],
+.form-section[hidden] {
+  display: none !important;
+}
+.section-tabs {
+  display: flex;
+  gap: 2px;
+  overflow-x: auto;
+  scrollbar-width: thin;
+  border-bottom: 1px solid var(--line);
+  margin-bottom: 16px;
+}
+.section-tab {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 9px 14px;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--ink-mute);
+  white-space: nowrap;
+  cursor: pointer;
+  border-bottom: 2px solid transparent;
+  margin-bottom: -1px;
+}
+.section-tab:hover {
+  color: var(--ink);
+}
+.section-tab[aria-selected="true"] {
+  color: var(--accent);
+  border-bottom-color: var(--accent);
+}
+.section-tab:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+.section-tab .tab-dot {
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 9px;
+  background: var(--red-600);
+  color: #fff;
+  font-size: 11px;
+  line-height: 18px;
+  text-align: center;
+}
+.section-tab .tab-count {
+  font-weight: 500;
+  color: var(--ink-mute);
+}
+td.row-actions {
+  white-space: nowrap;
+}
+td.row-actions .btn + .btn,
+td.row-actions .btn + span {
+  margin-left: 4px;
+}
+.section-step {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 4px;
+}
 .content {
   padding: 24px 28px 40px;
   max-width: 1560px;
@@ -632,6 +748,25 @@ a.stat:hover::after {
   display: flex;
   gap: 6px;
   margin-left: auto;
+  order: 2;
+}
+.filter-more {
+  order: 3;
+  flex-basis: 100%;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 10px 12px;
+  padding-top: 10px;
+  border-top: 1px dashed var(--line);
+}
+.filter-more[hidden] {
+  display: none;
+}
+.filters .filter-toggle[aria-expanded="true"] {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+  color: var(--accent);
 }
 
 /* ---------- Forms ---------- */
@@ -1893,6 +2028,32 @@ table.table {
   .menu-btn {
     display: inline-flex;
   }
+  /* the icon rail is a desktop choice; the phone menu always shows names */
+  .collapse-btn {
+    display: none;
+  }
+  .shell.is-collapsed {
+    grid-template-columns: 1fr;
+  }
+  .shell.is-collapsed .nav-label,
+  .shell.is-collapsed .nav-group-title span {
+    display: inline;
+  }
+  .shell.is-collapsed .sidebar-profile,
+  .shell.is-collapsed .sidebar-brand small {
+    display: block;
+  }
+  .shell.is-collapsed .nav-group-title::after {
+    display: none;
+  }
+  .shell.is-collapsed .nav-link {
+    justify-content: flex-start;
+    padding: 7px 10px;
+  }
+  .shell.is-collapsed .sidebar-brand img {
+    width: 160px;
+    margin: 0;
+  }
   .grid-2,
   .grid-3 {
     grid-template-columns: 1fr;
@@ -1973,6 +2134,48 @@ table.table {
     font-size: 8pt;
     color: #6c7686;
   }
+}
+/* one-record documents (vehicle details): A4 portrait */
+@page portrait {
+  size: A4 portrait;
+  margin: 12mm 12mm 14mm;
+  @bottom-right {
+    content: "Page " counter(page) " of " counter(pages);
+    font-size: 8pt;
+    color: #6c7686;
+  }
+}
+.print-portrait {
+  page: portrait;
+  max-width: 900px;
+}
+.doc-section {
+  break-inside: avoid;
+}
+.doc-section h2 {
+  font-size: 13px;
+  margin: 0 0 6px;
+  padding-bottom: 4px;
+  border-bottom: 1px solid var(--line);
+}
+.doc-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px 18px;
+  margin: 0;
+}
+.doc-grid div {
+  display: flex;
+  flex-direction: column;
+}
+.doc-grid dt {
+  font-size: 11px;
+  color: var(--ink-mute);
+}
+.doc-grid dd {
+  margin: 0;
+  font-weight: 600;
+  font-size: 12.5px;
 }
 @media print {
   body {

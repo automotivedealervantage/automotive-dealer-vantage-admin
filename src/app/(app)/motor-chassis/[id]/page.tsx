@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { Attachments } from "@/components/Attachments";
 import { EntityForm } from "@/components/EntityForm";
+import { SectionTabs } from "@/components/SectionTabs";
 import { Badge, Card, Details, PageHeader, SavedNotice } from "@/components/ui";
 import { todayIST } from "@/lib/dates";
 import { valuesFrom } from "@/lib/forms";
@@ -34,27 +35,60 @@ export default async function MotorChassisCasePage({ params, searchParams }: { p
         back={{ href: "/motor-chassis", label: "Motor & Chassis" }}
       />
       <SavedNotice sp={sp} text="Case created." />
-      <div className="stack">
-        <Card title="Progress">
-          <Details
-            items={[
-              { label: "Complaint date", value: c.complaintDate, type: "date" },
-              { label: "Days", value: String(motorChassisPendingDays(c, todayIST())) },
-              { label: "Company mail", value: c.companyMailDate, type: "date" },
-              { label: "Part received", value: c.partReceivedDate, type: "date" },
-              { label: "Replaced on", value: c.replacementCompletedDate, type: "date" },
-              { label: "Delivered on", value: c.vehicleDeliveryDate, type: "date" },
-              ...(c.replacementType === "Motor" ? [{ label: "Float motor", value: c.temporaryMotor === "Yes" ? `${c.temporaryMotorNo} (from ${c.temporaryMotorSourceVehicleFrame || "—"})` : "No" }] : []),
-            ]}
-          />
-        </Card>
-        <Card title="Attachments" description="Photos and documents. Stored privately; links open only for users who can see this record.">
-          <Attachments entity="motorChassis" recordId={c.id} files={c.attachments ?? []} enabled={cloudinaryReady()} currentUser={user.username} isSuper={user.role === "SUPER_ADMIN"} />
-        </Card>
-        <Card title="Update case">
-          <EntityForm sections={sections} autofill={MOTOR_CHASSIS_AUTOFILL} dynamicOptions={{ customerType: customerTypes }} defaults={{ ...valuesFrom(sections, c), branchId: c.branchId }} action={updateMotorChassisAction.bind(null, c.id)} submitLabel="Save case" />
-        </Card>
-      </div>
+      <SectionTabs
+        tabs={[
+          {
+            key: "progress",
+            label: "Progress",
+            content: (
+              <>
+                <Card title="Progress">
+                  <Details
+                    items={[
+                      { label: "Complaint date", value: c.complaintDate, type: "date" },
+                      { label: "Days", value: String(motorChassisPendingDays(c, todayIST())) },
+                      { label: "Company mail", value: c.companyMailDate, type: "date" },
+                      { label: "Part received", value: c.partReceivedDate, type: "date" },
+                      { label: "Replaced on", value: c.replacementCompletedDate, type: "date" },
+                      { label: "Delivered on", value: c.vehicleDeliveryDate, type: "date" },
+                      ...(c.replacementType === "Motor" ? [{ label: "Float motor", value: c.temporaryMotor === "Yes" ? `${c.temporaryMotorNo} (from ${c.temporaryMotorSourceVehicleFrame || "—"})` : "No" }] : []),
+                    ]}
+                  />
+                </Card>
+              </>
+            ),
+          },
+          {
+            key: "files",
+            label: "Attachments",
+            content: (
+              <>
+                <Card title="Attachments" description="Photos and documents. Stored privately; links open only for users who can see this record.">
+                  <Attachments entity="motorChassis" recordId={c.id} files={c.attachments ?? []} enabled={cloudinaryReady()} currentUser={user.username} isSuper={user.role === "SUPER_ADMIN"} />
+                </Card>
+              </>
+            ),
+          },
+          {
+            key: "update",
+            label: "Update case",
+            content: (
+              <>
+                <Card title="Update case">
+                  <EntityForm
+                    sections={sections}
+                    autofill={MOTOR_CHASSIS_AUTOFILL}
+                    dynamicOptions={{ customerType: customerTypes }}
+                    defaults={{ ...valuesFrom(sections, c), branchId: c.branchId }}
+                    action={updateMotorChassisAction.bind(null, c.id)}
+                    submitLabel="Save case"
+                  />
+                </Card>
+              </>
+            ),
+          },
+        ]}
+      />
     </>
   );
 }

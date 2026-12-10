@@ -9,54 +9,68 @@ import { nameMaps } from "@/server/scope";
 
 export const DELAY_REASONS = ["Waiting for parts", "Customer approval pending", "Technician unavailable", "Insurance approval", "Major repair", "Other"] as const;
 
+const OTHER_REASON = { field: "delayReason", in: ["Other"] };
+
 export const tatSections: FormSection[] = [
   {
     title: "Vehicle & customer",
     fields: [
+      { name: "jobCardNo", label: "Job card no.", required: true, uppercase: true, maxLength: 30 },
       { name: "registrationNo", label: "Registration no.", required: true, uppercase: true, maxLength: 20 },
       { name: "frameNo", label: "Frame no.", uppercase: true, maxLength: 30 },
-      { name: "jobCardNo", label: "Job card no.", required: true, uppercase: true, maxLength: 30 },
       { name: "customerName", label: "Customer name", required: true, maxLength: 120 },
       { name: "customerNumber", label: "Customer mobile", type: "mobile", required: true },
       { name: "customerType", label: "Customer type", type: "select", dynamic: true, dependsOn: "branchId", required: true },
     ],
   },
   {
-    title: "Turnaround time",
+    title: "Work time",
     fields: [
       { name: "vehicleInDatetime", label: "Vehicle in (date & time)", type: "datetime", required: true },
       { name: "startDatetime", label: "Work start (date & time)", type: "datetime", required: true, hint: "TAT is measured from work start." },
+      { name: "stopDatetime", label: "Work stop (date & time)", type: "datetime", hint: "When work stopped. TAT = work start to work stop." },
       { name: "tatLimitHours", label: "TAT limit (hours)", type: "number", required: true, min: 1, max: 720 },
+    ],
+  },
+  {
+    title: "Status & delivery",
+    fields: [
       { name: "status", label: "Status", type: "select", options: TAT_STATUSES, required: true },
       { name: "resolvedDatetime", label: "Resolved (date & time)", type: "datetime", showIf: { field: "status", in: ["Resolved", "Closed"] }, requiredIf: { field: "status", in: ["Resolved", "Closed"] } },
       { name: "deliveryDatetime", label: "Delivered (date & time)", type: "datetime", requiredIf: { field: "status", in: ["Closed"] } },
       { name: "delayReason", label: "Delay reason", type: "select", options: DELAY_REASONS, hint: "Required when the TAT limit is crossed." },
+      { name: "delayReasonOther", label: "Other delay reason", maxLength: 200, showIf: OTHER_REASON, requiredIf: OTHER_REASON },
       { name: "remark", label: "Remark", type: "textarea", maxLength: 1000 },
     ],
   },
 ];
 
+/** "Other" shows the reason typed by the user. */
+export const delayReasonLabel = (t: { delayReason: string; delayReasonOther?: string }) => (t.delayReason === "Other" && t.delayReasonOther ? `Other: ${t.delayReasonOther}` : t.delayReason);
+
+/** List and Excel export in working order: vehicle, times, result, status. */
 export const tatColumns: Column[] = [
-  { key: "jobCardNo", label: "Job card", type: "mono", link: true },
-  { key: "registrationNo", label: "Reg. no." },
-  { key: "customerName", label: "Customer" },
+  { key: "jobCardNo", label: "Job card no.", type: "mono", link: true },
+  { key: "registrationNo", label: "Registration no." },
+  { key: "frameNo", label: "Frame no.", exportOnly: true },
+  { key: "customerName", label: "Customer name" },
+  { key: "customerNumber", label: "Mobile no.", exportOnly: true },
+  { key: "customerType", label: "Customer type", exportOnly: true },
+  { key: "vehicleInDatetime", label: "Vehicle in", type: "datetime", exportOnly: true },
   { key: "startDatetime", label: "Work start", type: "datetime" },
+  { key: "stopDatetime", label: "Work stop", type: "datetime" },
   { key: "tatLimitHours", label: "Limit (h)", type: "number" },
-  { key: "elapsed", label: "Elapsed" },
+  { key: "elapsed", label: "TAT time" },
+  { key: "elapsedHours", label: "TAT hours", type: "number", exportOnly: true },
   { key: "tat", label: "TAT", type: "badge" },
   { key: "status", label: "Status", type: "badge" },
   { key: "delayReason", label: "Delay reason" },
-  { key: "branch", label: "Branch" },
-  { key: "dealer", label: "Dealer", exportOnly: true },
-  { key: "frameNo", label: "Frame no.", exportOnly: true },
-  { key: "customerNumber", label: "Mobile", exportOnly: true },
-  { key: "customerType", label: "Customer type", exportOnly: true },
-  { key: "vehicleInDatetime", label: "Vehicle in", type: "datetime", exportOnly: true },
   { key: "resolvedDatetime", label: "Resolved", type: "datetime", exportOnly: true },
   { key: "deliveryDatetime", label: "Delivered", type: "datetime", exportOnly: true },
   { key: "totalVehicleTime", label: "Total vehicle time", exportOnly: true },
-  { key: "elapsedHours", label: "Elapsed hours", type: "number", exportOnly: true },
   { key: "remark", label: "Remark", exportOnly: true },
+  { key: "branch", label: "Branch" },
+  { key: "dealer", label: "Dealer", exportOnly: true },
 ];
 
 export async function listTat(user: SessionUser, sp: SP): Promise<{ rows: Row[]; stats: Stat[] }> {
@@ -82,12 +96,13 @@ export async function listTat(user: SessionUser, sp: SP): Promise<{ rows: Row[];
     startDatetime: t.startDatetime,
     resolvedDatetime: t.resolvedDatetime,
     deliveryDatetime: t.deliveryDatetime,
+    stopDatetime: t.stopDatetime ?? "",
     tatLimitHours: t.tatLimitHours,
     elapsed: s.elapsedLabel,
     elapsedHours: Math.round((s.elapsedMs / 3_600_000) * 100) / 100,
     tat: s.breached ? "Breached" : "Within TAT",
     status: t.status,
-    delayReason: t.delayReason,
+    delayReason: delayReasonLabel(t),
     totalVehicleTime: s.totalVehicleTimeLabel,
     remark: t.remark,
     branch: names.branch.get(t.branchId) ?? "—",

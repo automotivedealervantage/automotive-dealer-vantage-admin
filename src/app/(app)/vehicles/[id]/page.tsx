@@ -1,13 +1,14 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { EntityForm } from "@/components/EntityForm";
+import { SectionTabs } from "@/components/SectionTabs";
 import { Badge, ButtonLink, Card, Details, Notice, PageHeader } from "@/components/ui";
 import { formatDate, formatTimestamp, todayIST } from "@/lib/dates";
 import { valuesFrom } from "@/lib/forms";
 import { insuranceStatus } from "@/lib/rules";
 import { requireModule } from "@/server/auth/dal";
 import { readSP } from "@/server/common";
-import { pdiSections } from "@/server/modules/vehicles";
+import { pdiSections, PURCHASE_DEALER_AUTOFILL } from "@/server/modules/vehicles";
 import { updateVehicleAction } from "@/server/modules/vehicles.actions";
 import { canAccess } from "@/lib/permissions";
 import { ensureVisible, nameMaps } from "@/server/scope";
@@ -44,6 +45,9 @@ export default async function VehiclePage({ params, searchParams }: { params: Pr
         back={{ href: v.status === "SOLD" ? "/vehicles/sold" : v.status === "OTHER DEALER SOLD" ? "/vehicles/other-dealer-sales" : "/vehicles/stock", label: "Vehicles" }}
         actions={
           <>
+            <ButtonLink href={`/print/vehicle/${v.id}`} icon="download">
+              Download PDF
+            </ButtonLink>
             {v.status !== "OTHER DEALER SOLD" && (
               <ButtonLink href={`/vehicles/${v.id}/rto`} icon="file" variant={v.status === "STOCK" ? "primary" : "secondary"}>
                 {v.status === "STOCK" ? "RTO update (retail sale)" : "Edit RTO details"}
@@ -64,114 +68,146 @@ export default async function VehiclePage({ params, searchParams }: { params: Pr
       />
       {sp.saved && SAVED[sp.saved] && <Notice kind="success">{SAVED[sp.saved]}</Notice>}
 
-      <div className="stack">
-        <Card title="Stock (PDI) details">
-          <Details
-            items={[
-              { label: "Chassis no.", value: v.chassisNo },
-              { label: "Engine no.", value: v.engineNo },
-              { label: "Battery serial no.", value: v.batterySlNo },
-              { label: "Model", value: v.modelDescription },
-              { label: "TVSM invoice no.", value: v.tvsmInvoiceNo },
-              { label: "Billing date", value: v.billingDate, type: "date" },
-              { label: "Stock location", value: v.stockLocation },
-              { label: "Purchase type", value: v.purchaseType },
-              ...(v.purchaseType === "DEALER"
-                ? [
-                    { label: "Purchase dealer code", value: v.purchaseDealerCode ?? "" },
-                    { label: "Purchase dealer", value: v.purchaseDealerName },
-                    { label: "Purchase dealer city", value: v.purchaseDealerCity ?? "" },
-                  ]
-                : []),
-              { label: "Remark", value: v.remark },
-            ]}
-          />
-        </Card>
-
-        {v.status === "SOLD" && (
-          <Card
-            title="Retail sale & insurance"
-            actions={
-              serviceVehicle && canAccess(user, "serviceTracker") ? (
-                <Link className="btn btn-secondary btn-sm" href={`/service-tracker/${serviceVehicle.id}`}>
-                  Open in Service Tracker
-                </Link>
-              ) : null
-            }
-          >
-            <Details
-              items={[
-                { label: "Customer", value: v.customerName },
-                { label: "Mobile", value: v.mobileNo },
-                { label: "Customer type", value: v.customerType },
-                { label: "Registration no.", value: v.registrationNo ?? "" },
-                { label: "Registration date", value: v.registrationDate, type: "date" },
-                { label: "Sales branch", value: v.salesBranchName },
-                { label: "Insurance company", value: v.insuranceCompany },
-                { label: "Policy no.", value: v.insurancePolicyNo ?? "" },
-                { label: "Insurance expiry", value: v.insuranceExpiryDate, type: "date" },
-                { label: "Insurance status", value: insuranceStatus(v, today), type: "badge" },
-                { label: "Service Tracker", value: serviceVehicle ? "Linked (services 1-6 scheduled)" : "Not linked" },
-              ]}
-            />
-          </Card>
-        )}
-
-        {v.status === "OTHER DEALER SOLD" && (
-          <Card title="Other dealer sale">
-            <Details
-              items={[
-                { label: "Dealer code", value: v.receivingDealerCode ?? "" },
-                { label: "Receiving dealer", value: v.receivingDealerName },
-                { label: "Location", value: v.receivingDealerLocation },
-                { label: "Dealer sale date", value: v.dealerSaleDate, type: "date" },
-              ]}
-            />
-            {user.role === "SUPER_ADMIN" && (
-              <p className="text-mute" style={{ marginTop: 12 }}>
-                To undo this sale, delete it from <Link href="/vehicles/other-dealer-sales">Other Dealer Sale</Link>. The vehicle then returns to STOCK.
-              </p>
-            )}
-          </Card>
-        )}
-
-        {v.insuranceHistory.length > 0 && (
-          <Card title="Insurance history" flush>
-            <div className="table-wrap">
-              <table className="table">
-                <thead>
-                  <tr>
-                    <th>Company</th>
-                    <th>Policy no.</th>
-                    <th>Expiry date</th>
-                    <th>Replaced on</th>
-                    <th>By</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {[...v.insuranceHistory].reverse().map((h, i) => (
-                    <tr key={i}>
-                      <td>{h.company || "—"}</td>
-                      <td>{h.policyNo || "—"}</td>
-                      <td>{formatDate(h.expiryDate)}</td>
-                      <td>{formatTimestamp(h.savedAt)}</td>
-                      <td>{h.savedBy}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </Card>
-        )}
-
-        {canEdit ? (
-          <Card title="Edit stock details" description={v.status !== "STOCK" ? "Super Admin correction of a sold vehicle. Service Tracker is updated too." : undefined}>
-            <EntityForm sections={pdiSections} defaults={{ ...valuesFrom(pdiSections, v), branchId: v.branchId }} action={updateVehicleAction.bind(null, v.id)} submitLabel="Save changes" />
-          </Card>
-        ) : (
-          <Notice kind="info">Stock details of a sold vehicle are locked. Ask Super Admin if a correction is needed.</Notice>
-        )}
-      </div>
+      <SectionTabs
+        initial={sp.saved === "insurance" ? "insurance" : sp.saved === "rto" ? "sale" : undefined}
+        tabs={[
+          {
+            key: "stock",
+            label: "Vehicle & purchase",
+            content: (
+              <Card title="Stock (PDI) details">
+                <Details
+                  items={[
+                    { label: "Chassis no.", value: v.chassisNo },
+                    { label: "Engine no.", value: v.engineNo },
+                    { label: "Battery serial no.", value: v.batterySlNo },
+                    { label: "Model", value: v.modelDescription },
+                    { label: "TVSM invoice no.", value: v.tvsmInvoiceNo },
+                    { label: "Billing date", value: v.billingDate, type: "date" },
+                    { label: "Stock location", value: v.stockLocation },
+                    { label: "Purchase type", value: v.purchaseType },
+                    ...(v.purchaseType === "DEALER"
+                      ? [
+                          { label: "Purchase dealer code", value: v.purchaseDealerCode ?? "" },
+                          { label: "Purchase dealer", value: v.purchaseDealerName },
+                          { label: "Purchase dealer city", value: v.purchaseDealerCity ?? "" },
+                        ]
+                      : []),
+                    { label: "Remark", value: v.remark },
+                  ]}
+                />
+              </Card>
+            ),
+          },
+          v.status === "SOLD" && {
+            key: "sale",
+            label: "Customer & sale",
+            content: (
+              <Card
+                title="Retail sale & insurance"
+                actions={
+                  serviceVehicle && canAccess(user, "serviceTracker") ? (
+                    <Link className="btn btn-secondary btn-sm" href={`/service-tracker/${serviceVehicle.id}`}>
+                      Open in Service Tracker
+                    </Link>
+                  ) : null
+                }
+              >
+                <Details
+                  items={[
+                    { label: "Customer", value: v.customerName },
+                    { label: "Mobile", value: v.mobileNo },
+                    { label: "Customer type", value: v.customerType },
+                    { label: "Registration no.", value: v.registrationNo ?? "" },
+                    { label: "Registration date", value: v.registrationDate, type: "date" },
+                    { label: "Sales branch", value: v.salesBranchName },
+                    { label: "Insurance company", value: v.insuranceCompany },
+                    { label: "Policy no.", value: v.insurancePolicyNo ?? "" },
+                    { label: "Insurance expiry", value: v.insuranceExpiryDate, type: "date" },
+                    { label: "Insurance status", value: insuranceStatus(v, today), type: "badge" },
+                    { label: "Service Tracker", value: serviceVehicle ? "Linked (services 1-6 scheduled)" : "Not linked" },
+                  ]}
+                />
+              </Card>
+            ),
+          },
+          v.status === "OTHER DEALER SOLD" && {
+            key: "transfer",
+            label: "Other dealer sale",
+            content: (
+              <Card title="Other dealer sale">
+                <Details
+                  items={[
+                    { label: "Dealer code", value: v.receivingDealerCode ?? "" },
+                    { label: "Receiving dealer", value: v.receivingDealerName },
+                    { label: "Location", value: v.receivingDealerLocation },
+                    { label: "Dealer sale date", value: v.dealerSaleDate, type: "date" },
+                  ]}
+                />
+                {user.role === "SUPER_ADMIN" && (
+                  <p className="text-mute" style={{ marginTop: 12 }}>
+                    To undo this sale, delete it from <Link href="/vehicles/other-dealer-sales">Other Dealer Sale</Link>. The vehicle then returns to STOCK.
+                  </p>
+                )}
+              </Card>
+            ),
+          },
+          v.insuranceHistory.length > 0 && {
+            key: "insurance",
+            label: "Insurance history",
+            count: v.insuranceHistory.length,
+            content: (
+              <Card title="Insurance history" flush>
+                <div className="table-wrap">
+                  <table className="table">
+                    <thead>
+                      <tr>
+                        <th>Company</th>
+                        <th>Policy no.</th>
+                        <th>Expiry date</th>
+                        <th>Replaced on</th>
+                        <th>By</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {[...v.insuranceHistory].reverse().map((h, i) => (
+                        <tr key={i}>
+                          <td>{h.company || "—"}</td>
+                          <td>{h.policyNo || "—"}</td>
+                          <td>{formatDate(h.expiryDate)}</td>
+                          <td>{formatTimestamp(h.savedAt)}</td>
+                          <td>{h.savedBy}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </Card>
+            ),
+          },
+          {
+            key: "edit",
+            label: canEdit ? "Modify" : "Modify (locked)",
+            content: (
+              <>
+                {canEdit ? (
+                  <Card title="Edit stock details" description={v.status !== "STOCK" ? "Super Admin correction of a sold vehicle. Service Tracker is updated too." : undefined}>
+                    <EntityForm
+                      sections={pdiSections}
+                      defaults={{ ...valuesFrom(pdiSections, v), branchId: v.branchId }}
+                      autofill={PURCHASE_DEALER_AUTOFILL}
+                      action={updateVehicleAction.bind(null, v.id)}
+                      submitLabel="Save changes"
+                    />
+                  </Card>
+                ) : (
+                  <Notice kind="info">Stock details of a sold vehicle are locked. Ask Super Admin if a correction is needed.</Notice>
+                )}
+              </>
+            ),
+          },
+        ]}
+      />
     </>
   );
 }

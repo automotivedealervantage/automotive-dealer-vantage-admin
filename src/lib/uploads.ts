@@ -7,6 +7,7 @@
  *  - FSC      (claims)           new or update existing; any error stops it      Super Admin
  *  - Accident (claims)           new claims; any error stops the whole upload    Super Admin
  *  - Service Tracker             create or update vehicles + services 1-6         any Service Tracker user
+ *  - Employees                   new employees with auto codes; duplicates skipped any Employees user
  *
  * This file is pure (shared by the upload page, the template download and the
  * server processors). Header matching ignores case, spaces and punctuation, so
@@ -15,7 +16,7 @@
 
 import type { ModuleKey } from "./permissions";
 
-export type UploadKey = "pdi" | "rto" | "warranty" | "fsc" | "accident" | "service";
+export type UploadKey = "pdi" | "rto" | "warranty" | "fsc" | "accident" | "service" | "employees";
 
 export interface UploadColumn {
   key: string;
@@ -201,6 +202,25 @@ export const UPLOADS: Record<UploadKey, UploadSpec> = {
       { key: "mobileNumber", label: "Mobile Number", aliases: ["Mobile", "Mobile No"], required: true, format: "10 digits" },
       { key: "frameNo", label: "Frame No", aliases: ["Frame Number", "Chassis No", "Chassis Number"], required: true },
       { key: "engNo", label: "Eng No", aliases: ["Engine No", "Engine Number"], required: true },
+    ],
+  },
+  employees: {
+    key: "employees",
+    title: "Employees bulk import",
+    description:
+      "Adds the branch's employees. Each gets the next employee code of the branch automatically (first 4 letters of the name + running number, e.g. DHAR01). An employee already in the branch (same mobile, or same name and designation) is skipped.",
+    module: "employees",
+    scope: "branch",
+    allOrNothing: false,
+    sheetName: "Employees",
+    backHref: "/employees",
+    backLabel: "Employees",
+    columns: [
+      { key: "name", label: "Name", aliases: ["Employee Name"], required: true },
+      { key: "mobile", label: "Mobile", aliases: ["Mobile No", "Mobile Number", "Phone"], required: true, format: "10 digits" },
+      { key: "department", label: "Department", required: true, format: "Sales, Service or Finance" },
+      { key: "designation", label: "Designation", format: "e.g. Service Advisor, Technician, Sales Executive, Accountant (blank = Other)" },
+      { key: "salary", label: "Salary", aliases: ["Monthly Salary"], format: AMOUNT },
     ],
   },
 };

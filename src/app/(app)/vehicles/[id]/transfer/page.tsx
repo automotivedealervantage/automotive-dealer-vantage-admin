@@ -3,7 +3,7 @@ import { EntityForm } from "@/components/EntityForm";
 import { Card, Details, Notice, PageHeader } from "@/components/ui";
 import { todayIST } from "@/lib/dates";
 import { requireModule } from "@/server/auth/dal";
-import { transferSections } from "@/server/modules/vehicles";
+import { RECEIVING_DEALER_AUTOFILL, transferSections } from "@/server/modules/vehicles";
 import { transferAction } from "@/server/modules/vehicles.actions";
 import { ensureVisible } from "@/server/scope";
 import { getStore } from "@/server/store";
@@ -32,7 +32,14 @@ export default async function TransferPage({ params }: { params: Promise<{ id: s
           <Notice kind="warn">Only a vehicle in STOCK can be sold to another dealer.</Notice>
         ) : (
           <Card title="Receiving dealer">
-            <EntityForm sections={transferSections} defaults={{ dealerSaleDate: todayIST(), remark: v.remark }} action={transferAction.bind(null, v.id)} submitLabel="Save other dealer sale" cancelHref={`/vehicles/${v.id}`} />
+            <EntityForm
+              sections={transferSections}
+              defaults={{ dealerSaleDate: todayIST(), remark: v.remark }}
+              autofill={RECEIVING_DEALER_AUTOFILL}
+              action={transferAction.bind(null, v.id)}
+              submitLabel="Save other dealer sale"
+              cancelHref={`/vehicles/${v.id}`}
+            />
           </Card>
         )}
       </div>

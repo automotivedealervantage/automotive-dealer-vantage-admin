@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { SectionTabs } from "@/components/SectionTabs";
 import { Badge, Card, Details, Notice, PageHeader } from "@/components/ui";
 import { requireModule } from "@/server/auth/dal";
 import { readSP } from "@/server/common";
@@ -24,27 +25,45 @@ export default async function EmailLogPage({ params, searchParams }: { params: P
     <>
       <PageHeader title={log.subject} description={<Badge value={log.status} />} back={{ href: "/email-followups/history", label: "Email history" }} />
       {sp.saved && <Notice kind="success">Follow-up email prepared and saved as Queued. It will be delivered once email sending is connected.</Notice>}
-      <div className="stack">
-        <Card title="Email">
-          <Details
-            items={[
-              { label: "To", value: log.toEmails },
-              { label: "CC", value: log.ccEmails },
-              { label: "Prepared by", value: `${log.sentBy} (${log.sentByRole})` },
-              { label: "Prepared on", value: log.createdAt, type: "timestamp" },
-              { label: "Claims", value: String(log.claims.length) },
-              { label: "Total value", value: totals.totalValue, type: "money" },
-              { label: "Pending value", value: totals.pendingValue, type: "money" },
-              { label: "Pre-settlement value", value: totals.preSettlementValue, type: "money" },
-              { label: "Status", value: log.status, type: "badge" },
-              { label: "Delivery note", value: log.error },
-            ]}
-          />
-        </Card>
-        <Card title="Message preview" description="As the company claim team will receive it.">
-          <EmailPreview dealerName={dealer?.name ?? ""} claims={claims} note={log.note} sender={log.sentBy} />
-        </Card>
-      </div>
+      <SectionTabs
+        tabs={[
+          {
+            key: "email",
+            label: "Email",
+            content: (
+              <>
+                <Card title="Email">
+                  <Details
+                    items={[
+                      { label: "To", value: log.toEmails },
+                      { label: "CC", value: log.ccEmails },
+                      { label: "Prepared by", value: `${log.sentBy} (${log.sentByRole})` },
+                      { label: "Prepared on", value: log.createdAt, type: "timestamp" },
+                      { label: "Claims", value: String(log.claims.length) },
+                      { label: "Total value", value: totals.totalValue, type: "money" },
+                      { label: "Pending value", value: totals.pendingValue, type: "money" },
+                      { label: "Pre-settlement value", value: totals.preSettlementValue, type: "money" },
+                      { label: "Status", value: log.status, type: "badge" },
+                      { label: "Delivery note", value: log.error },
+                    ]}
+                  />
+                </Card>
+              </>
+            ),
+          },
+          {
+            key: "preview",
+            label: "Message preview",
+            content: (
+              <>
+                <Card title="Message preview" description="As the company claim team will receive it.">
+                  <EmailPreview dealerName={dealer?.name ?? ""} claims={claims} note={log.note} sender={log.sentBy} />
+                </Card>
+              </>
+            ),
+          },
+        ]}
+      />
     </>
   );
 }

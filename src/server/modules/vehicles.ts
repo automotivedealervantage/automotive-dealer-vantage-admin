@@ -39,7 +39,15 @@ export const pdiSections: FormSection[] = [
     title: "Purchase",
     fields: [
       { name: "purchaseType", label: "Purchase type", type: "select", options: ["TVSM", "DEALER"], required: true },
-      { name: "purchaseDealerCode", label: "Purchase dealer code", uppercase: true, maxLength: 30, showIf: { field: "purchaseType", in: ["DEALER"] }, requiredIf: { field: "purchaseType", in: ["DEALER"] } },
+      {
+        name: "purchaseDealerCode",
+        label: "Purchase dealer code",
+        uppercase: true,
+        maxLength: 30,
+        hint: "Type the code: dealer name and city fill in.",
+        showIf: { field: "purchaseType", in: ["DEALER"] },
+        requiredIf: { field: "purchaseType", in: ["DEALER"] },
+      },
       { name: "purchaseDealerName", label: "Purchase dealer name", maxLength: 120, showIf: { field: "purchaseType", in: ["DEALER"] }, requiredIf: { field: "purchaseType", in: ["DEALER"] } },
       { name: "purchaseDealerCity", label: "Purchase dealer city", maxLength: 80, showIf: { field: "purchaseType", in: ["DEALER"] }, requiredIf: { field: "purchaseType", in: ["DEALER"] } },
       { name: "tvsmInvoiceNo", label: "TVSM invoice no.", required: true, uppercase: true, maxLength: 40 },
@@ -71,11 +79,15 @@ export const rtoSections: FormSection[] = [
   },
 ];
 
+/** Dealer code -> dealer name and city (from the DMS dealers, or earlier entries). */
+export const PURCHASE_DEALER_AUTOFILL = { field: "purchaseDealerCode", source: "dealerCode" as const, map: { dealerName: "purchaseDealerName", dealerCity: "purchaseDealerCity" } };
+export const RECEIVING_DEALER_AUTOFILL = { field: "receivingDealerCode", source: "dealerCode" as const, map: { dealerName: "receivingDealerName", dealerCity: "receivingDealerLocation" } };
+
 export const transferSections: FormSection[] = [
   {
     title: "Other dealer sale",
     fields: [
-      { name: "receivingDealerCode", label: "Receiving dealer code", required: true, uppercase: true, maxLength: 30 },
+      { name: "receivingDealerCode", label: "Receiving dealer code", required: true, uppercase: true, maxLength: 30, hint: "Type the code: dealer name and city fill in." },
       { name: "receivingDealerName", label: "Receiving dealer name", required: true, maxLength: 120 },
       { name: "receivingDealerLocation", label: "Receiving dealer location", required: true, maxLength: 120 },
       { name: "dealerSaleDate", label: "Dealer sale date", type: "date", required: true, notFuture: true },

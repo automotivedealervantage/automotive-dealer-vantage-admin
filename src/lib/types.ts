@@ -42,6 +42,8 @@ export interface DepartmentPasswords {
 export interface Dealer extends BaseRecord {
   code: string;
   name: string;
+  /** city of the dealership (shown when its code is used as purchase / receiving dealer) */
+  city?: string;
   mobile: string;
   active: boolean;
 }
@@ -192,6 +194,13 @@ export interface OtherClaim extends ScopedRecord {
   activityClaim: "Yes" | "No";
   claimSent: "Yes" | "No";
   claimSentDate: string;
+  /** claim type typed by the user when the type is "Other" */
+  claimTypeOther?: string;
+  /** dispatch of the claim papers (when sent to the company) */
+  courierName?: string;
+  lrNo?: string;
+  lrDate?: string;
+  deliveryDate?: string;
   claimValue: number;
   creditValue: number;
   creditDate: string;
@@ -250,6 +259,12 @@ export interface TatRecord extends ScopedRecord {
   status: TatStatus;
   resolvedDatetime: string;
   deliveryDatetime: string;
+  /** work stopped: TAT is measured from work start to work stop */
+  stopDatetime?: string;
+  /** typed reason when the delay reason is "Other" */
+  delayReasonOther?: string;
+  /** job card this entry was sent from */
+  jobCardId?: string;
 }
 
 export interface ServiceVehicle extends ScopedRecord {
@@ -481,14 +496,36 @@ export interface JobCard extends ScopedRecord {
   accidentClaimId?: string;
 }
 
-export const EMPLOYEE_DESIGNATIONS = ["Service Advisor", "Technician", "Floor Supervisor", "Workshop Manager", "Washing", "Other"] as const;
+export const EMPLOYEE_DEPARTMENTS = ["Sales", "Service", "Finance"] as const;
+export type EmployeeDepartment = (typeof EMPLOYEE_DEPARTMENTS)[number];
+
+export const EMPLOYEE_DESIGNATIONS = ["Service Advisor", "Technician", "Floor Supervisor", "Workshop Manager", "Washing", "Sales Executive", "Sales Manager", "Finance Executive", "Accountant", "Other"] as const;
 export type EmployeeDesignation = (typeof EMPLOYEE_DESIGNATIONS)[number];
+
+/** Department a designation normally belongs to (pre-selected on the form and in imports). */
+export const DESIGNATION_DEPARTMENT: Partial<Record<EmployeeDesignation, EmployeeDepartment>> = {
+  "Service Advisor": "Service",
+  Technician: "Service",
+  "Floor Supervisor": "Service",
+  "Workshop Manager": "Service",
+  Washing: "Service",
+  "Sales Executive": "Sales",
+  "Sales Manager": "Sales",
+  "Finance Executive": "Finance",
+  Accountant: "Finance",
+};
 
 export interface Employee extends ScopedRecord {
   name: string;
+  /** auto: first 4 letters of the name + running number of the branch (DHAR01, RAVI02 ...) */
   employeeCode: string;
+  /** the running number in employeeCode */
+  codeSerial?: number;
+  department?: EmployeeDepartment;
   designation: EmployeeDesignation;
   mobile: string;
+  /** monthly salary (₹) */
+  salary?: number | null;
   active: boolean;
 }
 

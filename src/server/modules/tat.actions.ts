@@ -25,6 +25,8 @@ function data(v: FormValues) {
     startDatetime: v.startDatetime,
     tatLimitHours: num(v.tatLimitHours),
     delayReason: v.delayReason,
+    delayReasonOther: v.delayReason === "Other" ? (v.delayReasonOther ?? "").trim() : "",
+    stopDatetime: v.stopDatetime,
     remark: v.remark,
     status,
     resolvedDatetime: status === "Resolved" || status === "Closed" ? v.resolvedDatetime : "",
@@ -38,12 +40,14 @@ function checks(d: ReturnType<typeof data>): Record<string, string> {
   for (const [k, label] of [
     ["vehicleInDatetime", "Vehicle in"],
     ["startDatetime", "Work start"],
+    ["stopDatetime", "Work stop"],
     ["resolvedDatetime", "Resolved"],
     ["deliveryDatetime", "Delivered"],
   ] as const) {
     if (d[k] && d[k] > now) e[k] = `${label} time cannot be in the future.`;
   }
   if (d.startDatetime && d.startDatetime < d.vehicleInDatetime) e.startDatetime = "Work start cannot be before vehicle in.";
+  if (d.stopDatetime && d.stopDatetime < d.startDatetime) e.stopDatetime = "Work stop cannot be before work start.";
   if (d.resolvedDatetime && d.resolvedDatetime < d.startDatetime) e.resolvedDatetime = "Resolved time cannot be before work start.";
   if (d.deliveryDatetime && d.deliveryDatetime < d.vehicleInDatetime) e.deliveryDatetime = "Delivery cannot be before vehicle in.";
   if (d.deliveryDatetime && d.resolvedDatetime && d.deliveryDatetime < d.resolvedDatetime) e.deliveryDatetime = "Delivery cannot be before the resolved time.";
@@ -65,7 +69,15 @@ export async function createTatAction(_prev: ActionState, formData: FormData): P
     if (Object.keys(e).length) return fail(e);
     const { dealer, branch } = await writeScope(user, formData);
     await assertCustomerType(branch.id, d.customerType);
-    const t = await getStore().create("tat", { dealerId: dealer.id, branchId: branch.id, ...d });
+    // sent from a job card: link both, one TAT entry per job card
+    const jobCardId = String(formData.get("jobCardId") ?? "");
+    if (jobCardId) {
+      const jc = await getOwned(user, "jobCards", jobCardId);
+      if (jc.branchId !== branch.id) return { error: "The job card belongs to another branch." };
+      const existing = await getStore().list("tat", { dealerId: dealer.id, branchId: branch.id, jobCardId });
+      if (existing.length) return { error: `Job card ${jc.jobCardNo} is already in TAT Management.` };
+    }
+    const t = await getStore().create("tat", { dealerId: dealer.id, branchId: branch.id, ...d, ...(jobCardId ? { jobCardId } : {}) });
     id = t.id;
     await audit(user, "create", "TAT", t.id, `Job card ${d.jobCardNo} (${d.registrationNo}), limit ${d.tatLimitHours}h`, { dealerId: dealer.id, branchId: branch.id });
     return { ok: true };

@@ -2,7 +2,7 @@ import "server-only";
 import type { FormSection, Option } from "@/lib/forms";
 import type { SessionUser } from "@/lib/permissions";
 import type { Column, Row, Stat } from "@/lib/table";
-import { EMPLOYEE_DESIGNATIONS, type Employee, type EmployeeDesignation } from "@/lib/types";
+import { EMPLOYEE_DEPARTMENTS, EMPLOYEE_DESIGNATIONS, type Employee, type EmployeeDesignation } from "@/lib/types";
 import { loadScoped, matches, type SP } from "@/server/common";
 import { nameMaps } from "@/server/scope";
 import { getStore } from "@/server/store";
@@ -11,24 +11,52 @@ import { getStore } from "@/server/store";
  * Workshop employees of a branch. Job cards pick their service advisor and
  * technician from here, so names are spelled the same everywhere.
  */
-export const employeeSections: FormSection[] = [
-  {
-    title: "Employee",
-    fields: [
-      { name: "name", label: "Name", required: true, maxLength: 80 },
-      { name: "designation", label: "Designation", type: "select", options: EMPLOYEE_DESIGNATIONS, required: true },
-      { name: "employeeCode", label: "Employee code", uppercase: true, maxLength: 20 },
-      { name: "mobile", label: "Mobile", type: "mobile" },
-      { name: "active", label: "Status", type: "select", options: ["Active", "Inactive"], required: true, hint: "Inactive employees are no longer offered on new job cards." },
-    ],
-  },
-];
+export function employeeSections(mode: "create" | "edit"): FormSection[] {
+  return [
+    {
+      title: "Employee",
+      fields: [
+        ...(mode === "edit" ? [{ name: "employeeCode", label: "Employee code", readOnly: true, hint: "Given automatically: first 4 letters of the name + running number of the branch." }] : []),
+        { name: "name", label: "Name", required: true, maxLength: 80, hint: mode === "create" ? "The employee code is made from the name, e.g. DHARMESH → DHAR01." : undefined },
+        { name: "mobile", label: "Mobile", type: "mobile", required: true },
+        { name: "department", label: "Department", type: "select", options: EMPLOYEE_DEPARTMENTS, required: true },
+        { name: "designation", label: "Designation", type: "select", options: EMPLOYEE_DESIGNATIONS, required: true },
+      ],
+    },
+    {
+      title: "Salary & status",
+      fields: [
+        { name: "salary", label: "Monthly salary (₹)", type: "money" },
+        { name: "active", label: "Status", type: "select", options: ["Active", "Inactive"], required: true, hint: "Inactive employees are no longer offered on new job cards." },
+      ],
+    },
+  ];
+}
+
+/** Letters of the name, uppercase, first 4 (DHARMESH -> DHAR). */
+export function employeeCodePrefix(name: string): string {
+  const letters = name.toUpperCase().replace(/[^A-Z]/g, "");
+  return (letters || "EMP").slice(0, 4);
+}
+
+/** Running number already used in a branch (from codeSerial, or the digits at the end of an older code). */
+export function employeeSerial(e: Pick<Employee, "codeSerial" | "employeeCode">): number {
+  if (e.codeSerial) return e.codeSerial;
+  const m = /(\d+)$/.exec(e.employeeCode ?? "");
+  return m ? Number(m[1]) : 0;
+}
+
+export function employeeCode(name: string, serial: number): string {
+  return `${employeeCodePrefix(name)}${String(serial).padStart(2, "0")}`;
+}
 
 export const employeeColumns: Column[] = [
-  { key: "name", label: "Name", link: true },
-  { key: "designation", label: "Designation" },
-  { key: "employeeCode", label: "Code", type: "mono" },
+  { key: "employeeCode", label: "Employee code", type: "mono", link: true },
+  { key: "name", label: "Name" },
   { key: "mobile", label: "Mobile" },
+  { key: "department", label: "Department" },
+  { key: "designation", label: "Designation" },
+  { key: "salary", label: "Salary", type: "money", total: true },
   { key: "status", label: "Status", type: "badge" },
   { key: "branch", label: "Branch" },
   { key: "dealer", label: "Dealer", exportOnly: true },
@@ -38,16 +66,19 @@ export async function listEmployees(user: SessionUser, sp: SP): Promise<{ rows: 
   const [{ rows: all }, names] = await Promise.all([loadScoped(user, "employees", sp), nameMaps()]);
   const list = all
     .filter((e) => !sp.designation || e.designation === sp.designation)
+    .filter((e) => !sp.department || e.department === sp.department)
     .filter((e) => !sp.status || (sp.status === "Active") === e.active)
     .filter((e) => matches(sp.q, e.name, e.employeeCode, e.mobile))
-    .sort((a, b) => Number(b.active) - Number(a.active) || a.name.localeCompare(b.name));
+    .sort((a, b) => Number(b.active) - Number(a.active) || employeeSerial(a) - employeeSerial(b) || a.name.localeCompare(b.name));
   const rows: Row[] = list.map((e) => ({
     id: e.id,
     href: `/employees/${e.id}`,
     name: e.name,
+    department: e.department ?? "",
     designation: e.designation,
     employeeCode: e.employeeCode,
     mobile: e.mobile,
+    salary: e.salary ?? null,
     status: e.active ? "Active" : "Inactive",
     branch: names.branch.get(e.branchId) ?? "—",
     dealer: names.dealer.get(e.dealerId) ?? "—",

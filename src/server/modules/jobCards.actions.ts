@@ -14,7 +14,7 @@ import { assertCustomerType, deleteRecords, fail, getOwned, guarded, parseForm, 
 import { getStore, type DataStore } from "@/server/store";
 import { branchRecordId } from "@/server/store/paths";
 import { pickEmployee } from "./employees";
-import { jobCardSections, jobCardSeriesId } from "./jobCards";
+import { jobCardEditable, jobCardSections, jobCardSeriesId } from "./jobCards";
 
 const NUMBER_RE = /^[A-Z0-9/_.-]+$/;
 
@@ -197,9 +197,11 @@ export async function createJobCardAction(_prev: ActionState, formData: FormData
 }
 
 export async function updateJobCardAction(id: string, _prev: ActionState, formData: FormData): Promise<ActionState> {
-  return guarded(async () => {
+  let saved = "";
+  const result = await guarded(async () => {
     const user = await assertModule("jobCards");
     const j = await getOwned(user, "jobCards", id);
+    if (!jobCardEditable(user, j)) return { error: "This job card is Closed and can no longer be changed." };
     const parsed = parseForm(jobCardSections("edit"), formData);
     if ("state" in parsed) return parsed.state;
     const v = parsed.values;
@@ -219,8 +221,11 @@ export async function updateJobCardAction(id: string, _prev: ActionState, formDa
       if (makeClaim) await tx.update("jobCards", id, { accidentClaimId: await createAccidentClaim(tx, user, updated) });
       await audit(user, status !== j.status ? "status" : "update", "job card", id, `${j.jobCardNo}: ${changedFields(j, patch)}`, { dealerId: j.dealerId, branchId: j.branchId }, tx);
     });
-    return { ok: true, message: makeClaim ? "Job card saved. An accident claim was created in Accident Claim." : `Job card saved. Status: ${status}.` };
+    saved = makeClaim ? "acc" : "1";
+    return { ok: true };
   });
+  if (result.ok && saved) redirect(`/job-cards/${id}?saved=${saved}`);
+  return result;
 }
 
 export async function deleteJobCardsAction(ids: string[]): Promise<ActionState> {

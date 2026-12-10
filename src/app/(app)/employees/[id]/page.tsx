@@ -3,6 +3,7 @@ import { EntityForm } from "@/components/EntityForm";
 import { Badge, Card, PageHeader } from "@/components/ui";
 import { valuesFrom } from "@/lib/forms";
 import { requireModule } from "@/server/auth/dal";
+import { DESIGNATION_DEPARTMENT } from "@/lib/types";
 import { employeeSections } from "@/server/modules/employees";
 import { updateEmployeeAction } from "@/server/modules/employees.actions";
 import { ensureVisible, nameMaps } from "@/server/scope";
@@ -15,12 +16,14 @@ export default async function EmployeePage({ params }: { params: Promise<{ id: s
   const { id } = await params;
   const e = ensureVisible(user, await getStore().get("employees", id));
   const names = await nameMaps();
+  const sections = employeeSections("edit");
   return (
     <>
       <PageHeader
-        title={e.name}
+        title={e.employeeCode ? `${e.name} (${e.employeeCode})` : e.name}
         description={
           <>
+            {e.department ? `${e.department} · ` : ""}
             {e.designation} · <Badge value={e.active ? "Active" : "Inactive"} /> · {names.branch.get(e.branchId)} ({names.dealer.get(e.dealerId)})
           </>
         }
@@ -28,8 +31,8 @@ export default async function EmployeePage({ params }: { params: Promise<{ id: s
       />
       <Card title="Edit employee">
         <EntityForm
-          sections={employeeSections}
-          defaults={{ ...valuesFrom(employeeSections, e), active: e.active ? "Active" : "Inactive", branchId: e.branchId }}
+          sections={sections}
+          defaults={{ ...valuesFrom(sections, e), department: e.department ?? DESIGNATION_DEPARTMENT[e.designation] ?? "", active: e.active ? "Active" : "Inactive", branchId: e.branchId }}
           action={updateEmployeeAction.bind(null, e.id)}
           submitLabel="Save employee"
           cancelHref="/employees"

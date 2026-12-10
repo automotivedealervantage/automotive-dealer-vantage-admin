@@ -28,6 +28,7 @@ export function dealerSections(edit: boolean): FormSection[] {
       fields: [
         { name: "code", label: "Dealer ID (login ID)", required: true, uppercase: true, maxLength: 30, readOnly: edit, hint: edit ? "Login ID cannot be changed." : "Letters, numbers and - only." },
         { name: "name", label: "Dealer name", required: true, maxLength: 120 },
+        { name: "city", label: "City", required: true, maxLength: 80, hint: "Shown when another dealer types this Dealer ID as purchase / receiving dealer code." },
         { name: "mobile", label: "Registered mobile (for OTP reset)", type: "mobile", required: true },
         ...(edit ? [{ name: "active", label: "Status", type: "select" as const, options: ["Active", "Inactive"], required: true, hint: "Inactive dealers and all their branches cannot log in." }] : []),
       ],
@@ -63,6 +64,7 @@ export const customerTypeSections: FormSection[] = [{ fields: [{ name: "name", l
 export const dealerColumns: Column[] = [
   { key: "code", label: "Dealer ID", type: "mono", link: true },
   { key: "name", label: "Dealer name" },
+  { key: "city", label: "City" },
   { key: "mobile", label: "Mobile" },
   { key: "branches", label: "Branches", type: "number" },
   { key: "logins", label: "Department logins" },
@@ -84,7 +86,7 @@ export async function listDealers(sp: SP): Promise<Row[]> {
   const store = getStore();
   const [dealers, branches, passwords] = await Promise.all([store.list("dealers"), store.list("branches"), passwordsByAccount()]);
   return dealers
-    .filter((d) => matches(sp.q, d.code, d.name, d.mobile))
+    .filter((d) => matches(sp.q, d.code, d.name, d.city, d.mobile))
     .filter((d) => !sp.status || (sp.status === "Active") === d.active)
     .sort((a, b) => a.name.localeCompare(b.name))
     .map((d) => ({
@@ -92,6 +94,7 @@ export async function listDealers(sp: SP): Promise<Row[]> {
       href: `/admin/dealers/${d.id}`,
       code: d.code,
       name: d.name,
+      city: d.city ?? "",
       mobile: d.mobile,
       branches: branches.filter((b) => b.dealerId === d.id).length,
       logins: loginsLabel(passwords.get(d.id)),

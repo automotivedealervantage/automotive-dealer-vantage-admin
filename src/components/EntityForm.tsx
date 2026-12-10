@@ -18,15 +18,19 @@ import {
 import { accidentAmounts, autoClaimStatus, claimExtraCredit, claimPending, otherClaimView } from "@/lib/rules";
 import type { OtherClaim } from "@/lib/types";
 import { jobCardStatus } from "@/lib/wpr";
-import { lookupVehicleByFrame, type VehicleLookupKey } from "@/server/lookup.actions";
+import { lookupDealerByCode, lookupVehicleByFrame, type LookupKey } from "@/server/lookup.actions";
 import { ScopeSelects, type ScopeChoice } from "./ScopeSelects";
 
 export type CalcKind = "claim" | "otherClaim" | "accident" | "jobCard";
 
-/** Frame number lookup: fills the mapped fields from Vehicle Master / Service Tracker. */
+/**
+ * Lookup on one field that fills others: a frame number (Vehicle Master /
+ * Service Tracker) or a dealer code (dealer name and city).
+ */
 export interface AutofillConfig {
   field: string;
-  map: Partial<Record<VehicleLookupKey, string>>;
+  map: Partial<Record<LookupKey, string>>;
+  source?: "frame" | "dealerCode";
 }
 
 export interface FormScope {
@@ -278,9 +282,10 @@ export function EntityForm({
   async function runLookup(frame: string, branch: string) {
     if (!autofill) return;
     const key = `${frame}|${branch}`;
-    if (frame.replace(/\s/g, "").length < 5 || key === lastLookup.current) return;
+    const byCode = autofill.source === "dealerCode";
+    if (frame.replace(/\s/g, "").length < (byCode ? 2 : 5) || key === lastLookup.current) return;
     lastLookup.current = key;
-    const r = await lookupVehicleByFrame(frame, branch).catch(() => null);
+    const r = await (byCode ? lookupDealerByCode(frame, branch) : lookupVehicleByFrame(frame, branch)).catch(() => null);
     if (!r || lastLookup.current !== key) return;
     setLookupNote(r.message);
     if (!r.found || !r.values) return;
@@ -288,7 +293,7 @@ export function EntityForm({
     setValues((prev) => {
       const next = { ...prev };
       for (const [k, field] of Object.entries(autofill.map)) {
-        const v = found[k as VehicleLookupKey];
+        const v = found[k as LookupKey];
         if (!field || !v) continue;
         // never overwrite what the user typed; replace only empty or earlier auto-filled values
         if (!prev[field] || filled.current.has(field)) {
@@ -308,12 +313,30 @@ export function EntityForm({
 
   const ctx = useMemo<FormValues>(() => ({ ...values, branchId }), [values, branchId]);
 
+  // Sections as tabs: the user sees one category at a time instead of one long page.
+  const panels = sections
+    .map((section, i) => {
+      const fields = section.fields.filter((f) => isFieldVisible(f, ctx));
+      return { key: `s${i}`, title: section.title ?? `Part ${i + 1}`, fields, errors: fields.filter((f) => errors[f.name]).length };
+    })
+    .filter((p) => p.fields.length > 0);
+  const tabbed = panels.length > 1 && sections.every((sec) => !!sec.title);
+  const [active, setActive] = useState(0);
+  const current = Math.min(active, Math.max(panels.length - 1, 0));
+  // after a failed save, open the first tab that has something to correct
+  const [seenState, setSeenState] = useState(state);
+  if (state !== seenState) {
+    setSeenState(state);
+    const firstError = panels.findIndex((p) => p.errors > 0);
+    if (firstError >= 0) setActive(firstError);
+  }
+
   function set(name: string, v: string) {
     filled.current.delete(name);
     if (autofill && name === autofill.field) {
       setLookupNote("");
       if (lookupTimer.current) clearTimeout(lookupTimer.current);
-      if (v.length >= 10) lookupTimer.current = setTimeout(() => void runLookup(v, branchId), 600);
+      if (v.length >= (autofill.source === "dealerCode" ? 3 : 10)) lookupTimer.current = setTimeout(() => void runLookup(v, branchId), 600);
     }
     setValues((prev) => {
       const next = { ...prev, [name]: v };
@@ -377,12 +400,25 @@ export function EntityForm({
         </div>
       )}
 
-      {sections.map((section, i) => {
-        const fields = section.fields.filter((f) => isFieldVisible(f, ctx));
-        if (!fields.length) return null;
+      {tabbed && (
+        <div className="section-tabs" role="tablist" aria-label="Form sections">
+          {panels.map((p, i) => (
+            <button key={p.key} type="button" role="tab" id={`tab-${p.key}`} aria-selected={i === current} aria-controls={`panel-${p.key}`} className="section-tab" onClick={() => setActive(i)}>
+              {p.title}
+              {p.errors > 0 && (
+                <span className="tab-dot" aria-label={`${p.errors} to correct`}>
+                  {p.errors}
+                </span>
+              )}
+            </button>
+          ))}
+        </div>
+      )}
+
+      {panels.map(({ key, title, fields }, i) => {
         return (
-          <div className="form-section" key={section.title ?? i}>
-            {section.title && <div className="form-section-title">{section.title}</div>}
+          <div className="form-section" key={key} id={tabbed ? `panel-${key}` : undefined} role={tabbed ? "tabpanel" : undefined} aria-labelledby={tabbed ? `tab-${key}` : undefined} hidden={tabbed && i !== current}>
+            {title && !tabbed && <div className="form-section-title">{title}</div>}
             <div className="form-grid">
               {fields.map(fieldDef).map((f) => (
                 <FieldInput
@@ -413,6 +449,16 @@ export function EntityForm({
       {children}
 
       <div className="form-footer">
+        {tabbed && current > 0 && (
+          <button type="button" className="btn btn-ghost" onClick={() => setActive(current - 1)}>
+            ← {panels[current - 1].title}
+          </button>
+        )}
+        {tabbed && current < panels.length - 1 && (
+          <button type="button" className="btn btn-secondary" onClick={() => setActive(current + 1)}>
+            Next: {panels[current + 1].title} →
+          </button>
+        )}
         {cancelHref && (
           <Link href={cancelHref} className="btn btn-ghost">
             Cancel

@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { Attachments } from "@/components/Attachments";
 import Link from "next/link";
 import { EntityForm } from "@/components/EntityForm";
+import { SectionTabs } from "@/components/SectionTabs";
 import { Badge, Card, Details, PageHeader, SavedNotice } from "@/components/ui";
 import { todayIST } from "@/lib/dates";
 import { valuesFrom } from "@/lib/forms";
@@ -37,41 +38,67 @@ export default async function AccidentPage({ params, searchParams }: { params: P
         back={{ href: "/accident-claims", label: "Accident Claim" }}
       />
       <SavedNotice sp={sp} text="Accident claim created." />
-      <div className="stack">
-        <Card title="Amounts">
-          <Details
-            items={[
-              { label: "Estimate", value: a.estimateAmount, type: "money" },
-              { label: "Final bill", value: a.finalBillAmount, type: "money" },
-              { label: "Insurance pending", value: amt.insurancePending, type: "money" },
-              { label: "Customer pending", value: amt.customerPending, type: "money" },
-              { label: "Insurance extra", value: amt.insuranceExtra, type: "money" },
-              { label: "Customer extra", value: amt.customerExtra, type: "money" },
-              { label: "Days since intimation", value: a.intimationDate ? String(accidentDueDays(a, todayIST())) : "" },
-              { label: "Last updated", value: a.updatedAt, type: "timestamp" },
-            ]}
-          />
-          {a.jobCardId && canAccess(user, "jobCards") && (
-            <p style={{ marginTop: 12 }}>
-              Created from job card <Link href={`/job-cards/${a.jobCardId}`}>{a.jobCardNo}</Link>.
-            </p>
-          )}
-        </Card>
-        <Card title="Attachments" description="Photos and documents. Stored privately; links open only for users who can see this record.">
-          <Attachments entity="accidentClaims" recordId={a.id} files={a.attachments ?? []} enabled={cloudinaryReady()} currentUser={user.username} isSuper={user.role === "SUPER_ADMIN"} />
-        </Card>
-        <Card title="Update accident claim">
-          <EntityForm
-            sections={sections}
-            calc="accident"
-            autofill={ACCIDENT_AUTOFILL}
-            dynamicOptions={{ customerType: customerTypes }}
-            defaults={{ ...valuesFrom(sections, a), branchId: a.branchId }}
-            action={updateAccidentAction.bind(null, a.id)}
-            submitLabel="Save accident claim"
-          />
-        </Card>
-      </div>
+      <SectionTabs
+        tabs={[
+          {
+            key: "amounts",
+            label: "Amounts & status",
+            content: (
+              <>
+                <Card title="Amounts">
+                  <Details
+                    items={[
+                      { label: "Estimate", value: a.estimateAmount, type: "money" },
+                      { label: "Final bill", value: a.finalBillAmount, type: "money" },
+                      { label: "Insurance pending", value: amt.insurancePending, type: "money" },
+                      { label: "Customer pending", value: amt.customerPending, type: "money" },
+                      { label: "Insurance extra", value: amt.insuranceExtra, type: "money" },
+                      { label: "Customer extra", value: amt.customerExtra, type: "money" },
+                      { label: "Days since intimation", value: a.intimationDate ? String(accidentDueDays(a, todayIST())) : "" },
+                      { label: "Last updated", value: a.updatedAt, type: "timestamp" },
+                    ]}
+                  />
+                  {a.jobCardId && canAccess(user, "jobCards") && (
+                    <p style={{ marginTop: 12 }}>
+                      Created from job card <Link href={`/job-cards/${a.jobCardId}`}>{a.jobCardNo}</Link>.
+                    </p>
+                  )}
+                </Card>
+              </>
+            ),
+          },
+          {
+            key: "files",
+            label: "Attachments",
+            content: (
+              <>
+                <Card title="Attachments" description="Photos and documents. Stored privately; links open only for users who can see this record.">
+                  <Attachments entity="accidentClaims" recordId={a.id} files={a.attachments ?? []} enabled={cloudinaryReady()} currentUser={user.username} isSuper={user.role === "SUPER_ADMIN"} />
+                </Card>
+              </>
+            ),
+          },
+          {
+            key: "update",
+            label: "Update claim",
+            content: (
+              <>
+                <Card title="Update accident claim">
+                  <EntityForm
+                    sections={sections}
+                    calc="accident"
+                    autofill={ACCIDENT_AUTOFILL}
+                    dynamicOptions={{ customerType: customerTypes }}
+                    defaults={{ ...valuesFrom(sections, a), branchId: a.branchId }}
+                    action={updateAccidentAction.bind(null, a.id)}
+                    submitLabel="Save accident claim"
+                  />
+                </Card>
+              </>
+            ),
+          },
+        ]}
+      />
     </>
   );
 }

@@ -63,7 +63,7 @@ export async function createDealerAction(_prev: ActionState, formData: FormData)
     const loginId = normalizeCode(v.code);
     const dealer = await getStore().transaction(async (tx) => {
       if (await tx.get("credentials", loginId)) throw new RuleError("This ID is already used by another login.");
-      const created = await tx.create("dealers", { code: loginId, name: v.name, mobile: v.mobile, active: true });
+      const created = await tx.create("dealers", { code: loginId, name: v.name, city: v.city.trim(), mobile: v.mobile, active: true });
       await tx.create("credentials", { id: loginId, role: "DEALER", accountId: created.id, dealerId: created.id, branchId: "", passwords: pw.passwords, passwordHash: null });
       return created;
     });
@@ -87,13 +87,13 @@ export async function updateDealerAction(id: string, _prev: ActionState, formDat
     const credential = await credentialOf(dealer.code);
     const pw = await passwordsFrom(v, credential?.passwords);
     if ("state" in pw) return pw.state;
-    const patch = { name: v.name, mobile: v.mobile, active: v.active === "Active" };
+    const patch = { name: v.name, city: v.city.trim(), mobile: v.mobile, active: v.active === "Active" };
     await store.transaction(async (tx) => {
       await tx.update("dealers", id, patch);
       if (credential) await tx.update("credentials", credential.id, { passwords: pw.passwords });
       else await tx.create("credentials", { id: normalizeCode(dealer.code), role: "DEALER", accountId: id, dealerId: id, branchId: "", passwords: pw.passwords, passwordHash: null });
     });
-    const summary = [changedFields(dealer, { name: patch.name, mobile: patch.mobile, active: patch.active }), pw.changed.length ? `Password changed: ${pw.changed.join(", ")}` : ""].filter(Boolean).join("; ");
+    const summary = [changedFields(dealer, { name: patch.name, city: patch.city, mobile: patch.mobile, active: patch.active }), pw.changed.length ? `Password changed: ${pw.changed.join(", ")}` : ""].filter(Boolean).join("; ");
     await audit(user, "update", "dealer", id, `${dealer.code}: ${summary}`, { dealerId: id, branchId: "" });
     return { ok: true, message: patch.active ? "Dealer saved." : "Dealer saved. It is inactive: its users can no longer log in." };
   });

@@ -59,26 +59,25 @@ export function LoginForm({ notice }: { notice?: { kind: "success" | "info"; tex
       )}
 
       {TYPES.length > 1 ? (
-        <>
-          <div className="field" style={{ marginBottom: 6 }}>
-            <span className="label">Login as</span>
-          </div>
-          <div className="login-type" role="radiogroup" aria-label="Login as">
+        <div className="field" style={{ marginBottom: 12 }}>
+          <label htmlFor="loginType">Login as</label>
+          <select
+            id="loginType"
+            name="loginType"
+            className="select"
+            value={loginType}
+            onChange={(e) => {
+              setLoginType(e.target.value as LoginType);
+              setIdentity("");
+            }}
+          >
             {TYPES.map((t) => (
-              <label key={t.value}>
-                <input
-                  type="radio"
-                  name="loginType"
-                  value={t.value}
-                  checked={loginType === t.value}
-                  onChange={() => setLoginType(t.value)}
-                />
-                <Icon name={t.icon} size={20} />
+              <option key={t.value} value={t.value}>
                 {t.label}
-              </label>
+              </option>
             ))}
-          </div>
-        </>
+          </select>
+        </div>
       ) : (
         <input type="hidden" name="loginType" value={loginType} />
       )}

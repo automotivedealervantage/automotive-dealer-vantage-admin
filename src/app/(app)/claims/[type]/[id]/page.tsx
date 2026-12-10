@@ -1,11 +1,11 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { EntityForm } from "@/components/EntityForm";
+import { SectionTabs } from "@/components/SectionTabs";
 import { Badge, Card, Details, PageHeader, SavedNotice } from "@/components/ui";
-import { daysBetween, todayIST } from "@/lib/dates";
 import { valuesFrom } from "@/lib/forms";
 import { canEditClaimCore } from "@/lib/permissions";
-import { claimExtraCredit, claimPending } from "@/lib/rules";
+import { claimExtraCredit, claimPending, stageDays } from "@/lib/rules";
 import { requireModule } from "@/server/auth/dal";
 import { readSP } from "@/server/common";
 import { claimKind, claimSections } from "@/server/modules/claims";
@@ -38,31 +38,51 @@ export default async function ClaimPage({ params, searchParams }: { params: Prom
         back={{ href: `/claims/${kind.slug}`, label: kind.title }}
       />
       <SavedNotice sp={sp} text="Claim created. Add credit details below when the credit is received." />
-      <div className="stack">
-        <Card title="Summary">
-          <Details
-            items={[
-              { label: "Claim value", value: claim.claimValue, type: "money" },
-              { label: "Credit value", value: claim.creditValue, type: "money" },
-              { label: "Rejection value", value: claim.rejectionValue, type: "money" },
-              { label: "Pending value", value: pending, type: "money" },
-              { label: "Extra credit", value: claimExtraCredit(claim.claimValue, claim.creditValue, claim.rejectionValue), type: "money" },
-              { label: "Delivery", value: claim.deliveryStatus, type: "badge" },
-              { label: "Age (days)", value: claim.invoiceDate ? String(Math.max(0, daysBetween(claim.invoiceDate, claim.creditDate || todayIST()))) : "" },
-              { label: "Last updated", value: claim.updatedAt, type: "timestamp" },
-            ]}
-          />
-        </Card>
-        <Card title="Update claim" description={canCore ? undefined : "Invoice date, SAP RSO no. and claim value can only be corrected by Super Admin."}>
-          <EntityForm
-            sections={sections}
-            calc="claim"
-            defaults={{ ...valuesFrom(sections, claim), branchId: claim.branchId }}
-            action={updateClaimAction.bind(null, kind.slug, claim.id)}
-            submitLabel="Save claim"
-          />
-        </Card>
-      </div>
+      <SectionTabs
+        tabs={[
+          {
+            key: "summary",
+            label: "Summary",
+            content: (
+              <>
+                <Card title="Summary">
+                  <Details
+                    items={[
+                      { label: "Claim value", value: claim.claimValue, type: "money" },
+                      { label: "Credit value", value: claim.creditValue, type: "money" },
+                      { label: "Rejection value", value: claim.rejectionValue, type: "money" },
+                      { label: "Pending value", value: pending, type: "money" },
+                      { label: "Extra credit", value: claimExtraCredit(claim.claimValue, claim.creditValue, claim.rejectionValue), type: "money" },
+                      { label: "Delivery", value: claim.deliveryStatus, type: "badge" },
+                      { label: "Age LR → delivery (days)", value: String(stageDays(claim.lrDate, claim.deliveryDate) ?? "") },
+                      { label: "Age invoice → credit (days)", value: String(stageDays(claim.invoiceDate, claim.creditDate) ?? "") },
+                      { label: "Credit date", value: claim.creditDate, type: "date" },
+                      { label: "Last updated", value: claim.updatedAt, type: "timestamp" },
+                    ]}
+                  />
+                </Card>
+              </>
+            ),
+          },
+          {
+            key: "update",
+            label: "Update claim",
+            content: (
+              <>
+                <Card title="Update claim" description={canCore ? undefined : "Invoice date, SAP RSO no. and claim value can only be corrected by Super Admin."}>
+                  <EntityForm
+                    sections={sections}
+                    calc="claim"
+                    defaults={{ ...valuesFrom(sections, claim), branchId: claim.branchId }}
+                    action={updateClaimAction.bind(null, kind.slug, claim.id)}
+                    submitLabel="Save claim"
+                  />
+                </Card>
+              </>
+            ),
+          },
+        ]}
+      />
     </>
   );
 }

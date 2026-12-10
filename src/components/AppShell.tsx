@@ -34,6 +34,17 @@ export function AppShell({
 }) {
   const pathname = usePathname();
   const [open, setOpen] = useState(false);
+  // desktop: icon-only rail, remembered in this browser
+  const [collapsed, setCollapsed] = useState(false);
+  useEffect(() => {
+    const t = setTimeout(() => setCollapsed(localStorage.getItem("adv-sidebar") === "collapsed"), 0);
+    return () => clearTimeout(t);
+  }, []);
+  function toggleCollapsed() {
+    const next = !collapsed;
+    setCollapsed(next);
+    localStorage.setItem("adv-sidebar", next ? "collapsed" : "open");
+  }
   const hrefs = nav.flatMap((g) => g.items.map((i) => i.href));
   const current = nav.flatMap((g) => g.items).find((i) => isActive(pathname, i.href, hrefs));
 
@@ -45,7 +56,7 @@ export function AppShell({
   }, [open]);
 
   return (
-    <div className={`shell${open ? " nav-open" : ""}`}>
+    <div className={`shell${open ? " nav-open" : ""}${collapsed ? " is-collapsed" : ""}`}>
       <aside className="sidebar" aria-label="Main navigation">
         <div className="sidebar-brand">
           <Link href="/dashboard" onClick={() => setOpen(false)}>
@@ -56,19 +67,15 @@ export function AppShell({
         <nav className="sidebar-nav">
           {nav.map((g) => (
             <div className="nav-group" key={g.title}>
-              <div className="nav-group-title">{g.title}</div>
+              <div className="nav-group-title">
+                <span>{g.title}</span>
+              </div>
               {g.items.map((i) => {
                 const active = isActive(pathname, i.href, hrefs);
                 return (
-                  <Link
-                    key={i.href}
-                    href={i.href}
-                    className={`nav-link${active ? " is-active" : ""}`}
-                    aria-current={active ? "page" : undefined}
-                    onClick={() => setOpen(false)}
-                  >
-                    <Icon name={i.icon} size={17} />
-                    {i.label}
+                  <Link key={i.href} href={i.href} className={`nav-link${active ? " is-active" : ""}`} aria-current={active ? "page" : undefined} title={collapsed ? i.label : undefined} onClick={() => setOpen(false)}>
+                    <Icon name={i.icon} size={collapsed ? 19 : 17} />
+                    <span className="nav-label">{i.label}</span>
                   </Link>
                 );
               })}
@@ -87,6 +94,16 @@ export function AppShell({
         <header className="topbar">
           <button type="button" className="btn btn-ghost btn-icon menu-btn" aria-label="Open menu" aria-expanded={open} onClick={() => setOpen((v) => !v)}>
             <Icon name={open ? "close" : "menu"} size={20} />
+          </button>
+          <button
+            type="button"
+            className="btn btn-ghost btn-icon collapse-btn"
+            aria-label={collapsed ? "Expand menu" : "Collapse menu"}
+            title={collapsed ? "Expand menu" : "Collapse menu"}
+            aria-pressed={collapsed}
+            onClick={toggleCollapsed}
+          >
+            <Icon name="menu" size={20} />
           </button>
           <div className="topbar-title">
             <small>Automotive Dealer Vantage</small>

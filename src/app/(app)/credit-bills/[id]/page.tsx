@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { ActionButton } from "@/components/ActionButton";
 import { EntityForm } from "@/components/EntityForm";
+import { SectionTabs } from "@/components/SectionTabs";
 import { Badge, Card, Details, PageHeader, SavedNotice } from "@/components/ui";
 import { formatDate, formatTimestamp, todayIST } from "@/lib/dates";
 import { money } from "@/lib/format";
@@ -36,77 +37,110 @@ export default async function CreditBillPage({ params, searchParams }: { params:
         back={{ href: "/credit-bills", label: "Credit Bills" }}
       />
       <SavedNotice sp={sp} text="Credit bill created. Record payments below as they are received." />
-      <div className="stack">
-        <Card title="Balance">
-          <Details
-            items={[
-              { label: "Bill amount", value: bill.billAmount, type: "money" },
-              { label: "Received", value: v.creditAmount, type: "money" },
-              { label: "Due", value: v.dueAmount, type: "money" },
-              { label: "Cash", value: v.cashAmount, type: "money" },
-              { label: "UPI", value: v.upiAmount, type: "money" },
-              { label: "Days", value: String(v.totalDays) },
-              { label: "Bill type", value: bill.billType },
-              { label: "Invoice date", value: bill.invoiceDate, type: "date" },
-            ]}
-          />
-        </Card>
-        <div className="grid-2">
-          <Card title="Record payment">
-            {v.dueAmount > 0 ? (
-              <EntityForm sections={paymentSections} defaults={{ date: today, amount: String(v.dueAmount), mode: "Cash" }} action={addPaymentAction.bind(null, bill.id)} submitLabel="Save payment" />
-            ) : (
-              <p className="text-green fw-bold">This bill is fully credited.</p>
-            )}
-          </Card>
-          <Card title={`Payments (${bill.payments.length})`} flush>
-            <div className="table-wrap">
-              <table className="table">
-                <thead>
-                  <tr>
-                    <th>Date</th>
-                    <th>Mode</th>
-                    <th className="num">Amount</th>
-                    <th>Recorded</th>
-                    {isSuper && <th />}
-                  </tr>
-                </thead>
-                <tbody>
-                  {bill.payments.length === 0 && (
-                    <tr>
-                      <td colSpan={isSuper ? 5 : 4} className="text-mute">
-                        No payments yet.
-                      </td>
-                    </tr>
-                  )}
-                  {[...bill.payments]
-                    .sort((a, b) => b.date.localeCompare(a.date))
-                    .map((p) => (
-                      <tr key={p.id}>
-                        <td>{formatDate(p.date)}</td>
-                        <td>{p.mode}</td>
-                        <td className="num">{money(p.amount)}</td>
-                        <td>
-                          {p.recordedBy}
-                          <br />
-                          <small className="text-mute">{formatTimestamp(p.recordedAt)}</small>
-                        </td>
-                        {isSuper && (
-                          <td>
-                            <ActionButton action={removePaymentAction.bind(null, bill.id, p.id)} label="Remove" variant="ghost" confirm={`Remove the ${p.mode} payment of ${money(p.amount)}?`} />
-                          </td>
-                        )}
-                      </tr>
-                    ))}
-                </tbody>
-              </table>
-            </div>
-          </Card>
-        </div>
-        <Card title="Edit bill">
-          <EntityForm sections={creditBillSections} dynamicOptions={{ customerType: customerTypes }} defaults={{ ...valuesFrom(creditBillSections, bill), branchId: bill.branchId }} action={updateCreditBillAction.bind(null, bill.id)} submitLabel="Save bill" />
-        </Card>
-      </div>
+      <SectionTabs
+        tabs={[
+          {
+            key: "balance",
+            label: "Balance",
+            content: (
+              <>
+                <Card title="Balance">
+                  <Details
+                    items={[
+                      { label: "Bill amount", value: bill.billAmount, type: "money" },
+                      { label: "Received", value: v.creditAmount, type: "money" },
+                      { label: "Due", value: v.dueAmount, type: "money" },
+                      { label: "Cash", value: v.cashAmount, type: "money" },
+                      { label: "UPI", value: v.upiAmount, type: "money" },
+                      { label: "Days", value: String(v.totalDays) },
+                      { label: "Bill type", value: bill.billType },
+                      { label: "Invoice date", value: bill.invoiceDate, type: "date" },
+                    ]}
+                  />
+                </Card>
+              </>
+            ),
+          },
+          {
+            key: "payments",
+            label: "Payments",
+            count: bill.payments.length,
+            content: (
+              <>
+                <div className="grid-2">
+                  <Card title="Record payment">
+                    {v.dueAmount > 0 ? (
+                      <EntityForm sections={paymentSections} defaults={{ date: today, amount: String(v.dueAmount), mode: "Cash" }} action={addPaymentAction.bind(null, bill.id)} submitLabel="Save payment" />
+                    ) : (
+                      <p className="text-green fw-bold">This bill is fully credited.</p>
+                    )}
+                  </Card>
+                  <Card title={`Payments (${bill.payments.length})`} flush>
+                    <div className="table-wrap">
+                      <table className="table">
+                        <thead>
+                          <tr>
+                            <th>Date</th>
+                            <th>Mode</th>
+                            <th className="num">Amount</th>
+                            <th>Recorded</th>
+                            {isSuper && <th />}
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {bill.payments.length === 0 && (
+                            <tr>
+                              <td colSpan={isSuper ? 5 : 4} className="text-mute">
+                                No payments yet.
+                              </td>
+                            </tr>
+                          )}
+                          {[...bill.payments]
+                            .sort((a, b) => b.date.localeCompare(a.date))
+                            .map((p) => (
+                              <tr key={p.id}>
+                                <td>{formatDate(p.date)}</td>
+                                <td>{p.mode}</td>
+                                <td className="num">{money(p.amount)}</td>
+                                <td>
+                                  {p.recordedBy}
+                                  <br />
+                                  <small className="text-mute">{formatTimestamp(p.recordedAt)}</small>
+                                </td>
+                                {isSuper && (
+                                  <td>
+                                    <ActionButton action={removePaymentAction.bind(null, bill.id, p.id)} label="Remove" variant="ghost" confirm={`Remove the ${p.mode} payment of ${money(p.amount)}?`} />
+                                  </td>
+                                )}
+                              </tr>
+                            ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  </Card>
+                </div>
+              </>
+            ),
+          },
+          {
+            key: "edit",
+            label: "Edit bill",
+            content: (
+              <>
+                <Card title="Edit bill">
+                  <EntityForm
+                    sections={creditBillSections}
+                    dynamicOptions={{ customerType: customerTypes }}
+                    defaults={{ ...valuesFrom(creditBillSections, bill), branchId: bill.branchId }}
+                    action={updateCreditBillAction.bind(null, bill.id)}
+                    submitLabel="Save bill"
+                  />
+                </Card>
+              </>
+            ),
+          },
+        ]}
+      />
     </>
   );
 }

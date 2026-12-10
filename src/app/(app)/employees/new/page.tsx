@@ -15,7 +15,14 @@ export default async function NewEmployeePage() {
     <>
       <PageHeader title="New employee" back={{ href: "/employees", label: "Employees" }} />
       <Card>
-        <EntityForm sections={employeeSections} scope={scope} defaults={{ active: "Active", designation: "Technician" }} action={createEmployeeAction} submitLabel="Save employee" cancelHref="/employees" />
+        <EntityForm
+          sections={employeeSections("create")}
+          scope={scope}
+          defaults={{ active: "Active", department: "Service", designation: "Technician" }}
+          action={createEmployeeAction}
+          submitLabel="Save employee"
+          cancelHref="/employees"
+        />
       </Card>
     </>
   );

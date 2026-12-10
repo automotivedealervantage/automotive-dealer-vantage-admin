@@ -8,10 +8,12 @@ export type CellValue = string | number | boolean | null;
 export interface Row {
   id: string;
   href?: string;
+  /** Modify page; absent when the record can no longer be changed (e.g. a Closed job card) */
+  editHref?: string;
   [key: string]: CellValue | undefined;
 }
 
-export type ColumnType = "text" | "mono" | "money" | "number" | "date" | "datetime" | "timestamp" | "badge" | "days";
+export type ColumnType = "text" | "mono" | "money" | "number" | "date" | "datetime" | "timestamp" | "badge" | "days" | "actions";
 
 export interface Column {
   key: string;
@@ -27,6 +29,9 @@ export interface Column {
   screenOnly?: boolean;
   wrap?: boolean;
 }
+
+/** View / Modify buttons at the end of a row (screen only). */
+export const ACTIONS_COLUMN: Column = { key: "_actions", label: "Actions", type: "actions", screenOnly: true };
 
 export type Tone = "blue" | "green" | "orange" | "red" | "purple" | "teal" | "gray";
 

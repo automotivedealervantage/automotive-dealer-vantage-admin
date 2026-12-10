@@ -92,7 +92,15 @@ export function DataTable({
     const q = query.trim().toLowerCase();
     let list = rows;
     if (q) {
-      list = rows.filter((r) => visible.some((c) => String(r[c.key] ?? "").toLowerCase().includes(q)));
+      list = rows.filter((r) =>
+        visible.some(
+          (c) =>
+            c.type !== "actions" &&
+            String(r[c.key] ?? "")
+              .toLowerCase()
+              .includes(q),
+        ),
+      );
     }
     if (sort) list = [...list].sort((a, b) => compare(a[sort.key], b[sort.key]) * sort.dir);
     return list;
@@ -204,6 +212,7 @@ export function DataTable({
                 </th>
               )}
               {visible.map((c) => {
+                if (c.type === "actions") return <th key={c.key}>{c.label}</th>;
                 const active = sort?.key === c.key;
                 const numeric = c.type === "money" || c.type === "number" || c.type === "days";
                 return (
@@ -238,6 +247,26 @@ export function DataTable({
                   </td>
                 )}
                 {visible.map((c) => {
+                  if (c.type === "actions") {
+                    return (
+                      <td key={c.key} className="row-actions">
+                        {r.href && (
+                          <Link href={r.href} className="btn btn-secondary btn-sm">
+                            <Icon name="eye" size={14} /> View
+                          </Link>
+                        )}
+                        {r.editHref ? (
+                          <Link href={r.editHref} className="btn btn-secondary btn-sm">
+                            <Icon name="edit" size={14} /> Modify
+                          </Link>
+                        ) : (
+                          <span className="btn btn-sm btn-ghost" aria-disabled="true" title="Closed: can no longer be changed">
+                            <Icon name="lock" size={14} /> Locked
+                          </span>
+                        )}
+                      </td>
+                    );
+                  }
                   const numeric = c.type === "money" || c.type === "number" || c.type === "days";
                   const content = display(c, r[c.key]);
                   return (

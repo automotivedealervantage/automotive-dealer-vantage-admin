@@ -3,8 +3,9 @@ import { todayIST } from "@/lib/dates";
 import { isRegNo, normalizeFrame, normalizeRegNo } from "@/lib/format";
 import type { SessionUser } from "@/lib/permissions";
 import { ACCIDENT_STATUSES, autoClaimStatus, serviceDueDates, serviceType, validateAccidentShares } from "@/lib/rules";
-import type { Branch, Claim, ClaimType, Dealer, ServiceVehicle, Vehicle } from "@/lib/types";
+import { EMPLOYEE_DEPARTMENTS, EMPLOYEE_DESIGNATIONS, type Branch, type Claim, type ClaimType, type Dealer, type ServiceVehicle, type Vehicle } from "@/lib/types";
 import type { UploadKey, UploadRowResult } from "@/lib/uploads";
+import { employeeCode, employeeSerial } from "@/server/modules/employees";
 import { STOCK_LOCATIONS, syncServiceTracker } from "@/server/modules/vehicles";
 import { getStore, type DataStore } from "@/server/store";
 import { amount, code, date, mobile, required, RowError, text, type Cell, type SheetRow } from "./excel";
@@ -448,11 +449,49 @@ const service: Processor = async (rows, { dealer, branch }) => {
   return results;
 };
 
-export const PROCESSORS: Record<UploadKey, Processor> = {
-  pdi,
-  rto,
-  warranty: claimProcessor("Warranty"),
-  fsc: claimProcessor("FSC"),
-  accident,
-  service,
+// ---------------------------------------------------------------------------
+// Employees: new employees, codes in series per branch; duplicates skipped
+// ---------------------------------------------------------------------------
+
+const employees: Processor = async (rows, { dealer, branch }) => {
+  const existing = await getStore().list("employees", { branchId: branch!.id });
+  const mobiles = new Set(existing.map((e) => e.mobile).filter(Boolean));
+  const names = new Set(existing.map((e) => `${e.name.toLowerCase()}|${e.designation}`));
+  let serial = existing.reduce((m, e) => Math.max(m, employeeSerial(e)), 0);
+  const results: UploadRowResult[] = [];
+  for (const r of rows) {
+    const name = text(r.get("name"), 80).replace(/\s+/g, " ");
+    try {
+      required(name, "Name");
+      const mob = mobile(r.get("mobile"), "Mobile", { required: true });
+      const deptRaw = text(r.get("department")).toLowerCase();
+      const department = EMPLOYEE_DEPARTMENTS.find((d) => d.toLowerCase() === deptRaw);
+      if (!department) throw new RowError("Department must be Sales, Service or Finance.");
+      const desRaw = text(r.get("designation")).toLowerCase();
+      const designation = desRaw ? EMPLOYEE_DESIGNATIONS.find((d) => d.toLowerCase() === desRaw) : "Other";
+      if (!designation) throw new RowError(`Designation must be one of: ${EMPLOYEE_DESIGNATIONS.join(", ")}.`);
+      const salaryCell = r.get("salary");
+      const salary = salaryCell === null || salaryCell === undefined || String(salaryCell).trim() === "" ? null : amount(salaryCell, "Salary");
+      if (mobiles.has(mob)) {
+        results.push(ok(r.row, name, "Skipped", `Mobile ${mob} is already an employee of this branch.`));
+        continue;
+      }
+      if (names.has(`${name.toLowerCase()}|${designation}`)) {
+        results.push(ok(r.row, name, "Skipped", `A ${designation.toLowerCase()} named ${name} already exists in this branch.`));
+        continue;
+      }
+      const next = serial + 1;
+      const code = employeeCode(name, next);
+      await getStore().create("employees", { dealerId: dealer.id, branchId: branch!.id, name, mobile: mob, department, designation, salary, active: true, employeeCode: code, codeSerial: next });
+      serial = next;
+      mobiles.add(mob);
+      names.add(`${name.toLowerCase()}|${designation}`);
+      results.push(ok(r.row, name, "Added", `Employee code ${code}.`));
+    } catch (err) {
+      results.push(ok(r.row, name, "Failed", failMessage(err)));
+    }
+  }
+  return results;
 };
+
+export const PROCESSORS: Record<UploadKey, Processor> = { employees, pdi, rto, warranty: claimProcessor("Warranty"), fsc: claimProcessor("FSC"), accident, service };

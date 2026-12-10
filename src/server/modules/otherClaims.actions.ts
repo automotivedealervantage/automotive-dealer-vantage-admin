@@ -18,6 +18,14 @@ function checks(v: FormValues): Record<string, string> {
   if (num(v.creditValue) > 0 && !v.creditDate) e.creditDate = "Enter the credit date for the credit value.";
   if (v.creditDate && num(v.creditValue) <= 0) e.creditValue = "Enter the credit value for the credit date.";
   if ((num(v.creditValue) > 0 || num(v.rejectionValue) > 0) && v.claimSent !== "Yes") e.claimSent = "A claim must be sent before credit or rejection is recorded.";
+  if (v.claimSent === "Yes") {
+    if (v.lrDate && v.claimSentDate && v.lrDate < v.claimSentDate) e.lrDate = "LR date cannot be before the sent date.";
+    if (v.deliveryDate && v.lrDate && v.deliveryDate < v.lrDate) e.deliveryDate = "Delivery date cannot be before the LR date.";
+    if (v.deliveryDate && v.claimSentDate && v.deliveryDate < v.claimSentDate) e.deliveryDate = "Delivery date cannot be before the sent date.";
+  }
+  if (num(v.creditValue) + num(v.rejectionValue) > num(v.claimValue) + 0.005 && num(v.rejectionValue) > 0) {
+    e.rejectionValue = "Credit + rejection cannot be more than the claim value.";
+  }
   return e;
 }
 
@@ -30,7 +38,12 @@ function data(v: FormValues) {
     claimDepartment: v.claimDepartment as OtherClaim["claimDepartment"],
     activityClaim: v.activityClaim as "Yes" | "No",
     claimSent: v.claimSent as "Yes" | "No",
+    claimTypeOther: v.claimType === "Other" ? (v.claimTypeOther ?? "").trim() : "",
     claimSentDate: v.claimSent === "Yes" ? v.claimSentDate : "",
+    courierName: v.claimSent === "Yes" ? (v.courierName ?? "") : "",
+    lrNo: v.claimSent === "Yes" ? (v.lrNo ?? "") : "",
+    lrDate: v.claimSent === "Yes" ? (v.lrDate ?? "") : "",
+    deliveryDate: v.claimSent === "Yes" ? (v.deliveryDate ?? "") : "",
     claimValue: num(v.claimValue),
     creditValue: num(v.creditValue),
     creditDate: v.creditDate,
