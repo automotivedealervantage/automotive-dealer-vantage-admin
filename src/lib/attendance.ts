@@ -36,6 +36,9 @@ export function defaultAttendanceSettings(): BranchAttendanceSettings {
     qrEnabled: false,
     branchCanManage: false,
     branchCanSeeSalary: false,
+    shiftStart: "",
+    shiftEnd: "",
+    graceMin: 10,
     history: [],
     updatedAt: "",
     updatedBy: "",
@@ -194,6 +197,29 @@ export function attendanceState(r: AttendanceFacts | null | undefined, opts: { t
   }
   if (r.approval === "Pending") return `${r.status} (pending)`;
   return r.status;
+}
+
+/**
+ * Timing flags of a day: Late punch in / Early punch out against the branch shift
+ * (with grace), and a missing punch. Information only: salary has no late-coming
+ * deduction.
+ */
+export function timingFlags(
+  settings: Pick<BranchAttendanceSettings, "shiftStart" | "shiftEnd" | "graceMin">,
+  r: Pick<EmployeeAttendance, "punchInAt" | "punchOutAt" | "status" | "source"> | null | undefined,
+  opts: { date: string; today: string },
+): string[] {
+  if (!r) return [];
+  const flags: string[] = [];
+  const grace = settings.graceMin ?? 0;
+  const toMin = (hhmm: string) => Number(hhmm.slice(0, 2)) * 60 + Number(hhmm.slice(3, 5));
+  const inAt = istHHMM(r.punchInAt);
+  const outAt = istHHMM(r.punchOutAt);
+  if (settings.shiftStart && inAt && toMin(inAt) > toMin(settings.shiftStart) + grace) flags.push(`Late punch in (${toMin(inAt) - toMin(settings.shiftStart)} min)`);
+  if (settings.shiftEnd && outAt && toMin(outAt) < toMin(settings.shiftEnd) - grace) flags.push(`Early punch out (${toMin(settings.shiftEnd) - toMin(outAt)} min)`);
+  if (r.punchInAt && !r.punchOutAt && opts.date < opts.today) flags.push("Missing punch out");
+  if (!r.punchInAt && r.punchOutAt) flags.push("Missing punch in");
+  return flags;
 }
 
 export function sourceLabel(r: Pick<EmployeeAttendance, "source" | "approval">): string {

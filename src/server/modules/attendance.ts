@@ -9,6 +9,7 @@ import {
   isWeeklyOff,
   monthDates,
   sourceLabel,
+  timingFlags,
   verificationLabel,
   weekdayNames,
   weekdayOf,
@@ -118,6 +119,7 @@ export async function writeAttendanceAudit(
 /** "SUPERADMIN", "DLR01 (Admin)", "EMP: DHAR01" ... for entered-by / approved-by. */
 export function actorName(user: SessionUser): string {
   if (user.role === "SUPER_ADMIN") return user.username;
+  if (user.department === "EMPLOYEE_MANAGER") return `${user.displayName} (${user.username}, Employee Manager)`;
   return `${user.username}${user.department ? ` (${user.department.charAt(0)}${user.department.slice(1).toLowerCase()})` : ""}`;
 }
 
@@ -134,6 +136,7 @@ export const registerColumns: Column[] = [
   { key: "punchOut", label: "Punch out" },
   { key: "hours", label: "Working hours" },
   { key: "state", label: "Attendance status", type: "badge" },
+  { key: "timing", label: "Late / early / missing", wrap: true },
   { key: "verification", label: "Verification" },
   { key: "source", label: "Source" },
   { key: "branch", label: "Branch" },
@@ -179,6 +182,7 @@ export async function dayRegister(user: SessionUser, sp: SP): Promise<{ rows: Ro
       punchOut: r?.punchOutAt ? istTime(r.punchOutAt) : "—",
       hours: formatMinutes(r?.durationMin),
       state: !r && offToday(e.branchId) ? "Weekly Off" : attendanceState(r, { today, date }),
+      timing: timingFlags(attendanceSettingsOf(branches.get(e.branchId)), r, { date, today }).join(" · "),
       verification: r ? verificationLabel(r) : "—",
       source: r ? sourceLabel(r) + (r.pendingChange ? " · correction pending" : "") : "—",
       note: r ? [r.reviewNote, r.reason, r.rejectReason].filter(Boolean).join(" · ") : "",
@@ -199,6 +203,8 @@ export async function dayRegister(user: SessionUser, sp: SP): Promise<{ rows: Ro
     { label: "Not marked", value: String(n("Not marked") + n("Missing punch out")), tone: "gray", sub: n("Missing punch out") ? `${n("Missing punch out")} missing punch out` : "needs manager entry" },
     { label: "Pending approval", value: String(pending), tone: "teal", href: "/attendance/approvals" },
   ];
+  const late = list.filter((x) => timingFlags(attendanceSettingsOf(branches.get(x.e.branchId)), x.r, { date, today }).some((f) => f.startsWith("Late") || f.startsWith("Early"))).length;
+  if (late) stats.push({ label: "Late in / early out", value: String(late), tone: "orange", sub: "against the shift timing" });
   return { rows, stats, date };
 }
 
@@ -334,6 +340,7 @@ export const employeeMonthColumns: Column[] = [
   { key: "punchOut", label: "Punch out" },
   { key: "hours", label: "Working hours" },
   { key: "state", label: "Attendance status", type: "badge" },
+  { key: "timing", label: "Late / early / missing", wrap: true },
   { key: "verification", label: "Verification" },
   { key: "source", label: "Source" },
   { key: "note", label: "Note", wrap: true },
@@ -347,7 +354,8 @@ export async function employeeMonth(user: SessionUser, employeeId: string, month
   const today = todayIST();
   const [records, branch] = await Promise.all([store.list("attendance", { branchId: e.branchId, employeeId: e.id, month }), store.get("branches", e.branchId)]);
   const byDate = new Map(records.map((r) => [r.date, r]));
-  const rules = attendanceSettingsOf(branch).weeklyOff;
+  const settings = attendanceSettingsOf(branch);
+  const rules = settings.weeklyOff;
   const rows: Row[] = monthDates(month)
     .filter((d) => d <= today)
     .map((date) => {
@@ -363,6 +371,7 @@ export async function employeeMonth(user: SessionUser, employeeId: string, month
         punchOut: r?.punchOutAt ? istTime(r.punchOutAt) : "—",
         hours: formatMinutes(r?.durationMin),
         state,
+        timing: timingFlags(settings, r, { date, today }).join(" · "),
         verification: r ? verificationLabel(r) : "—",
         source: r ? sourceLabel(r) + (r.pendingChange ? " · correction pending" : "") : "—",
         note: r ? [r.reviewNote, r.reason, r.rejectReason ? `Rejected: ${r.rejectReason}` : ""].filter(Boolean).join(" · ") : "",

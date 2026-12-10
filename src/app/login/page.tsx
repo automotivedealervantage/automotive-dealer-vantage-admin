@@ -26,7 +26,7 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
           <p className="kicker">{isAdmin ? "Super Admin panel" : "Secure portal"}</p>
           <h2>Welcome Back</h2>
           <p className="sub">{isAdmin ? "Manage all dealers, branches and their logins" : "Sign in to your dealership workspace"}</p>
-          <LoginForm notice={notice} />
+          <LoginForm notice={notice} initialRole={sp.role} />
           {website && (
             <p style={{ textAlign: "center", marginTop: 16, fontSize: 12.5 }}>
               <a href={website}>← Back to website</a>

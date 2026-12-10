@@ -1,16 +1,17 @@
 import type { Metadata } from "next";
 import { ActionButton } from "@/components/ActionButton";
 import { EmployeeLoginForm } from "@/components/attendance/EmployeeLoginForm";
+import { ManagerAccessForm } from "@/components/attendance/ManagerAccessForm";
 import { EntityForm } from "@/components/EntityForm";
 import { SectionTabs } from "@/components/SectionTabs";
 import { Badge, ButtonLink, Card, Details, PageHeader } from "@/components/ui";
 import { valuesFrom } from "@/lib/forms";
-import { canAccess } from "@/lib/permissions";
+import { canAccess, canGrantManager } from "@/lib/permissions";
 import { requireModule } from "@/server/auth/dal";
 import { DESIGNATION_DEPARTMENT } from "@/lib/types";
 import { canSeeSalary, employeeSections } from "@/server/modules/employees";
 import { updateEmployeeAction } from "@/server/modules/employees.actions";
-import { endEmployeeSessionsAction, removeEmployeePasswordAction, setEmployeePasswordAction, setMobilePasswordAction } from "@/server/modules/employeeLogin.actions";
+import { endEmployeeSessionsAction, removeEmployeePasswordAction, saveManagerAccessAction, setEmployeePasswordAction, setMobilePasswordAction } from "@/server/modules/employeeLogin.actions";
 import { ensureVisible, nameMaps } from "@/server/scope";
 import { getStore } from "@/server/store";
 
@@ -26,6 +27,11 @@ export default async function EmployeePage({ params }: { params: Promise<{ id: s
   const loginDoc = manage && e.employeeCode ? await getStore().get("employeeLogins", e.employeeCode) : null;
   const login = loginDoc && loginDoc.employeeId === e.id ? loginDoc : null;
   const hasPassword = !!login?.passwordHash;
+  const grant = canGrantManager(user);
+  // login controls of a manager (or one's own) are for the dealer Admin / Super Admin only
+  const loginLocked = !grant && (user.managerEmployeeId === e.id || !!e.managerAccess?.branchIds.length);
+  const dealerBranches = grant ? (await getStore().list("branches", { dealerId: e.dealerId })).filter((b) => b.active).sort((a, b) => a.name.localeCompare(b.name)) : [];
+  const managerBranches = (e.managerAccess?.branchIds ?? []).map((id) => names.branch.get(id) ?? id).join(", ");
   return (
     <>
       <PageHeader
@@ -79,9 +85,14 @@ export default async function EmployeePage({ params }: { params: Promise<{ id: s
                       { label: "Set by", value: login?.passwordSetBy || "—" },
                       { label: "Last login", value: login?.lastLoginAt || "", type: "timestamp" },
                       { label: "Status", value: e.active ? "Active (can log in)" : "Inactive (cannot log in or punch)" },
+                      { label: "Roles", value: e.managerAccess?.branchIds.length ? `Employee Management + Employee Manager (${managerBranches}${e.managerAccess.payroll ? ", payroll" : ""})` : "Employee Management" },
                     ]}
                   />
                 </div>
+                {loginLocked ? (
+                  <p className="text-mute">Only the dealer Admin or Super Admin can change this login.</p>
+                ) : (
+                  <>
                 <EmployeeLoginForm action={setEmployeePasswordAction.bind(null, e.id)} hasPassword={hasPassword} />
                 <div style={{ display: "flex", gap: 8, flexWrap: "wrap", padding: "8px 0" }}>
                   <ActionButton
@@ -96,6 +107,30 @@ export default async function EmployeePage({ params }: { params: Promise<{ id: s
                     <ActionButton action={endEmployeeSessionsAction.bind(null, e.id)} label="Sign out on all devices" icon="logout" />
                     <ActionButton action={removeEmployeePasswordAction.bind(null, e.id)} label="Remove app login" icon="trash" variant="danger" confirm="Remove this employee's app password? They will not be able to log in until a new one is set." />
                   </div>
+                )}
+                  </>
+                )}
+              </Card>
+            ),
+          },
+          grant && {
+            key: "manager",
+            label: "Employee Manager",
+            content: (
+              <Card
+                title="Employee Manager role"
+                description={`With this role ${e.name} logs in as EMPLOYEE MANAGER (Dealer ID, branch, Employee ID ${e.employeeCode || "—"} and their own password) and sees only the branches ticked here. Payroll is given separately.`}
+              >
+                {!hasPassword && <p className="text-mute">Set a login password first (Employee login tab): the manager uses the same password.</p>}
+                <ManagerAccessForm
+                  action={saveManagerAccessAction.bind(null, e.id)}
+                  branches={dealerBranches.map((b) => ({ id: b.id, label: `${b.name} (${b.code})` }))}
+                  current={e.managerAccess?.branchIds.length ? { branchIds: e.managerAccess.branchIds, payroll: e.managerAccess.payroll } : null}
+                />
+                {e.managerAccess?.grantedBy && (
+                  <p className="text-mute" style={{ marginTop: 8 }}>
+                    Last changed by {e.managerAccess.grantedBy}.
+                  </p>
                 )}
               </Card>
             ),

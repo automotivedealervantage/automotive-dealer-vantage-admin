@@ -122,11 +122,21 @@ export const payrollColumns: Column[] = [
   { key: "deduction", label: "Deduction", type: "money" },
   { key: "net", label: "Net salary", type: "money" },
   { key: "status", label: "Status", type: "badge" },
+  { key: "payment", label: "Payment", type: "badge" },
   { key: "problems", label: "To resolve", wrap: true },
   { key: "weeklyOff", label: "Weekly off days", type: "number", exportOnly: true },
   { key: "notJoined", label: "Days before joining", type: "number", exportOnly: true },
   { key: "finalizedBy", label: "Finalised by", exportOnly: true },
+  { key: "finalizedAt", label: "Finalised at", type: "timestamp", exportOnly: true },
+  { key: "paidOn", label: "Paid on", type: "date", exportOnly: true },
+  { key: "paymentMode", label: "Payment mode", exportOnly: true },
+  { key: "paymentRef", label: "Payment reference", exportOnly: true },
 ];
+
+/** Payment state of a final slip ("Unpaid" for older slips without one). */
+export function slipPayment(s: Pick<SalarySlip, "paymentStatus"> | null | undefined): "Paid" | "Unpaid" {
+  return s?.paymentStatus === "Paid" ? "Paid" : "Unpaid";
+}
 
 export interface PayrollView {
   branch: Branch | null;
@@ -134,6 +144,8 @@ export interface PayrollView {
   rows: Row[];
   stats: Stat[];
   readyIds: string[];
+  /** employees whose final slip is not paid yet */
+  unpaidIds?: string[];
   problem?: string;
 }
 
@@ -171,6 +183,11 @@ export async function payrollView(user: SessionUser, sp: SP): Promise<PayrollVie
       weeklyOff: s ? s.weeklyOffDays : calc!.weeklyOffDays,
       notJoined: s ? s.notJoinedDays : calc!.notJoinedDays,
       finalizedBy: s ? s.finalizedBy : "",
+      finalizedAt: s ? s.finalizedAt : "",
+      payment: s ? slipPayment(s) : "",
+      paidOn: s?.paidOn ?? "",
+      paymentMode: s?.paymentMode ?? "",
+      paymentRef: s?.paymentRef ?? "",
     };
   });
   const n = (st: string) => rows.filter((r) => String(r.status).startsWith(st)).length;
@@ -181,5 +198,40 @@ export async function payrollView(user: SessionUser, sp: SP): Promise<PayrollVie
     { label: "Needs attention", value: String(n("Needs attention")), tone: "orange", sub: "unmarked / pending dates or no salary" },
     { label: "Final slips", value: String(n("Final")), tone: "teal", sub: `net ₹ ${finalNet.toLocaleString("en-IN", { maximumFractionDigits: 2 })}` },
   ];
-  return { branch, month, rows, stats, readyIds: rows.filter((r) => r.status === "Ready" || r.status === "Reopened – ready").map((r) => r.id) };
+  const unpaid = rows.filter((r) => r.status === "Final" && r.payment !== "Paid").length;
+  if (n("Final")) stats.push({ label: "Paid", value: `${n("Final") - unpaid} / ${n("Final")}`, tone: unpaid ? "orange" : "green", sub: unpaid ? `${unpaid} final slip(s) not paid yet` : "all final slips paid" });
+  return {
+    branch,
+    month,
+    rows,
+    stats,
+    readyIds: rows.filter((r) => r.status === "Ready" || r.status === "Reopened – ready").map((r) => r.id),
+    unpaidIds: rows.filter((r) => r.status === "Final" && r.payment !== "Paid").map((r) => r.id),
+  };
+}
+
+export interface PayrollMonth {
+  month: string;
+  slips: number;
+  net: number;
+  paid: number;
+  unpaidNet: number;
+  lastFinalized: string;
+}
+
+/** Payroll history of a branch: final slips per month, newest first (previous months' payroll). */
+export async function payrollHistory(user: SessionUser, branch: Branch): Promise<PayrollMonth[]> {
+  if (!userCanSee(user, { dealerId: branch.dealerId, branchId: branch.id })) return [];
+  const slips = (await getStore().list("salarySlips", { branchId: branch.id })).filter((s) => s.status === "Final");
+  const byMonth = new Map<string, PayrollMonth>();
+  for (const s of slips) {
+    const m = byMonth.get(s.month) ?? { month: s.month, slips: 0, net: 0, paid: 0, unpaidNet: 0, lastFinalized: "" };
+    m.slips++;
+    m.net += s.netSalary;
+    if (slipPayment(s) === "Paid") m.paid++;
+    else m.unpaidNet += s.netSalary;
+    if (s.finalizedAt > m.lastFinalized) m.lastFinalized = s.finalizedAt;
+    byMonth.set(s.month, m);
+  }
+  return [...byMonth.values()].sort((a, b) => b.month.localeCompare(a.month)).slice(0, 36);
 }

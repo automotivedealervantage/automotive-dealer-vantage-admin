@@ -81,6 +81,8 @@ export async function updateEmployeeAction(id: string, _prev: ActionState, formD
   return guarded(async () => {
     const user = await assertModule("employees");
     const e = await getOwned(user, "employees", id);
+    // an Employee Manager cannot change their own record (salary, status ...)
+    if (user.managerEmployeeId === e.id) return { error: "You cannot change your own employee record. Ask the dealer Admin." };
     const salary = canSeeSalary(user);
     const parsed = parseForm(employeeSections("edit", { salary }), formData);
     if ("state" in parsed) return parsed.state;

@@ -7,8 +7,9 @@ import { monthName, weekdayNames, weeklyOffRuleOn } from "@/lib/attendance";
 import { todayIST } from "@/lib/dates";
 import { requireModule } from "@/server/auth/dal";
 import { formScope, readSP } from "@/server/common";
-import { payrollColumns, payrollView } from "@/server/modules/payroll";
-import { finalizeSalaryAction } from "@/server/modules/payroll.actions";
+import { payrollColumns, payrollHistory, payrollView } from "@/server/modules/payroll";
+import { finalizeSalaryAction, markSalaryPaidAction } from "@/server/modules/payroll.actions";
+import { money } from "@/lib/format";
 import { attendanceSettingsOf } from "@/lib/attendance";
 
 export const metadata: Metadata = { title: "Salary / Payroll" };
@@ -20,6 +21,8 @@ export default async function PayrollPage({ searchParams }: { searchParams: Prom
   const { branch, month } = view;
   const complete = month < todayIST().slice(0, 7);
   const finalize = branch ? finalizeSalaryAction.bind(null, branch.id, month) : null;
+  const markPaid = branch ? markSalaryPaidAction.bind(null, branch.id, month) : null;
+  const history = branch ? await payrollHistory(user, branch) : [];
   const settings = branch ? attendanceSettingsOf(branch) : null;
   const rule = settings ? weeklyOffRuleOn(settings.weeklyOff, `${month}-01`) : null;
   return (
@@ -63,11 +66,44 @@ export default async function PayrollPage({ searchParams }: { searchParams: Prom
             <DataTable
               columns={payrollColumns}
               rows={view.rows}
-              bulkActions={complete && finalize ? [{ label: "Finalise selected", action: finalize, icon: "lock", confirm: `Finalise {n} selected salary slip(s) for ${monthName(month)}?` }] : []}
+              bulkActions={[
+                ...(complete && finalize ? [{ label: "Finalise selected", action: finalize, icon: "lock", confirm: `Finalise {n} selected salary slip(s) for ${monthName(month)}?` }] : []),
+                ...(markPaid && (view.unpaidIds?.length ?? 0) > 0
+                  ? [{ label: "Mark selected as paid", action: markPaid, icon: "check", confirm: `Mark the final salary of {n} selected employee(s) for ${monthName(month)} as paid today by bank transfer? Open a slip to set another date, mode or reference.` }]
+                  : []),
+              ]}
               emptyText="No employees in this branch for the month."
               initialPageSize={50}
             />
           </Card>
+          {history.length > 0 && (
+            <Card title="Payroll history" description={`${branch!.name}: final salary slips by month. Choose a month above to open it.`} flush>
+              <DataTable
+                columns={[
+                  { key: "monthLabel", label: "Salary month", link: true },
+                  { key: "slips", label: "Final slips", type: "number" },
+                  { key: "net", label: "Total net salary", type: "money" },
+                  { key: "paid", label: "Paid" },
+                  { key: "unpaidNet", label: "Not paid yet", type: "money" },
+                  { key: "lastFinalized", label: "Last finalised", type: "timestamp" },
+                ]}
+                rows={history.map((h) => ({
+                  id: h.month,
+                  href: `/payroll${queryString({ ...sp, branch: branch!.id, month: h.month })}`,
+                  monthLabel: monthName(h.month),
+                  slips: h.slips,
+                  net: h.net,
+                  paid: `${h.paid} / ${h.slips}`,
+                  unpaidNet: h.unpaidNet,
+                  lastFinalized: h.lastFinalized,
+                }))}
+                emptyText="No final payroll yet."
+              />
+              <p className="text-mute" style={{ padding: "8px 14px", margin: 0 }}>
+                Total net of the listed months: {money(history.reduce((a, h) => a + h.net, 0))}
+              </p>
+            </Card>
+          )}
         </>
       )}
     </>

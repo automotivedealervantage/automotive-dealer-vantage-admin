@@ -21,7 +21,15 @@
  *                         ADMIN only when allowed: salary visibility is separate)
  *   - attendanceSettings  weekly off, GPS / QR, branch permissions (dealer ADMIN)
  *   - attendanceQr        branch QR screen for punching (any dealer / branch login)
- * Employees themselves never get a DMS session: the employee app has its own.
+ *
+ * EMPLOYEE MANAGER (department EMPLOYEE_MANAGER): an employee given manager
+ * access by the dealer Admin / Super Admin, logged in for one of the branches
+ * assigned to them (session scoped like a branch login). Employees, team
+ * attendance, corrections / approvals, and payroll when that manager has the
+ * payroll permission. Nothing else of the DMS.
+ *
+ * EMPLOYEE MANAGEMENT (employee self-service) never gets a DMS session: the
+ * employee app (/staff) has its own session and shows only the employee's own data.
  *
  * This file is pure so both the server (enforcement) and the sidebar
  * (visibility) use the same rules. Server checks are the source of truth.
@@ -45,6 +53,12 @@ export interface SessionUser {
    * fresh from the branch record on every request (never from the cookie).
    */
   grants?: { manageAttendance: boolean; salary: boolean };
+  /** EMPLOYEE MANAGER logins: the manager's own employee record */
+  managerEmployeeId?: string;
+  /** EMPLOYEE MANAGER logins: employee login version when the session was issued (password change ends it) */
+  sv?: number;
+  /** EMPLOYEE MANAGER logins: still on the temporary password (read fresh, never from the cookie) */
+  mustChange?: boolean;
 }
 
 export type ModuleKey =
@@ -106,10 +120,18 @@ const SERVICE_MODULES: ModuleKey[] = [
 
 const ADMIN_MODULES: ModuleKey[] = Array.from(new Set<ModuleKey>([...SALES_MODULES, ...SERVICE_MODULES]));
 
+const MANAGER_MODULES: ModuleKey[] = ["employees", "attendance", "attendanceManage", "attendanceQr"];
+
 export function canAccess(user: SessionUser | null, module: ModuleKey): boolean {
   if (!user || !roleAllowedHere(user.role)) return false;
   if (user.role === "SUPER_ADMIN") return true;
   if (module === "adminSetup" || module === "auditLog") return false;
+  if (user.department === "EMPLOYEE_MANAGER") {
+    // a manager session is always one branch, with the permissions given to that manager
+    if (user.role !== "BRANCH" || !user.managerEmployeeId) return false;
+    if (module === "payroll") return !!user.grants?.salary;
+    return MANAGER_MODULES.includes(module);
+  }
   if (module === "attendanceQr") return true;
   if (module === "attendance" || module === "attendanceManage" || module === "payroll" || module === "attendanceSettings") {
     if (user.department !== "ADMIN") return false;
@@ -151,8 +173,12 @@ export function otherClaimDepartmentFilter(user: SessionUser): "Sales" | "Servic
   return null;
 }
 
+/** Who may give an employee the EMPLOYEE MANAGER role: Super Admin and the dealer's Admin login. */
+export const canGrantManager = (u: SessionUser | null) => !!u && (u.role === "SUPER_ADMIN" || (u.role === "DEALER" && u.department === "ADMIN"));
+
 export function roleLabel(user: SessionUser): string {
   if (user.role === "SUPER_ADMIN") return "Super Admin";
+  if (user.department === "EMPLOYEE_MANAGER") return `Employee Manager · ${user.branchName ?? ""}`;
   const dept = user.department ? ` · ${user.department.charAt(0)}${user.department.slice(1).toLowerCase()}` : "";
   return `${user.role === "DEALER" ? "Dealer" : "Branch"}${dept}`;
 }

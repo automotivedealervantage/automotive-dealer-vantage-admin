@@ -1,7 +1,7 @@
 "use server";
 
 import type { ActionState } from "@/lib/action-state";
-import { attendanceSettingsOf, weekdayNames, weeklyOffRuleOn } from "@/lib/attendance";
+import { attendanceSettingsOf, HHMM_RE, weekdayNames, weeklyOffRuleOn } from "@/lib/attendance";
 import { isValidDate, todayIST } from "@/lib/dates";
 import type { BranchAttendanceSettings } from "@/lib/types";
 import { assertModule } from "@/server/auth/dal";
@@ -58,6 +58,13 @@ export async function saveAttendanceSettingsAction(branchId: string, _prev: Acti
     if (radiusM === null || Number.isNaN(radiusM)) fieldErrors.radiusM = "Enter a radius between 20 and 5000 metres.";
     if (maxAccuracyM === null || Number.isNaN(maxAccuracyM)) fieldErrors.maxAccuracyM = "Enter an accuracy limit between 10 and 1000 metres.";
     const outsidePolicy = formData.get("outsidePolicy") === "reject" ? "reject" : "review";
+    const shiftStart = String(formData.get("shiftStart") ?? "").trim();
+    const shiftEnd = String(formData.get("shiftEnd") ?? "").trim();
+    const graceMin = numberIn(formData.get("graceMin") || "0", 0, 120);
+    if (shiftStart && !HHMM_RE.test(shiftStart)) fieldErrors.shiftStart = "Enter a time like 09:30.";
+    if (shiftEnd && !HHMM_RE.test(shiftEnd)) fieldErrors.shiftEnd = "Enter a time like 18:30.";
+    if (shiftStart && shiftEnd && shiftEnd <= shiftStart) fieldErrors.shiftEnd = "Must be after the shift start.";
+    if (graceMin === null || Number.isNaN(graceMin)) fieldErrors.graceMin = "Enter 0 to 120 minutes.";
     if (Object.keys(fieldErrors).length) return { error: "Please correct the highlighted fields.", fieldErrors };
 
     const now = new Date().toISOString();
@@ -83,6 +90,9 @@ export async function saveAttendanceSettingsAction(branchId: string, _prev: Acti
       qrEnabled: yes(formData.get("qrEnabled")),
       branchCanManage: yes(formData.get("branchCanManage")),
       branchCanSeeSalary: yes(formData.get("branchCanSeeSalary")),
+      shiftStart,
+      shiftEnd,
+      graceMin: graceMin!,
       updatedAt: now,
       updatedBy: by,
     };
@@ -98,6 +108,9 @@ export async function saveAttendanceSettingsAction(branchId: string, _prev: Acti
     label("qrEnabled", "Branch QR");
     label("branchCanManage", "Branch may enter / approve manual attendance");
     label("branchCanSeeSalary", "Branch may see salary");
+    label("shiftStart", "Shift start");
+    label("shiftEnd", "Shift end");
+    label("graceMin", "Grace (minutes)");
     if (!changes.length) return { ok: true, message: "No changes." };
     next.history = [...current.history, { at: now, by, summary: changes.join("; ") }].slice(-200);
     await store.update("branches", branch.id, { attendance: next });

@@ -16,6 +16,9 @@ export interface SettingsDefaults {
   qrEnabled: boolean;
   branchCanManage: boolean;
   branchCanSeeSalary: boolean;
+  shiftStart: string;
+  shiftEnd: string;
+  graceMin: string;
 }
 
 function Check({ name, label, defaultChecked, hint }: { name: string; label: string; defaultChecked: boolean; hint?: string }) {
@@ -73,6 +76,27 @@ export function AttendanceSettingsForm({ action, defaults }: { action: (prev: Ac
             <input id="as-eff" name="effectiveFrom" type="date" className="input" defaultValue={defaults.effectiveFrom} />
             <span className="field-hint">A change applies from this date; earlier dates keep the old weekly off. Final salary slips are never changed.</span>
             {err("effectiveFrom")}
+          </div>
+        </div>
+      </div>
+      <div className="form-section">
+        <div className="form-section-title">Shift timing (only to show Late punch in / Early punch out; no salary deduction)</div>
+        <div className="form-grid">
+          <div className={`field${errors.shiftStart ? " field-error" : ""}`}>
+            <label htmlFor="as-ss">Shift start</label>
+            <input id="as-ss" name="shiftStart" type="time" className="input" defaultValue={defaults.shiftStart} />
+            {err("shiftStart")}
+          </div>
+          <div className={`field${errors.shiftEnd ? " field-error" : ""}`}>
+            <label htmlFor="as-se">Shift end</label>
+            <input id="as-se" name="shiftEnd" type="time" className="input" defaultValue={defaults.shiftEnd} />
+            {err("shiftEnd")}
+          </div>
+          <div className={`field${errors.graceMin ? " field-error" : ""}`}>
+            <label htmlFor="as-gr">Grace (minutes)</label>
+            <input id="as-gr" name="graceMin" className="input" inputMode="numeric" defaultValue={defaults.graceMin} />
+            <span className="field-hint">Leave the times empty to turn the flags off.</span>
+            {err("graceMin")}
           </div>
         </div>
       </div>

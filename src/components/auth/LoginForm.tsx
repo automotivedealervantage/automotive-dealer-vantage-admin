@@ -5,51 +5,82 @@ import { useActionState, useEffect, useRef, useState, useTransition, type FormEv
 import { initialActionState, type ActionState } from "@/lib/action-state";
 import { APP_ROLES } from "@/lib/app";
 import { employeeLogin } from "@/lib/employeeLogin";
-import { loginAction, lookupIdentity } from "@/server/auth/actions";
+import { loginAction, loginBranches, lookupIdentity } from "@/server/auth/actions";
 import { Icon } from "../Icon";
 
-type LoginType = "SUPER_ADMIN" | "DEALER" | "BRANCH" | "EMPLOYEE";
+type LoginType = "SUPER_ADMIN" | "DEALER" | "BRANCH";
 
 const ALL_TYPES: { value: LoginType; label: string; icon: string; idLabel: string }[] = [
   { value: "SUPER_ADMIN", label: "Super Admin", icon: "lock", idLabel: "Super Admin ID" },
   { value: "DEALER", label: "Dealer", icon: "building", idLabel: "Dealer ID" },
   { value: "BRANCH", label: "Branch", icon: "pin", idLabel: "Branch ID" },
-  { value: "EMPLOYEE", label: "Employee", icon: "user", idLabel: "Employee ID" },
 ];
-// Only the logins this app serves (website: Dealer + Branch + Employee, admin app: Super Admin).
-const TYPES = ALL_TYPES.filter((t) => (t.value === "EMPLOYEE" ? !!employeeLogin : (APP_ROLES as readonly string[]).includes(t.value)));
+// Only the logins this app serves (website: Dealer + Branch, admin app: Super Admin).
+const TYPES = ALL_TYPES.filter((t) => APP_ROLES.includes(t.value));
+
+/**
+ * Roles of a dealer / branch login. SALES, SERVICE and ADMIN are the existing
+ * department logins (Dealer / Branch ID + department password). The two
+ * employee roles sign in with a person's own Employee ID inside the chosen
+ * dealer + branch: EMPLOYEE MANAGEMENT opens the employee's self-service app,
+ * EMPLOYEE MANAGER the team attendance & payroll screens.
+ */
+type RoleValue = "SALES" | "SERVICE" | "ADMIN" | "EMPLOYEE" | "EMPLOYEE_MANAGER";
+const ROLES: { value: RoleValue; label: string }[] = [
+  { value: "SALES", label: "Sales" },
+  { value: "SERVICE", label: "Service" },
+  { value: "ADMIN", label: "Admin" },
+  ...(employeeLogin ? [{ value: "EMPLOYEE" as const, label: "Employee Management" }] : []),
+  { value: "EMPLOYEE_MANAGER", label: "Employee Manager" },
+];
+const isEmployeeRole = (r: RoleValue) => r === "EMPLOYEE" || r === "EMPLOYEE_MANAGER";
 
 const noEmployeeLogin = async (): Promise<ActionState> => ({ error: "This login is not available here." });
 
-export function LoginForm({ notice }: { notice?: { kind: "success" | "info"; text: string } }) {
+export function LoginForm({ notice, initialRole }: { notice?: { kind: "success" | "info"; text: string }; initialRole?: string }) {
   const [dmsState, formAction] = useActionState(loginAction, initialActionState);
-  // employees sign in to the attendance app (Employee ID + password); it opens /staff
+  // EMPLOYEE MANAGEMENT signs in to the employee app (its own session), which opens /staff
   const [employeeState, employeeAction] = useActionState(employeeLogin ?? noEmployeeLogin, initialActionState);
   const [pending, startTransition] = useTransition();
   const [loginType, setLoginType] = useState<LoginType>(TYPES[0].value);
   const [username, setUsername] = useState("");
   const [identity, setIdentity] = useState<string>("");
+  const [role, setRole] = useState<RoleValue>(ROLES.some((r) => r.value === initialRole) ? (initialRole as RoleValue) : "SERVICE");
+  const [branches, setBranches] = useState<{ id: string; label: string }[]>([]);
+  const [branchId, setBranchId] = useState("");
   const [showPw, setShowPw] = useState(false);
   const lookupSeq = useRef(0);
+
+  const employeeRole = loginType !== "SUPER_ADMIN" && isEmployeeRole(role);
 
   useEffect(() => {
     const id = username.trim();
     const seq = ++lookupSeq.current;
-    // no name lookup for employees: an Employee ID should not reveal who it belongs to
-    if (id.length < 3 || loginType === "EMPLOYEE") {
-      const t = setTimeout(() => seq === lookupSeq.current && setIdentity(""), 0);
+    if (id.length < 3) {
+      const t = setTimeout(() => {
+        if (seq !== lookupSeq.current) return;
+        setIdentity("");
+        setBranches([]);
+        setBranchId("");
+      }, 0);
       return () => clearTimeout(t);
     }
     const t = setTimeout(async () => {
       const res = await lookupIdentity(loginType, id);
-      if (seq === lookupSeq.current) setIdentity(res.found && res.label ? res.label : "");
+      if (seq !== lookupSeq.current) return;
+      setIdentity(res.found && res.label ? res.label : "");
+      // branches of the dealer: one active branch is selected automatically, several must be chosen
+      const list = res.found && loginType !== "SUPER_ADMIN" ? await loginBranches(loginType, id) : [];
+      if (seq !== lookupSeq.current) return;
+      setBranches(list);
+      setBranchId((current) => (list.length === 1 ? list[0].id : list.some((b) => b.id === current) ? current : ""));
     }, 400);
     return () => clearTimeout(t);
   }, [username, loginType]);
 
   const type = TYPES.find((t) => t.value === loginType)!;
-  const isEmployee = loginType === "EMPLOYEE";
-  const state = isEmployee ? employeeState : dmsState;
+  const state = employeeRole && role === "EMPLOYEE" ? employeeState : dmsState;
+  const loginIdLabel = role === "EMPLOYEE" ? "Employee Code / Employee ID" : "Manager User ID (your Employee ID)";
 
   return (
     <form
@@ -57,8 +88,9 @@ export function LoginForm({ notice }: { notice?: { kind: "success" | "info"; tex
       onSubmit={(e: FormEvent<HTMLFormElement>) => {
         e.preventDefault();
         const fd = new FormData(e.currentTarget);
-        if (isEmployee) {
-          fd.set("employeeId", String(fd.get("username") ?? ""));
+        if (employeeRole && role === "EMPLOYEE") {
+          fd.set("employeeId", String(fd.get("loginId") ?? ""));
+          fd.delete("department");
           startTransition(() => employeeAction(fd));
         } else startTransition(() => formAction(fd));
       }}
@@ -81,6 +113,8 @@ export function LoginForm({ notice }: { notice?: { kind: "success" | "info"; tex
             onChange={(e) => {
               setLoginType(e.target.value as LoginType);
               setIdentity("");
+              setBranches([]);
+              setBranchId("");
             }}
           >
             {TYPES.map((t) => (
@@ -101,7 +135,7 @@ export function LoginForm({ notice }: { notice?: { kind: "success" | "info"; tex
             id="username"
             name="username"
             className="input"
-            autoComplete="username"
+            autoComplete={employeeRole ? "organization" : "username"}
             autoCapitalize="characters"
             spellCheck={false}
             required
@@ -112,14 +146,37 @@ export function LoginForm({ notice }: { notice?: { kind: "success" | "info"; tex
           {identity && <span className="identity-hint">✓ {identity}</span>}
         </div>
 
-        {loginType !== "SUPER_ADMIN" && !isEmployee && (
+        {loginType !== "SUPER_ADMIN" && (
           <div className="field">
             <label htmlFor="department">Select role</label>
-            <select id="department" name="department" className="select" defaultValue="SERVICE" required>
-              <option value="SALES">Sales</option>
-              <option value="SERVICE">Service</option>
-              <option value="ADMIN">Admin</option>
+            <select id="department" name="department" className="select" value={role} onChange={(e) => setRole(e.target.value as RoleValue)} required>
+              {ROLES.map((r) => (
+                <option key={r.value} value={r.value}>
+                  {r.label}
+                </option>
+              ))}
             </select>
+          </div>
+        )}
+
+        {employeeRole && loginType === "DEALER" && (
+          <div className="field">
+            <label htmlFor="branchId">Select branch</label>
+            <select id="branchId" name="branchId" className="select" value={branchId} onChange={(e) => setBranchId(e.target.value)} required disabled={!branches.length}>
+              {branches.length !== 1 && <option value="">{branches.length ? "Select branch…" : identity ? "No active branch" : "Enter the Dealer ID first…"}</option>}
+              {branches.map((b) => (
+                <option key={b.id} value={b.id}>
+                  {b.label}
+                </option>
+              ))}
+            </select>
+          </div>
+        )}
+
+        {employeeRole && (
+          <div className="field">
+            <label htmlFor="loginId">{loginIdLabel}</label>
+            <input id="loginId" name="loginId" className="input" autoComplete="username" autoCapitalize="characters" spellCheck={false} required maxLength={40} placeholder="e.g. DHAR01" />
           </div>
         )}
 
@@ -155,7 +212,7 @@ export function LoginForm({ notice }: { notice?: { kind: "success" | "info"; tex
 
       <div className="login-links">
         <span className="text-mute">4 wrong attempts lock the ID for 15 minutes.</span>
-        {isEmployee ? <span className="text-mute">Forgot your password? Ask your manager to reset it.</span> : <Link href="/forgot-password">Forgot Password / OTP Reset</Link>}
+        {employeeRole ? <span className="text-mute">Forgot your password? Ask your dealer admin or manager to reset it.</span> : <Link href="/forgot-password">Forgot Password / OTP Reset</Link>}
       </div>
     </form>
   );

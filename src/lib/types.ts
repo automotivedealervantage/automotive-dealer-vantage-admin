@@ -6,7 +6,7 @@
  */
 
 export type Role = "SUPER_ADMIN" | "DEALER" | "BRANCH";
-export type Department = "SALES" | "SERVICE" | "ADMIN";
+export type Department = "SALES" | "SERVICE" | "ADMIN" | "EMPLOYEE_MANAGER";
 
 /** A file stored in Cloudinary (private, "authenticated" delivery); only its metadata is in Firestore. */
 export interface Attachment {
@@ -533,6 +533,21 @@ export interface Employee extends ScopedRecord {
   /** date of joining (YYYY-MM-DD); salary of a joining month counts from this date */
   joiningDate?: string;
   active: boolean;
+  /**
+   * EMPLOYEE MANAGER role: given by the dealer Admin or Super Admin. The
+   * employee then logs in to the DMS as EMPLOYEE MANAGER for one of these
+   * branches (team attendance, employees, and payroll when `payroll` is on).
+   */
+  managerAccess?: EmployeeManagerAccess | null;
+}
+
+export interface EmployeeManagerAccess {
+  /** branches of the employee's dealer this manager may manage */
+  branchIds: string[];
+  /** payroll: salaries, salary processing, slips, payment status */
+  payroll: boolean;
+  grantedBy: string;
+  grantedAt: string;
 }
 
 // ---------------------------------------------------------------------------
@@ -667,6 +682,11 @@ export interface BranchAttendanceSettings {
   branchCanManage: boolean;
   /** branch login may see salaries and payroll */
   branchCanSeeSalary: boolean;
+  /** shift timing (HH:MM IST, "" = not set): used only to flag Late punch in / Early punch out, never to deduct salary */
+  shiftStart?: string;
+  shiftEnd?: string;
+  /** minutes allowed after the shift start / before the shift end */
+  graceMin?: number;
   history: { at: string; by: string; summary: string }[];
   updatedAt: string;
   updatedBy: string;
@@ -711,8 +731,28 @@ export interface SalarySlip extends ScopedRecord {
   reopenedAt: string;
   reopenReason: string;
   /** earlier finalised versions (after a reopen) */
-  history: { finalizedAt: string; finalizedBy: string; netSalary: number; deductionDays: number; reopenedAt: string; reopenedBy: string; reopenReason: string }[];
+  history: {
+    finalizedAt: string;
+    finalizedBy: string;
+    netSalary: number;
+    deductionDays: number;
+    reopenedAt: string;
+    reopenedBy: string;
+    reopenReason: string;
+    /** payment recorded on that version, if any */
+    payment?: string;
+  }[];
+  /** payment of the final salary (missing on older slips = Unpaid) */
+  paymentStatus?: SalaryPaymentStatus;
+  paidOn?: string;
+  paymentMode?: string;
+  paymentRef?: string;
+  paidBy?: string;
+  paidAt?: string;
 }
+
+export type SalaryPaymentStatus = "Unpaid" | "Paid";
+export const SALARY_PAYMENT_MODES = ["Bank transfer", "Cash", "Cheque", "UPI"] as const;
 
 export type InvoiceSource = "workshop" | "counter";
 

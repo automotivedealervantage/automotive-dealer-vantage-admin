@@ -49,6 +49,9 @@ export default async function BranchAttendanceSettingsPage({ params }: { params:
                     qrEnabled: s.qrEnabled,
                     branchCanManage: s.branchCanManage,
                     branchCanSeeSalary: s.branchCanSeeSalary,
+                    shiftStart: s.shiftStart ?? "",
+                    shiftEnd: s.shiftEnd ?? "",
+                    graceMin: String(s.graceMin ?? 10),
                   }}
                 />
               </Card>

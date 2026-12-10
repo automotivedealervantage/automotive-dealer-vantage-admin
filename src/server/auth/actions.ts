@@ -5,13 +5,14 @@ import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import type { ActionState } from "@/lib/action-state";
-import { digits } from "@/lib/format";
+import { digits, normalizeCode } from "@/lib/format";
 import type { Department } from "@/lib/types";
 import { audit } from "@/server/audit";
 import { getStore } from "@/server/store";
 import { APP_ROLES } from "@/lib/app";
 import { findAccount, mobileFor, passwordHashFor, sessionUserFor, setPasswordFor, type Account, type LoginType } from "./accounts";
 import { getSessionUser } from "./dal";
+import { findManager, managerSessionUser } from "./manager";
 import { hashPassword, passwordProblem, verifyPassword } from "./password";
 import { createSession, deleteSession } from "./session";
 import { SuperAdminSetupError } from "./superadmin";
@@ -25,8 +26,11 @@ const RESET_COOKIE = "adv_reset";
 const loginSchema = z.object({
   loginType: z.enum(["SUPER_ADMIN", "DEALER", "BRANCH"]).refine((t) => APP_ROLES.includes(t), "This login is not available here."),
   username: z.string().trim().min(1, "Enter your ID.").max(40),
-  department: z.enum(["SALES", "SERVICE", "ADMIN"]).optional(),
+  department: z.enum(["SALES", "SERVICE", "ADMIN", "EMPLOYEE_MANAGER"]).optional(),
   password: z.string().min(1, "Enter your password.").max(128),
+  /** EMPLOYEE MANAGER: branch chosen for a dealer ID, and the manager's Employee ID */
+  branchId: z.string().trim().max(80).optional(),
+  loginId: z.string().trim().max(40).optional(),
 });
 
 function guardKey(loginType: LoginType, username: string) {
@@ -63,9 +67,12 @@ export async function loginAction(_prev: ActionState, formData: FormData): Promi
     username: formData.get("username"),
     department: formData.get("department") || undefined,
     password: formData.get("password"),
+    branchId: formData.get("branchId") || undefined,
+    loginId: formData.get("loginId") || undefined,
   });
   if (!parsed.success) return { error: parsed.error.issues[0]?.message ?? "Check the login details." };
   const { loginType, username, password } = parsed.data;
+  if (parsed.data.department === "EMPLOYEE_MANAGER") return managerLogin(loginType, username, parsed.data.branchId ?? "", parsed.data.loginId ?? "", password);
   const department: Department | null = loginType === "SUPER_ADMIN" ? null : parsed.data.department ?? null;
   if (loginType !== "SUPER_ADMIN" && !department) return { error: "Select your department (Sales, Service or Admin)." };
 
@@ -100,6 +107,54 @@ export async function loginAction(_prev: ActionState, formData: FormData): Promi
   await createSession(user);
   await audit(user, "login", "session", user.uid, `Logged in as ${user.role}${department ? ` (${department})` : ""}`);
   redirect("/dashboard");
+}
+
+/**
+ * EMPLOYEE MANAGER: Dealer (or Branch) ID + branch + the manager's own Employee ID
+ * and employee password. Same lockout as every login (keyed on the Employee ID).
+ */
+async function managerLogin(loginType: LoginType, username: string, branchId: string, loginId: string, password: string): Promise<ActionState> {
+  if (loginType === "SUPER_ADMIN") return { error: "Select Dealer or Branch to log in as Employee Manager." };
+  if (!loginId.trim()) return { error: "Enter your Manager User ID (your Employee ID)." };
+  if (loginType === "DEALER" && !branchId) return { error: "Select the branch." };
+  const key = `MANAGER:${normalizeCode(loginId)}`;
+  const guard = await getGuard(key);
+  if (guard?.lockedUntil && Date.parse(guard.lockedUntil) > Date.now()) {
+    return { error: "Account temporarily locked after 4 incorrect attempts. Try again after 15 minutes or ask your dealer admin to reset your password." };
+  }
+  const account = await findAccount(loginType, username).catch(() => null);
+  const match = account ? await findManager(account, branchId, loginId) : null;
+  const valid = await verifyPassword(password, match?.login.passwordHash ?? null);
+  if (!match || !valid) {
+    const { attempts, locked } = await recordFailure(key);
+    if (locked) return { error: "4 incorrect attempts. Account locked for 15 minutes. Ask your dealer admin to reset your password." };
+    return { error: `Invalid ID, branch or password, or no Employee Manager access for this branch. Attempt ${attempts}/${MAX_ATTEMPTS}.` };
+  }
+  await clearGuard(key);
+  const user = managerSessionUser(match);
+  await getStore().update("employeeLogins", match.login.id, { lastLoginAt: new Date().toISOString() });
+  await createSession(user);
+  await audit(user, "login", "session", user.uid, `Logged in as Employee Manager (${match.employee.employeeCode}), ${match.branch.name}`);
+  redirect(match.login.mustChangePassword ? "/account?change=1" : "/attendance");
+}
+
+/**
+ * Login page helper: active branches of a dealer ID (for the branch dropdown of the
+ * employee roles). Only names and codes, like the dealer-name lookup.
+ */
+export async function loginBranches(loginType: string, username: string): Promise<{ id: string; label: string }[]> {
+  if (loginType !== "DEALER" && loginType !== "BRANCH") return [];
+  if (!(APP_ROLES as readonly string[]).includes(loginType)) return [];
+  const id = String(username ?? "").trim();
+  if (!id || id.length > 40) return [];
+  const account = await findAccount(loginType, id).catch(() => null);
+  if (!account || account.kind === "SUPER_ADMIN") return [];
+  if (account.kind === "BRANCH") return [{ id: account.branch.id, label: `${account.branch.name} (${account.branch.code})` }];
+  const branches = await getStore().list("branches", { dealerId: account.dealer.id });
+  return branches
+    .filter((b) => b.active)
+    .sort((a, b) => a.name.localeCompare(b.name))
+    .map((b) => ({ id: b.id, label: `${b.name} (${b.code})` }));
 }
 
 export async function logoutAction(): Promise<void> {

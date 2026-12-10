@@ -18,6 +18,7 @@ export const getSessionUser = cache(async (): Promise<SessionUser | null> => {
 
   const store = getStore();
   let grants: SessionUser["grants"] = undefined;
+  let mustChange = false;
   if (session.role === "SUPER_ADMIN") {
     const admin = await store.get("superAdmins", session.uid);
     if (!admin?.active) return null;
@@ -27,14 +28,26 @@ export const getSessionUser = cache(async (): Promise<SessionUser | null> => {
     if (session.role === "BRANCH") {
       const branch = session.branchId ? await store.get("branches", session.branchId) : null;
       if (!branch?.active || branch.dealerId !== dealer.id) return null;
-      // what the dealer allows this branch login (attendance settings), always read fresh
-      grants = { manageAttendance: !!branch.attendance?.branchCanManage, salary: !!branch.attendance?.branchCanSeeSalary };
+      if (session.department === "EMPLOYEE_MANAGER") {
+        // EMPLOYEE MANAGER: the employee must still be active, still hold manager access to this
+        // branch, and still have the same password (a reset or "sign out everywhere" ends the session)
+        const employee = session.managerEmployeeId ? await store.get("employees", session.managerEmployeeId) : null;
+        if (!employee?.active || employee.dealerId !== dealer.id || !employee.managerAccess?.branchIds.includes(branch.id)) return null;
+        const login = await store.get("employeeLogins", employee.employeeCode);
+        if (!login?.passwordHash || login.employeeId !== employee.id || (login.sessionVersion ?? 0) !== session.sv) return null;
+        grants = { manageAttendance: true, salary: !!employee.managerAccess.payroll };
+        mustChange = !!login.mustChangePassword;
+      } else {
+        // what the dealer allows this branch login (attendance settings), always read fresh
+        grants = { manageAttendance: !!branch.attendance?.branchCanManage, salary: !!branch.attendance?.branchCanSeeSalary };
+      }
     }
   }
-  const { iat: _iat, grants: _cookieGrants, ...user } = session;
+  const { iat: _iat, grants: _cookieGrants, mustChange: _cookieMustChange, ...user } = session;
   void _iat;
   void _cookieGrants;
-  return grants ? { ...user, grants } : user;
+  void _cookieMustChange;
+  return { ...user, ...(grants ? { grants } : {}), ...(mustChange ? { mustChange } : {}) };
 });
 
 /** Pages: must be logged in. */
@@ -49,6 +62,8 @@ export async function requireUser(): Promise<SessionUser> {
 /** Pages: must be logged in and allowed to open the module. */
 export async function requireModule(module: ModuleKey): Promise<SessionUser> {
   const user = await requireUser();
+  // an EMPLOYEE MANAGER on a temporary password must set their own first (My account)
+  if (user.mustChange) redirect("/account?change=1");
   if (!canAccess(user, module)) redirect("/forbidden");
   return user;
 }
@@ -59,6 +74,7 @@ export class AccessError extends Error {}
 export async function assertModule(module: ModuleKey): Promise<SessionUser> {
   const user = await getSessionUser();
   if (!user) throw new AccessError("Your session has expired. Please log in again.");
+  if (user.mustChange) throw new AccessError("Change your temporary password first (My account).");
   if (!canAccess(user, module)) throw new AccessError("You do not have access to this module.");
   return user;
 }

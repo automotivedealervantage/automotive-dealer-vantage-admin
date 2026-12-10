@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { redirect } from "next/navigation";
 import Link from "next/link";
 import { FilterBar } from "@/components/FilterBar";
 import { ServiceOverviewPanel } from "@/components/ServiceOverviewPanel";
@@ -14,6 +15,8 @@ export const metadata: Metadata = { title: "Dashboard" };
 
 export default async function DashboardPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const user = await requireUser();
+  // EMPLOYEE MANAGER: their dashboard is the team attendance dashboard
+  if (user.department === "EMPLOYEE_MANAGER") redirect(user.mustChange ? "/account?change=1" : "/attendance");
   const sp = await readSP(searchParams);
   const [data, scope, overview] = await Promise.all([dashboardData(user, sp), formScope(user), canAccess(user, "serviceTracker") ? serviceOverview(user, sp, sp.svcMonth) : null]);
   const activity = (await loadScoped(user, "auditLogs", sp)).rows

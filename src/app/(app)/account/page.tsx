@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { EntityForm } from "@/components/EntityForm";
 import { SectionTabs } from "@/components/SectionTabs";
-import { Card, Details, PageHeader } from "@/components/ui";
+import { Card, Details, Notice, PageHeader } from "@/components/ui";
 import type { FormSection } from "@/lib/forms";
 import { navFor, roleLabel } from "@/lib/permissions";
 import { requireUser } from "@/server/auth/dal";
@@ -26,6 +26,7 @@ export default async function AccountPage() {
   return (
     <>
       <PageHeader title="My account" description="Your login, what you can access, and your password." />
+      {user.mustChange && <Notice kind="info">You are using a temporary password. Open Change password and set your own to continue.</Notice>}
       <SectionTabs
         tabs={[
           {
@@ -54,7 +55,16 @@ export default async function AccountPage() {
             label: "Change password",
             content: (
               <>
-            <Card title={user.department ? `Change ${user.department.toLowerCase()} password` : "Change password"} description={user.department ? `This changes only the ${user.department} department password of ${user.username}.` : undefined}>
+            <Card
+              title={user.department === "EMPLOYEE_MANAGER" ? "Change your password" : user.department ? `Change ${user.department.toLowerCase()} password` : "Change password"}
+              description={
+                user.department === "EMPLOYEE_MANAGER"
+                  ? `Your own password (Employee ID ${user.username}). It is also your employee app password.`
+                  : user.department
+                    ? `This changes only the ${user.department} department password of ${user.username}.`
+                    : undefined
+              }
+            >
               <EntityForm sections={sections} action={changePasswordAction} submitLabel="Change password" />
             </Card>
               </>

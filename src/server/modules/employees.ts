@@ -140,6 +140,7 @@ export const employeeColumns: Column[] = [
   { key: "salary", label: "Monthly salary", type: "money", total: true },
   { key: "status", label: "Status", type: "badge" },
   { key: "appLogin", label: "Employee login" },
+  { key: "manager", label: "Employee Manager" },
   { key: "branch", label: "Branch" },
   { key: "dealer", label: "Dealer", exportOnly: true },
 ];
@@ -171,6 +172,7 @@ export async function listEmployees(user: SessionUser, sp: SP): Promise<{ rows: 
     salary: salary ? e.salary ?? null : null,
     status: e.active ? "Active" : "Inactive",
     appLogin: logins.has(e.id) ? (e.active ? logins.get(e.id) : "Blocked (inactive)") : "Not set",
+    manager: e.managerAccess?.branchIds.length ? `Yes (${e.managerAccess.branchIds.length} branch${e.managerAccess.branchIds.length > 1 ? "es" : ""}${e.managerAccess.payroll ? " + payroll" : ""})` : "",
     branch: names.branch.get(e.branchId) ?? "—",
     dealer: names.dealer.get(e.dealerId) ?? "—",
   }));

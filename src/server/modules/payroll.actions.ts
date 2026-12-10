@@ -2,7 +2,8 @@
 
 import type { ActionState } from "@/lib/action-state";
 import { FORMULA_VERSION, isMonth, monthName } from "@/lib/attendance";
-import { todayIST } from "@/lib/dates";
+import { isValidDate, todayIST } from "@/lib/dates";
+import { SALARY_PAYMENT_MODES } from "@/lib/types";
 import { assertModule } from "@/server/auth/dal";
 import { audit } from "@/server/audit";
 import { getOwned, guarded, RuleError } from "@/server/common";
@@ -66,16 +67,90 @@ export async function reopenSalaryAction(slipId: string, _prev: ActionState, for
     await getStore().transaction(async (tx) => {
       const s = await tx.get("salarySlips", slip.id);
       if (!s || s.status !== "Final") throw new RuleError("This slip is not final.");
+      const payment = s.paymentStatus === "Paid" ? `Paid on ${s.paidOn} (${[s.paymentMode, s.paymentRef].filter(Boolean).join(", ")}) by ${s.paidBy}` : "Unpaid";
       const history = [
         ...(s.history ?? []),
-        { finalizedAt: s.finalizedAt, finalizedBy: s.finalizedBy, netSalary: s.netSalary, deductionDays: s.deductionDays, reopenedAt: now, reopenedBy: actor, reopenReason: reason },
+        { finalizedAt: s.finalizedAt, finalizedBy: s.finalizedBy, netSalary: s.netSalary, deductionDays: s.deductionDays, reopenedAt: now, reopenedBy: actor, reopenReason: reason, payment },
       ].slice(-50);
-      await tx.update("salarySlips", s.id, { status: "Reopened", reopenedBy: actor, reopenedAt: now, reopenReason: reason, history });
+      // the original figures (and payment) stay in the history; a new final version starts unpaid
+      await tx.update("salarySlips", s.id, { status: "Reopened", reopenedBy: actor, reopenedAt: now, reopenReason: reason, history, paymentStatus: "Unpaid", paidOn: "", paymentMode: "", paymentRef: "", paidBy: "", paidAt: "" });
     });
     await audit(user, "status", "salary slip", slip.id, `Salary slip reopened: ${slip.employeeCode} ${slip.employeeName}, ${monthName(slip.month)}. Reason: ${reason}`, {
       dealerId: slip.dealerId,
       branchId: slip.branchId,
     });
     return { ok: true, message: "Slip reopened. Correct the attendance or salary, then finalise it again from Salary / Payroll." };
+  });
+}
+
+/** Payment of final slips. Only final slips can be paid; every change is in the audit log. */
+async function recordPayment(slipIds: string[], fields: { paymentStatus: "Paid" | "Unpaid"; paidOn: string; paymentMode: string; paymentRef: string }): Promise<ActionState> {
+  const user = await assertModule("payroll");
+  const actor = actorName(user);
+  const now = new Date().toISOString();
+  let done = 0;
+  const skipped: string[] = [];
+  for (const id of slipIds.slice(0, 500)) {
+    const slip = await getOwned(user, "salarySlips", id).catch(() => null);
+    if (!slip) {
+      skipped.push("slip not found");
+      continue;
+    }
+    if (slip.status !== "Final") {
+      skipped.push(`${slip.employeeCode}: not final`);
+      continue;
+    }
+    const paid = fields.paymentStatus === "Paid";
+    await getStore().update("salarySlips", slip.id, {
+      paymentStatus: fields.paymentStatus,
+      paidOn: paid ? fields.paidOn : "",
+      paymentMode: paid ? fields.paymentMode : "",
+      paymentRef: paid ? fields.paymentRef : "",
+      paidBy: paid ? actor : "",
+      paidAt: paid ? now : "",
+    });
+    const was = slip.paymentStatus === "Paid" ? `Paid on ${slip.paidOn}` : "Unpaid";
+    await audit(
+      user,
+      "status",
+      "salary payment",
+      slip.id,
+      `${slip.employeeCode} ${slip.employeeName}, ${monthName(slip.month)}: ${was} → ${paid ? `Paid on ${fields.paidOn} (${[fields.paymentMode, fields.paymentRef].filter(Boolean).join(", ")})` : "Unpaid"}`,
+      { dealerId: slip.dealerId, branchId: slip.branchId },
+    );
+    done++;
+  }
+  if (!done) return { error: skipped[0] ?? "Nothing was changed." };
+  return { ok: true, message: `Payment saved for ${done} slip(s).${skipped.length ? ` Skipped: ${skipped.slice(0, 3).join("; ")}` : ""}` };
+}
+
+function paymentFields(formData: FormData): { fields?: Parameters<typeof recordPayment>[1]; state?: ActionState } {
+  const paymentStatus = formData.get("paymentStatus") === "Unpaid" ? "Unpaid" : "Paid";
+  const paidOn = String(formData.get("paidOn") ?? "").trim();
+  const paymentMode = String(formData.get("paymentMode") ?? "").trim();
+  const paymentRef = String(formData.get("paymentRef") ?? "").trim().slice(0, 80);
+  if (paymentStatus === "Paid") {
+    if (!isValidDate(paidOn) || paidOn > todayIST()) return { state: { error: "Enter the payment date (not in the future).", fieldErrors: { paidOn: "Required." } } };
+    if (!(SALARY_PAYMENT_MODES as readonly string[]).includes(paymentMode)) return { state: { error: "Select the payment mode.", fieldErrors: { paymentMode: "Required." } } };
+  }
+  return { fields: { paymentStatus, paidOn, paymentMode, paymentRef } };
+}
+
+/** Payment of one final slip (salary slip page). */
+export async function saveSlipPaymentAction(slipId: string, _prev: ActionState, formData: FormData): Promise<ActionState> {
+  return guarded(async () => {
+    const { fields, state } = paymentFields(formData);
+    if (state) return state;
+    return recordPayment([slipId], fields!);
+  });
+}
+
+/** Payroll list: mark the selected employees' final slips of the month as paid today by bank transfer. */
+export async function markSalaryPaidAction(branchId: string, month: string, employeeIds: string[]): Promise<ActionState> {
+  return guarded(async () => {
+    if (!isMonth(month)) throw new RuleError("Choose a month.");
+    const ids = (Array.isArray(employeeIds) ? employeeIds : []).map((id) => salarySlipId(branchId, String(id), month));
+    if (!ids.length) throw new RuleError("Select the employees.");
+    return recordPayment(ids, { paymentStatus: "Paid", paidOn: todayIST(), paymentMode: "Bank transfer", paymentRef: "" });
   });
 }
