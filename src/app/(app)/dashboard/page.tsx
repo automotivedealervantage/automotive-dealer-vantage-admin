@@ -1,19 +1,21 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { FilterBar } from "@/components/FilterBar";
+import { ServiceOverviewPanel } from "@/components/ServiceOverviewPanel";
 import { BarList, ButtonLink, Card, GroupedColumns, PageHeader, Stats } from "@/components/ui";
 import { formatDate, formatTimestamp, todayIST } from "@/lib/dates";
-import { canSeeAuditEntry, roleLabel } from "@/lib/permissions";
+import { canAccess, canSeeAuditEntry, roleLabel } from "@/lib/permissions";
 import { requireUser } from "@/server/auth/dal";
 import { formScope, loadScoped, readSP } from "@/server/common";
 import { dashboardData } from "@/server/modules/dashboard";
+import { serviceOverview } from "@/server/modules/service";
 
 export const metadata: Metadata = { title: "Dashboard" };
 
 export default async function DashboardPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const user = await requireUser();
   const sp = await readSP(searchParams);
-  const [data, scope] = await Promise.all([dashboardData(user, sp), formScope(user)]);
+  const [data, scope, overview] = await Promise.all([dashboardData(user, sp), formScope(user), canAccess(user, "serviceTracker") ? serviceOverview(user, sp, sp.svcMonth) : null]);
   const activity = (await loadScoped(user, "auditLogs", sp)).rows
     .filter((l) => l.action !== "login" && l.action !== "logout" && canSeeAuditEntry(user, l))
     .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
@@ -53,10 +55,11 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
       )}
       {scope.mode !== "branch" && (
         <div className="card" style={{ marginBottom: 18 }}>
-          <FilterBar action="/dashboard" sp={{ dealer: sp.dealer, branch: sp.branch }} scopeMode={scope.mode} scope={scope.options} />
+          <FilterBar action="/dashboard" sp={{ dealer: sp.dealer, branch: sp.branch }} scopeMode={scope.mode} scope={scope.options} hidden={sp.svcMonth ? { svcMonth: sp.svcMonth } : undefined} />
         </div>
       )}
       <Stats items={data.stats} />
+      {overview && <ServiceOverviewPanel data={overview} monthParam="svcMonth" scope={{ dealer: sp.dealer, branch: sp.branch }} />}
 
       <div className="grid-2" style={{ marginBottom: 18 }}>
         {data.trend && (
@@ -73,11 +76,6 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
         {data.claimMix && (
           <Card title="Claim status" description="Warranty + FSC claims by status">
             <BarList items={data.claimMix} />
-          </Card>
-        )}
-        {data.service && (
-          <Card title="Service Tracker" description="All scheduled services by status" actions={<Link href="/service-tracker" className="btn btn-ghost btn-sm">Open</Link>}>
-            <BarList items={data.service} />
           </Card>
         )}
         {data.tat && (

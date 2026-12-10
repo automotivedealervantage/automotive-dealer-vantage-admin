@@ -1,5 +1,5 @@
 import "server-only";
-import { todayIST } from "@/lib/dates";
+import { isValidDate, todayIST } from "@/lib/dates";
 import type { FormSection } from "@/lib/forms";
 import type { SessionUser } from "@/lib/permissions";
 import { CALL_STATUSES, CUSTOMER_RESPONSES, SERVICE_PAYMENT_STATUSES, SERVICE_STATUSES, serviceLabel, serviceStatus } from "@/lib/rules";
@@ -136,7 +136,7 @@ export async function listDue(user: SessionUser, sp: SP): Promise<{ rows: Row[];
 
   const list = withStatus
     .filter(({ status }) => (statusFilter ? status === statusFilter : status !== "Completed" && status !== "Upcoming"))
-    .filter(({ e }) => !sp.service || String(e.serviceNo) === sp.service)
+    .filter(({ e }) => !sp.service || (sp.service === "7+" ? e.serviceNo >= 7 : String(e.serviceNo) === sp.service))
     .filter(({ e }) => dateFilter(sp, e.dueStartDate))
     .filter(({ v }) => matches(sp.q, v!.frameNo, v!.engNo, v!.customerName, v!.mobileNumber, v!.partDesc, v!.assignedCre))
     .sort((a, b) => a.e.dueStartDate.localeCompare(b.e.dueStartDate));
@@ -213,3 +213,97 @@ export async function listServiceVehicles(user: SessionUser, sp: SP): Promise<Ro
 }
 
 export { SERVICE_STATUSES };
+
+// ---------------------------------------------------------------------------
+// Overview panel (Service Tracker page + Dashboard)
+// ---------------------------------------------------------------------------
+
+/** Service-wise buckets: free 1-3, paid 1-3 (services 4-6), paid 4+ (service 7 onwards). */
+export const SERVICE_BUCKETS = [
+  { key: "1", label: "1st Service", tone: "blue" },
+  { key: "2", label: "2nd Service", tone: "green" },
+  { key: "3", label: "3rd Service", tone: "orange" },
+  { key: "4", label: "Paid 1", tone: "purple" },
+  { key: "5", label: "Paid 2", tone: "red" },
+  { key: "6", label: "Paid 3", tone: "teal" },
+  { key: "7+", label: "Paid 4+", tone: "gray" },
+] as const;
+
+const bucketOf = (serviceNo: number) => (serviceNo >= 7 ? "7+" : String(serviceNo));
+
+export interface ServiceOverview {
+  month: string;
+  isCurrentMonth: boolean;
+  totalVehicles: number;
+  dueServices: number;
+  /** of dueServices: still pending from earlier months (current month only) */
+  carriedOver: number;
+  todaysAppointments: number;
+  appointmentsMissed: number;
+  followUpsDueToday: number;
+  todaysCalls: number;
+  freeDue: number;
+  paidDue: number;
+  /** vehicles due per service bucket */
+  byService: { key: string; label: string; tone: string; value: number }[];
+  completed: number;
+}
+
+/** "YYYY-MM" from the query, else the current month. */
+export function overviewMonth(value: string | undefined, today = todayIST()): string {
+  return value && /^\d{4}-(0[1-9]|1[0-2])$/.test(value) ? value : today.slice(0, 7);
+}
+
+/**
+ * Month view of Service Tracker:
+ *  - due = services whose window starts in the month and are not completed
+ *    (the current month also carries services still pending from earlier months);
+ *  - completed = services completed in the month;
+ *  - "today" tiles always use today's date.
+ */
+export async function serviceOverview(user: SessionUser, sp: SP, monthInput?: string): Promise<ServiceOverview> {
+  const today = todayIST();
+  const month = overviewMonth(monthInput, today);
+  const isCurrentMonth = month === today.slice(0, 7);
+  const scopeSp = { dealer: sp.dealer, branch: sp.branch };
+  const { vehicles, entries, calls } = await loadServiceData(user, scopeSp);
+  const vehicleIds = new Set(vehicles.map((v) => v.id));
+  const live = entries.filter((e) => vehicleIds.has(e.vehicleId));
+
+  const due = live.filter((e) => {
+    if (e.completedDate || !isValidDate(e.dueStartDate)) return false;
+    const m = e.dueStartDate.slice(0, 7);
+    return m === month || (isCurrentMonth && m < month);
+  });
+  const carriedOver = isCurrentMonth ? due.filter((e) => e.dueStartDate.slice(0, 7) < month).length : 0;
+  const completed = live.filter((e) => e.completedDate && e.completedDate.slice(0, 7) === month).length;
+
+  const done = new Set(live.filter((e) => e.completedDate).map((e) => e.id));
+  const latest = new Map<string, ServiceCall>();
+  for (const c of calls) {
+    const prev = latest.get(c.serviceId);
+    if (!prev || c.callDate > prev.callDate || (c.callDate === prev.callDate && c.createdAt > prev.createdAt)) latest.set(c.serviceId, c);
+  }
+  const followUpsDueToday = [...latest.values()].filter((c) => c.nextFollowUpDate && c.nextFollowUpDate <= today && !done.has(c.serviceId) && vehicleIds.has(c.vehicleId)).length;
+
+  const byService = SERVICE_BUCKETS.map((b) => ({
+    ...b,
+    value: new Set(due.filter((e) => bucketOf(e.serviceNo) === b.key).map((e) => e.vehicleId)).size,
+  }));
+
+  return {
+    month,
+    isCurrentMonth,
+    totalVehicles: vehicles.length,
+    dueServices: due.length,
+    carriedOver,
+    todaysAppointments: live.filter((e) => !e.completedDate && e.appointmentDate === today).length,
+    appointmentsMissed: live.filter((e) => serviceStatus(e, today) === "Appointment Missed / Service Not Done" && e.appointmentDate.slice(0, 7) === month).length,
+    followUpsDueToday,
+    todaysCalls: calls.filter((c) => c.callDate === today && vehicleIds.has(c.vehicleId)).length,
+    freeDue: due.filter((e) => e.serviceNo <= 3).length,
+    paidDue: due.filter((e) => e.serviceNo >= 4).length,
+    byService,
+    completed,
+  };
+}

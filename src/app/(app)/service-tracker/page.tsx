@@ -1,11 +1,12 @@
 import type { Metadata } from "next";
 import { ListLayout } from "@/components/ListLayout";
+import { ServiceOverviewPanel } from "@/components/ServiceOverviewPanel";
 import { ButtonLink } from "@/components/ui";
 import { Tabs } from "@/components/ui";
 import { canDelete } from "@/lib/permissions";
 import { requireModule } from "@/server/auth/dal";
 import { formScope, readSP } from "@/server/common";
-import { dueColumns, listDue, listServiceVehicles, SERVICE_STATUSES, vehicleListColumns } from "@/server/modules/service";
+import { dueColumns, listDue, listServiceVehicles, SERVICE_BUCKETS, SERVICE_STATUSES, serviceOverview, vehicleListColumns } from "@/server/modules/service";
 import { deleteServiceVehiclesAction } from "@/server/modules/service.actions";
 
 export const metadata: Metadata = { title: "Service Tracker" };
@@ -14,17 +15,25 @@ export default async function ServiceTrackerPage({ searchParams }: { searchParam
   const user = await requireModule("serviceTracker");
   const sp = await readSP(searchParams);
   const vehiclesView = sp.view === "vehicles";
-  const [{ rows: dueRows, stats }, scope] = await Promise.all([listDue(user, vehiclesView ? { dealer: sp.dealer, branch: sp.branch } : sp), formScope(user)]);
+  const [{ rows: dueRows }, scope, overview] = await Promise.all([
+    listDue(user, vehiclesView ? { dealer: sp.dealer, branch: sp.branch } : sp),
+    formScope(user),
+    serviceOverview(user, sp, sp.svcMonth),
+  ]);
   const rows = vehiclesView ? await listServiceVehicles(user, sp) : dueRows;
   const tabs = (
-    <Tabs
+    <>
+      <ServiceOverviewPanel data={overview} monthParam="svcMonth" scope={{ dealer: sp.dealer, branch: sp.branch }} />
+      <Tabs
       active={vehiclesView ? "vehicles" : "due"}
       items={[
         { key: "due", href: "/service-tracker", label: "Service due list" },
         { key: "vehicles", href: "/service-tracker?view=vehicles", label: "All vehicles" },
       ]}
-    />
+      />
+    </>
   );
+  const keep: Record<string, string> = { ...(vehiclesView ? { view: "vehicles" } : {}), ...(sp.svcMonth ? { svcMonth: sp.svcMonth } : {}) };
   return (
     <ListLayout
       extraActions={
@@ -39,19 +48,19 @@ export default async function ServiceTrackerPage({ searchParams }: { searchParam
       exportKey={vehiclesView ? "service-vehicles" : "service-due"}
       newHref="/service-tracker/new"
       newLabel="Add vehicle"
-      stats={stats}
+      stats={[]}
       before={tabs}
       scopeMode={scope.mode}
       scope={scope.options}
       search="Frame, engine, customer, mobile, model, CRE"
       date={vehiclesView ? "Sale date" : "Due date"}
-      hiddenFilters={vehiclesView ? { view: "vehicles" } : undefined}
+      hiddenFilters={Object.keys(keep).length ? keep : undefined}
       selects={
         vehiclesView
           ? []
           : [
               { name: "status", label: "Status", options: SERVICE_STATUSES, allLabel: "Needs action" },
-              { name: "service", label: "Service", options: ["1", "2", "3", "4", "5", "6"].map((n) => ({ value: n, label: `Service ${n}` })) },
+              { name: "service", label: "Service", options: SERVICE_BUCKETS.map((b) => ({ value: b.key, label: b.label })) },
             ]
       }
       columns={vehiclesView ? vehicleListColumns : dueColumns}
