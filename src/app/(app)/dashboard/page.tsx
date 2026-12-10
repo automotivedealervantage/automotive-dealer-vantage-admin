@@ -29,7 +29,7 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
       />
       {user.role === "SUPER_ADMIN" && (
         <div style={{ marginBottom: 18 }}>
-          <Card title="Admin setup" description="Manage dealer and branch accounts, their department passwords and status.">
+          <Card title="Admin setup" description="Manage dealer and branch accounts, their department passwords and status, and employee logins of any dealer.">
             <div style={{ display: "flex", flexWrap: "wrap", gap: 10 }}>
               <ButtonLink href="/admin/dealers" icon="building">
                 Dealers
@@ -42,6 +42,12 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
               </ButtonLink>
               <ButtonLink href="/admin/branches/new" icon="plus" variant="primary">
                 Add branch
+              </ButtonLink>
+              <ButtonLink href="/employees" icon="users">
+                Employee logins
+              </ButtonLink>
+              <ButtonLink href="/employees/new" icon="plus" variant="primary">
+                Add employee login
               </ButtonLink>
               <ButtonLink href="/admin/customer-types" icon="users">
                 Customer types

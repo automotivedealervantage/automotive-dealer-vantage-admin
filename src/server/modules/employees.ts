@@ -15,7 +15,10 @@ import { getStore, type DataStore } from "@/server/store";
  * Employee Master form. `salary`: only users who may see salaries (payroll)
  * get the salary field; for everyone else it is neither shown nor changed.
  */
-export function employeeSections(mode: "create" | "edit", opts: { salary: boolean } = { salary: true }): FormSection[] {
+/** Choices for the employee's attendance-app login on the New employee form. */
+export const APP_LOGIN_CHOICES = ["Mobile number as password", "Set a password", "Not now"] as const;
+
+export function employeeSections(mode: "create" | "edit", opts: { salary: boolean; login?: boolean } = { salary: true }): FormSection[] {
   return [
     {
       title: "Employee",
@@ -37,6 +40,32 @@ export function employeeSections(mode: "create" | "edit", opts: { salary: boolea
         { name: "active", label: "Status", type: "select", options: ["Active", "Inactive"], required: true, hint: "Inactive employees cannot log in or punch, and are not offered on new job cards." },
       ],
     },
+    ...(mode === "create" && opts.login
+      ? [
+          {
+            title: "Employee login",
+            fields: [
+              {
+                name: "appLogin",
+                label: "Employee login",
+                type: "select" as const,
+                options: APP_LOGIN_CHOICES,
+                required: true,
+                hint: "The employee logs in with the Employee ID (choose Employee on the login page) and must change this password at first login.",
+              },
+              {
+                name: "appPassword",
+                label: "Temporary password",
+                type: "password" as const,
+                showIf: { field: "appLogin", in: ["Set a password"] },
+                requiredIf: { field: "appLogin", in: ["Set a password"] },
+                maxLength: 128,
+                hint: "At least 8 characters with letters and numbers.",
+              },
+            ],
+          },
+        ]
+      : []),
   ];
 }
 
@@ -64,18 +93,22 @@ export async function takenEmployeeCodes(): Promise<Set<string>> {
   return new Set(all.map((e) => e.employeeCode).filter(Boolean));
 }
 
-/** Reserves the Employee ID in the login register (no password yet). Write only. */
-export async function reserveEmployeeId(tx: DataStore, e: Pick<Employee, "id" | "employeeCode" | "dealerId" | "branchId">): Promise<void> {
+/** Reserves the Employee ID in the login register, with a temporary password when one is given. Write only. */
+export async function reserveEmployeeId(
+  tx: DataStore,
+  e: Pick<Employee, "id" | "employeeCode" | "dealerId" | "branchId">,
+  login?: { passwordHash: string; passwordSetAt: string; passwordSetBy: string },
+): Promise<void> {
   await tx.create("employeeLogins", {
     id: e.employeeCode,
     employeeId: e.id,
     dealerId: e.dealerId,
     branchId: e.branchId,
-    passwordHash: null,
+    passwordHash: login?.passwordHash ?? null,
     mustChangePassword: true,
-    sessionVersion: 0,
-    passwordSetAt: "",
-    passwordSetBy: "",
+    sessionVersion: login ? 1 : 0,
+    passwordSetAt: login?.passwordSetAt ?? "",
+    passwordSetBy: login?.passwordSetBy ?? "",
     lastLoginAt: "",
   });
 }
@@ -106,7 +139,7 @@ export const employeeColumns: Column[] = [
   { key: "joiningDate", label: "Date of joining", type: "date" },
   { key: "salary", label: "Monthly salary", type: "money", total: true },
   { key: "status", label: "Status", type: "badge" },
-  { key: "appLogin", label: "App login" },
+  { key: "appLogin", label: "Employee login" },
   { key: "branch", label: "Branch" },
   { key: "dealer", label: "Dealer", exportOnly: true },
 ];
@@ -123,6 +156,7 @@ export async function listEmployees(user: SessionUser, sp: SP): Promise<{ rows: 
     .filter((e) => !sp.designation || e.designation === sp.designation)
     .filter((e) => !sp.department || e.department === sp.department)
     .filter((e) => !sp.status || (sp.status === "Active") === e.active)
+    .filter((e) => !sp.login || (sp.login === "Login set") === logins.has(e.id))
     .filter((e) => matches(sp.q, e.name, e.employeeCode, e.mobile))
     .sort((a, b) => Number(b.active) - Number(a.active) || employeeSerial(a) - employeeSerial(b) || a.name.localeCompare(b.name));
   const rows: Row[] = list.map((e) => ({

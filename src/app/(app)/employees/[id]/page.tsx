@@ -10,7 +10,7 @@ import { requireModule } from "@/server/auth/dal";
 import { DESIGNATION_DEPARTMENT } from "@/lib/types";
 import { canSeeSalary, employeeSections } from "@/server/modules/employees";
 import { updateEmployeeAction } from "@/server/modules/employees.actions";
-import { endEmployeeSessionsAction, removeEmployeePasswordAction, setEmployeePasswordAction } from "@/server/modules/employeeLogin.actions";
+import { endEmployeeSessionsAction, removeEmployeePasswordAction, setEmployeePasswordAction, setMobilePasswordAction } from "@/server/modules/employeeLogin.actions";
 import { ensureVisible, nameMaps } from "@/server/scope";
 import { getStore } from "@/server/store";
 
@@ -64,11 +64,11 @@ export default async function EmployeePage({ params }: { params: Promise<{ id: s
           },
           manage && {
             key: "login",
-            label: "Attendance app login",
+            label: "Employee login",
             content: (
               <Card
-                title="Attendance app login"
-                description={`Login ID: ${e.employeeCode}. The employee opens the attendance app at /staff on this website, logs in with the Employee ID and this password, and punches in / out.`}
+                title="Employee login"
+                description={`Login ID: ${e.employeeCode}. On the login page the employee chooses Employee, enters this Employee ID and the password, and opens the attendance app (punch in / out, attendance, salary slips).`}
               >
                 <div style={{ padding: "0 0 8px" }}>
                   <Details
@@ -83,6 +83,14 @@ export default async function EmployeePage({ params }: { params: Promise<{ id: s
                   />
                 </div>
                 <EmployeeLoginForm action={setEmployeePasswordAction.bind(null, e.id)} hasPassword={hasPassword} />
+                <div style={{ display: "flex", gap: 8, flexWrap: "wrap", padding: "8px 0" }}>
+                  <ActionButton
+                    action={setMobilePasswordAction.bind(null, e.id)}
+                    label="Use mobile number as password"
+                    icon="phone"
+                    confirm={`Set ${e.mobile} as ${e.name}'s temporary password? ${hasPassword ? "The current password stops working and the employee is signed out. " : ""}The employee must change it at first login.`}
+                  />
+                </div>
                 {hasPassword && (
                   <div style={{ display: "flex", gap: 8, flexWrap: "wrap", padding: "8px 0" }}>
                     <ActionButton action={endEmployeeSessionsAction.bind(null, e.id)} label="Sign out on all devices" icon="logout" />

@@ -17,7 +17,7 @@ export default async function EmployeesPage({ searchParams }: { searchParams: Pr
   return (
     <ListLayout
       title="Employees"
-      description="Staff of each branch by department. Employee IDs are given automatically (first 4 letters of the name + running number) and are also the login ID for the attendance app. Job cards take the service advisor and technician from this list."
+      description="Staff of each branch by department. Employee IDs are given automatically (first 4 letters of the name + running number) and are also the Employee login ID (attendance app). Job cards take the service advisor and technician from this list."
       path="/employees"
       sp={sp}
       exportKey="employees"
@@ -36,6 +36,7 @@ export default async function EmployeesPage({ searchParams }: { searchParams: Pr
         { name: "department", label: "Department", options: [...EMPLOYEE_DEPARTMENTS] },
         { name: "designation", label: "Designation", options: [...EMPLOYEE_DESIGNATIONS] },
         { name: "status", label: "Status", options: ["Active", "Inactive"] },
+        { name: "login", label: "Employee login", options: ["Login set", "Not set"] },
       ]}
       columns={employeeColumnsFor(user)}
       rows={rows}
