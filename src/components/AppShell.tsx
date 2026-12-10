@@ -22,17 +22,7 @@ function isActive(pathname: string, href: string, all: string[]): boolean {
   return !all.some((h) => h !== href && h.startsWith(`${href}/`) && (pathname === h || pathname.startsWith(`${h}/`)));
 }
 
-export function AppShell({
-  nav,
-  user,
-  logout,
-  children,
-}: {
-  nav: NavGroup[];
-  user: ShellUser;
-  logout: () => Promise<void>;
-  children: ReactNode;
-}) {
+export function AppShell({ nav, user, logout, children }: { nav: NavGroup[]; user: ShellUser; logout: () => Promise<void>; children: ReactNode }) {
   const pathname = usePathname();
   const [open, setOpen] = useState(false);
   // TVS-style tile menu
@@ -90,17 +80,19 @@ export function AppShell({
               <div className="nav-group-title">
                 <span>{g.title}</span>
               </div>
-              {g.items.map((i) => {
-                const active = isActive(pathname, i.href, hrefs);
-                return (
-                  <Link key={i.href} href={i.href} className={`nav-link${active ? " is-active" : ""}`} aria-current={active ? "page" : undefined} title={collapsed ? i.label : undefined} onClick={() => setOpen(false)}>
-                    <span className="nav-ico">
-                      <Icon name={i.icon} size={collapsed ? 19 : 16} />
-                    </span>
-                    <span className="nav-label">{i.label}</span>
-                  </Link>
-                );
-              })}
+              <div className="nav-tiles">
+                {g.items.map((i) => {
+                  const active = isActive(pathname, i.href, hrefs);
+                  return (
+                    <Link key={i.href} href={i.href} className={`nav-link${active ? " is-active" : ""}`} aria-current={active ? "page" : undefined} title={collapsed ? i.label : undefined} onClick={() => setOpen(false)}>
+                      <span className="nav-ico">
+                        <Icon name={i.icon} size={collapsed ? 19 : 16} />
+                      </span>
+                      <span className="nav-label">{i.label}</span>
+                    </Link>
+                  );
+                })}
+              </div>
             </div>
           ))}
         </nav>
