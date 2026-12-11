@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/components/AppLink";
 import { todayIST } from "@/lib/dates";
 import { monthLabel } from "@/lib/wpr";
 import type { ServiceOverview } from "@/server/modules/service";

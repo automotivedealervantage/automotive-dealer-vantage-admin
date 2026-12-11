@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import Link from "next/link";
+import Link from "@/components/AppLink";
 import { ActionButton } from "@/components/ActionButton";
 import { EntityForm } from "@/components/EntityForm";
 import { SectionTabs } from "@/components/SectionTabs";

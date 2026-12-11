@@ -1,5 +1,6 @@
 import "server-only";
 import type { SessionUser } from "@/lib/permissions";
+import type { AuditLog } from "@/lib/types";
 import type { DataStore } from "@/server/store";
 import { getStore } from "@/server/store";
 
@@ -23,6 +24,26 @@ export async function audit(
     entityId,
     summary: summary.slice(0, 500),
   });
+}
+
+/**
+ * Newest audit entries of a scope, read folder by folder with a limit (never the
+ * whole log): no dealer = everything, dealer = the dealer and its branches.
+ */
+export async function latestAudit(scope: { dealerId: string | null; branchId: string | null }, opts: { limit: number; from?: string; to?: string }): Promise<AuditLog[]> {
+  const store = getStore();
+  let folders: { dealerId: string; branchId: string }[];
+  if (scope.dealerId && scope.branchId) folders = [{ dealerId: scope.dealerId, branchId: scope.branchId }];
+  else {
+    const [dealers, branches] = await Promise.all([store.list("dealers"), store.list("branches")]);
+    folders = [
+      ...(scope.dealerId ? [] : [{ dealerId: "", branchId: "" }]),
+      ...dealers.filter((d) => !scope.dealerId || d.id === scope.dealerId).map((d) => ({ dealerId: d.id, branchId: "" })),
+      ...branches.filter((b) => !scope.dealerId || b.dealerId === scope.dealerId).map((b) => ({ dealerId: b.dealerId, branchId: b.id })),
+    ];
+  }
+  const lists = await Promise.all(folders.map((f) => store.latest("auditLogs", f, opts)));
+  return lists.flat().sort((a, b) => b.createdAt.localeCompare(a.createdAt));
 }
 
 /** Lists changed fields between two versions, for audit summaries. */

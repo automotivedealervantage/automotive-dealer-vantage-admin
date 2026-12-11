@@ -198,6 +198,13 @@ class FirestoreStore implements DataStore {
     return rowsOf(collection, snaps, memoryFilter);
   }
 
+  async latest<C extends CollectionName>(collection: C, owner: { dealerId: string; branchId: string }, opts: { limit: number; from?: string; to?: string }) {
+    let q: Query = db().collection(collectionPath(collection, owner)).orderBy("createdAt", "desc");
+    if (opts.from) q = q.where("createdAt", ">=", opts.from);
+    if (opts.to) q = q.where("createdAt", "<=", `${opts.to}T23:59:59.999Z`);
+    return rowsOf(collection, [await q.limit(opts.limit).get()], {});
+  }
+
   async get<C extends CollectionName>(collection: C, id: string) {
     const ref = refOf(collection, id);
     if (!ref) return null;
@@ -289,6 +296,7 @@ class FirestoreStore implements DataStore {
           }
           return [...rows.values()] as never;
         },
+        latest: (c, owner, opts) => this.latest(c, owner, opts),
         get: (c, id) => readOne(c, id) as never,
         async getMany(c, ids) {
           const out = new Map<string, never>();

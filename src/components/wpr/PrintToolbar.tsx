@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import Link from "@/components/AppLink";
 import { useEffect } from "react";
 
 /** Opens the browser's print dialog once (Save as PDF). Hidden when printing. */

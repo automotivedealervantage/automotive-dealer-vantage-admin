@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import Link from "next/link";
+import Link from "@/components/AppLink";
 import { FilterBar, queryString } from "@/components/FilterBar";
 import { SectionTabs } from "@/components/SectionTabs";
 import { ButtonLink, Card, Notice, PageHeader } from "@/components/ui";

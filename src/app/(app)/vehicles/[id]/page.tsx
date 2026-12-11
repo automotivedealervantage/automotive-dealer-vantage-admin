@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import Link from "next/link";
+import Link from "@/components/AppLink";
 import { EntityForm } from "@/components/EntityForm";
 import { SectionTabs } from "@/components/SectionTabs";
 import { Badge, ButtonLink, Card, Details, Notice, PageHeader } from "@/components/ui";

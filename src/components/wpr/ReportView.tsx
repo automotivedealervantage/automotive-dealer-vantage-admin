@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/components/AppLink";
 import type { ReactNode } from "react";
 import { INFLOW_CATEGORIES, monthLabel, type MonthFigures, type SourceState } from "@/lib/wpr";
 import type { GroupFigures, WprReport } from "@/server/wpr/report";

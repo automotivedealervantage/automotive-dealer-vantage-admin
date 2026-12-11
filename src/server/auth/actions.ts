@@ -2,13 +2,14 @@
 
 import { createHmac, randomInt, timingSafeEqual } from "node:crypto";
 import { cookies } from "next/headers";
-import { redirect } from "next/navigation";
+import { redirect, unstable_rethrow } from "next/navigation";
 import { z } from "zod";
 import type { ActionState } from "@/lib/action-state";
 import { digits, normalizeCode } from "@/lib/format";
 import type { Department } from "@/lib/types";
 import { audit } from "@/server/audit";
 import { getStore } from "@/server/store";
+import { isQuotaError, QUOTA_MESSAGE } from "@/server/store/quota";
 import { APP_ROLES } from "@/lib/app";
 import { findAccount, mobileFor, passwordHashFor, sessionUserFor, setPasswordFor, type Account, type LoginType } from "./accounts";
 import { getSessionUser } from "./dal";
@@ -61,7 +62,18 @@ async function clearGuard(key: string) {
   if (guard) await getStore().update("loginGuards", key, { failedAttempts: 0, lockedUntil: null });
 }
 
-export async function loginAction(_prev: ActionState, formData: FormData): Promise<ActionState> {
+export async function loginAction(prev: ActionState, formData: FormData): Promise<ActionState> {
+  try {
+    return await login(prev, formData);
+  } catch (e) {
+    unstable_rethrow(e);
+    if (!isQuotaError(e)) throw e;
+    console.error(e);
+    return { error: QUOTA_MESSAGE };
+  }
+}
+
+async function login(_prev: ActionState, formData: FormData): Promise<ActionState> {
   const parsed = loginSchema.safeParse({
     loginType: formData.get("loginType"),
     username: formData.get("username"),

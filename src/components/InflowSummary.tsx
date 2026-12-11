@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/components/AppLink";
 import { formatDate } from "@/lib/dates";
 import { INFLOW_TYPES, type InflowCounts, type InflowMetric, type InflowSummaryRow, type InflowType } from "@/lib/serviceInflow";
 

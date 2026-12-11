@@ -2,6 +2,7 @@ import "server-only";
 import type { FormSection } from "@/lib/forms";
 import type { SessionUser } from "@/lib/permissions";
 import type { Column, Row } from "@/lib/table";
+import { latestAudit } from "@/server/audit";
 import { loadScoped, matches, type SP } from "@/server/common";
 import { nameMaps } from "@/server/scope";
 import { getStore } from "@/server/store";
@@ -170,8 +171,9 @@ export const auditColumns: Column[] = [
 export const AUDIT_ACTIONS = ["create", "update", "delete", "status", "login", "logout", "password", "import", "export", "email"];
 
 export async function listAudit(sp: SP): Promise<Row[]> {
-  const store = getStore();
-  const [logs, names] = await Promise.all([store.list("auditLogs"), nameMaps()]);
+  // newest entries per dealer / branch only (the full log is never read at once); choose dates to go further back
+  const limit = sp.from || sp.to ? 1000 : 200;
+  const [logs, names] = await Promise.all([latestAudit({ dealerId: sp.dealer || null, branchId: (sp.dealer && sp.branch) || null }, { limit, from: sp.from, to: sp.to }), nameMaps()]);
   return logs
     .filter((l) => !sp.dealer || l.dealerId === sp.dealer)
     .filter((l) => !sp.branch || l.branchId === sp.branch)

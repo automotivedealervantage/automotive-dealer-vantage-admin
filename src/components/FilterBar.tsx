@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/components/AppLink";
 import { normalizeOptions, type Option } from "@/lib/forms";
 import { FilterMore } from "./FilterMore";
 import { Icon } from "./Icon";

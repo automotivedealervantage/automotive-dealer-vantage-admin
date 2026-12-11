@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import Link from "@/components/AppLink";
 import { useEffect, useRef, useState } from "react";
 import type { NavGroup } from "@/lib/permissions";
 import { Icon } from "./Icon";

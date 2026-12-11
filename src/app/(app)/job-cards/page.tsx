@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import Link from "next/link";
+import Link from "@/components/AppLink";
 import { ListLayout } from "@/components/ListLayout";
 import { ButtonLink, Notice } from "@/components/ui";
 import { canDelete } from "@/lib/permissions";

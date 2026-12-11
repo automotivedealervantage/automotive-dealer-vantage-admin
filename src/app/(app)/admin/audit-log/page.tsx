@@ -17,7 +17,7 @@ export default async function AuditLogPage({ searchParams }: { searchParams: Pro
     <>
       <PageHeader
         title="Audit log"
-        description="Every login, change, delete, export and email, with who did it and when. Entries cannot be edited."
+        description="Every login, change, delete, export and email, with who did it and when. Entries cannot be edited. Shows the newest 200 entries of each dealer and branch; choose dates to see older ones (up to 1,000 each)."
         actions={
           <ButtonLink href={`/api/export/audit${queryString(sp)}`} icon="download">
             Export Excel

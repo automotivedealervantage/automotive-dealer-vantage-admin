@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import Link from "next/link";
+import Link from "@/components/AppLink";
 import { RejectForm } from "@/components/attendance/RejectForm";
 import { DataTable } from "@/components/DataTable";
 import { SectionTabs } from "@/components/SectionTabs";

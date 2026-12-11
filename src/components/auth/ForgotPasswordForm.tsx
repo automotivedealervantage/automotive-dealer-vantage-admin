@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import Link from "@/components/AppLink";
 import { useActionState, useState, useTransition, type FormEvent } from "react";
 import { initialActionState } from "@/lib/action-state";
 import { APP_ROLES } from "@/lib/app";

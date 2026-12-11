@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import Link from "next/link";
+import Link from "@/components/AppLink";
 import { AutoRefresh } from "@/components/AutoRefresh";
 import { DataTable } from "@/components/DataTable";
 import { FilterBar, queryString } from "@/components/FilterBar";
@@ -48,10 +48,10 @@ export default async function ServiceInflowPage({ searchParams }: { searchParams
 
   return (
     <>
-      <AutoRefresh seconds={60} />
+      <AutoRefresh seconds={300} />
       <PageHeader
         title="Service Inflow vs Delivered Details"
-        description="Workshop inflow control from Job Cards / Inflow: vehicles reported, delivered (Closed) and still pending, by date and service type. Free Service, Paid Service and Running Repair only. Updates by itself when job cards change."
+        description="Workshop inflow control from Job Cards / Inflow: vehicles reported, delivered (Closed) and still pending, by date and service type. Free Service, Paid Service and Running Repair only. Updates by itself every 5 minutes; reload for the latest."
         actions={
           <>
             <ButtonLink href="/workshop-report" icon="chart">

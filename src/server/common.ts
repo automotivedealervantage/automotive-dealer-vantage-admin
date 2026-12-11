@@ -1,4 +1,5 @@
 import "server-only";
+import { cache } from "react";
 import { revalidatePath } from "next/cache";
 import { unstable_rethrow } from "next/navigation";
 import type { ActionState } from "@/lib/action-state";
@@ -12,7 +13,7 @@ import { destroyFile } from "@/server/cloudinary";
 import type { Attachment } from "@/lib/types";
 import { inScope, resolveViewScope, resolveWriteScope, ScopeError, scopeOptions, userCanSee, type ViewScope } from "@/server/scope";
 import { getStore } from "@/server/store";
-import type { Where } from "@/server/store/types";
+import { isQuotaError, QUOTA_MESSAGE } from "@/server/store/quota";
 
 export type SP = Record<string, string | undefined>;
 
@@ -32,6 +33,9 @@ export function scopeMode(user: SessionUser): "super" | "dealer" | "branch" {
 
 type Scoped = { [K in CollectionName]: CollectionMap[K] extends ScopedRecord ? K : never }[CollectionName];
 
+/** One page often needs the same list in several sections: read it from the database once per page render. */
+const listOncePerPage = cache((collection: Scoped, whereJson: string): Promise<unknown[]> => getStore().list(collection, JSON.parse(whereJson)));
+
 /** Records of a collection within the user's (optionally narrowed) scope. */
 export async function loadScoped<C extends Scoped>(
   user: SessionUser,
@@ -45,7 +49,8 @@ export async function loadScoped<C extends Scoped>(
   const where: Record<string, string> = { ...extra };
   if (scope.dealerId) where.dealerId = scope.dealerId;
   if (scope.branchId) where.branchId = scope.branchId;
-  const rows = await getStore().list(collection, where as Where<CollectionMap[C]>);
+  const shared = (await listOncePerPage(collection, JSON.stringify(where))) as CollectionMap[C][];
+  const rows = shared.map((r) => ({ ...r }));
   return { rows: rows.filter((r) => inScope(scope, r as unknown as ScopedRecord)), scope };
 }
 
@@ -72,6 +77,7 @@ export async function guarded(fn: () => Promise<ActionState>): Promise<ActionSta
     unstable_rethrow(e);
     if (e instanceof AccessError || e instanceof ScopeError || e instanceof RuleError) return { error: e.message };
     console.error(e);
+    if (isQuotaError(e)) return { error: QUOTA_MESSAGE };
     return { error: "Something went wrong while saving. Please try again." };
   }
 }

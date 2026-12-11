@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import Link from "next/link";
+import Link from "@/components/AppLink";
 import { EmailComposer } from "@/components/EmailComposer";
 import { FilterBar } from "@/components/FilterBar";
 import { Card, Notice, PageHeader } from "@/components/ui";

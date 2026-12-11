@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import Link from "@/components/AppLink";
 import { useActionState, useEffect, useMemo, useRef, useState, useTransition, type FormEvent, type ReactNode } from "react";
 import { initialActionState, type ActionState, type FormCheck, type Popup } from "@/lib/action-state";
 import { todayIST } from "@/lib/dates";

@@ -1,13 +1,15 @@
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
-import Link from "next/link";
+import Link from "@/components/AppLink";
 import { FilterBar } from "@/components/FilterBar";
 import { ServiceOverviewPanel } from "@/components/ServiceOverviewPanel";
 import { BarList, ButtonLink, Card, GroupedColumns, PageHeader, Stats } from "@/components/ui";
 import { formatDate, formatTimestamp, todayIST } from "@/lib/dates";
 import { canAccess, canSeeAuditEntry, roleLabel } from "@/lib/permissions";
 import { requireUser } from "@/server/auth/dal";
-import { formScope, loadScoped, readSP } from "@/server/common";
+import { latestAudit } from "@/server/audit";
+import { formScope, readSP } from "@/server/common";
+import { resolveViewScope } from "@/server/scope";
 import { dashboardData } from "@/server/modules/dashboard";
 import { serviceOverview } from "@/server/modules/service";
 
@@ -19,9 +21,9 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
   if (user.department === "EMPLOYEE_MANAGER") redirect(user.mustChange ? "/account?change=1" : "/attendance");
   const sp = await readSP(searchParams);
   const [data, scope, overview] = await Promise.all([dashboardData(user, sp), formScope(user), canAccess(user, "serviceTracker") ? serviceOverview(user, sp, sp.svcMonth) : null]);
-  const activity = (await loadScoped(user, "auditLogs", sp)).rows
+  const activityScope = await resolveViewScope(user, { dealer: sp.dealer, branch: sp.branch });
+  const activity = (activityScope.empty ? [] : await latestAudit(activityScope, { limit: user.role === "SUPER_ADMIN" ? 12 : 25 }))
     .filter((l) => l.action !== "login" && l.action !== "logout" && canSeeAuditEntry(user, l))
-    .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
     .slice(0, 8);
 
   return (

@@ -14,6 +14,11 @@ export interface DataStore {
   readonly kind: "firebase";
   /** `fields`: read only these fields (plus id / owner fields), for large documents. Ignored inside transactions. */
   list<C extends CollectionName>(collection: C, where?: Where<CollectionMap[C]>, opts?: { fields?: (keyof CollectionMap[C] & string)[] }): Promise<CollectionMap[C][]>;
+  /**
+   * Newest records (by createdAt) of one folder: a branch, a dealer's own level, or the root
+   * when both are "". Reads at most `limit` documents. `from` / `to` are dates (YYYY-MM-DD).
+   */
+  latest<C extends CollectionName>(collection: C, owner: { dealerId: string; branchId: string }, opts: { limit: number; from?: string; to?: string }): Promise<CollectionMap[C][]>;
   get<C extends CollectionName>(collection: C, id: string): Promise<CollectionMap[C] | null>;
   /** Several records by id in one round trip (missing or invalid ids are left out). */
   getMany<C extends CollectionName>(collection: C, ids: string[]): Promise<Map<string, CollectionMap[C]>>;

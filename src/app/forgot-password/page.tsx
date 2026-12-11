@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import Image from "next/image";
-import Link from "next/link";
+import Link from "@/components/AppLink";
 import { ForgotPasswordForm } from "@/components/auth/ForgotPasswordForm";
 import { LoginHero } from "@/components/auth/LoginHero";
 
