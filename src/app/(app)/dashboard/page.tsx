@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import Link from "@/components/AppLink";
+import { ManagerDashboard } from "@/components/attendance/ManagerDashboard";
 import { FilterBar } from "@/components/FilterBar";
 import { ServiceOverviewPanel } from "@/components/ServiceOverviewPanel";
 import { BarList, ButtonLink, Card, GroupedColumns, PageHeader, Stats } from "@/components/ui";
@@ -17,8 +18,11 @@ export const metadata: Metadata = { title: "Dashboard" };
 
 export default async function DashboardPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const user = await requireUser();
-  // EMPLOYEE MANAGER: their dashboard is the team attendance dashboard
-  if (user.department === "EMPLOYEE_MANAGER") redirect(user.mustChange ? "/account?change=1" : "/attendance");
+  // EMPLOYEE MANAGER: their own dashboard, only about the branch's employees
+  if (user.department === "EMPLOYEE_MANAGER") {
+    if (user.mustChange) redirect("/account?change=1");
+    return <ManagerDashboard user={user} />;
+  }
   const sp = await readSP(searchParams);
   const [data, scope, overview] = await Promise.all([dashboardData(user, sp), formScope(user), canAccess(user, "serviceTracker") ? serviceOverview(user, sp, sp.svcMonth) : null]);
   const activityScope = await resolveViewScope(user, { dealer: sp.dealer, branch: sp.branch });

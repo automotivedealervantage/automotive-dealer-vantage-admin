@@ -22,9 +22,9 @@
  *   - attendanceSettings  weekly off, GPS / QR, branch permissions (dealer ADMIN)
  *   - attendanceQr        branch QR screen for punching (any dealer / branch login)
  *
- * EMPLOYEE MANAGER (department EMPLOYEE_MANAGER): an employee given manager
- * access by the dealer Admin / Super Admin, logged in for one of the branches
- * assigned to them (session scoped like a branch login). Employees, team
+ * EMPLOYEE MANAGER (department EMPLOYEE_MANAGER): an employee created as
+ * manager (New employee page) by the dealer Admin / Super Admin, logged in for one of the branches
+ * assigned to them (session scoped like a branch login). Own dashboard, employees, team
  * attendance, corrections / approvals, and payroll when that manager has the
  * payroll permission. Nothing else of the DMS.
  *
@@ -120,7 +120,7 @@ const SERVICE_MODULES: ModuleKey[] = [
 
 const ADMIN_MODULES: ModuleKey[] = Array.from(new Set<ModuleKey>([...SALES_MODULES, ...SERVICE_MODULES]));
 
-const MANAGER_MODULES: ModuleKey[] = ["employees", "attendance", "attendanceManage", "attendanceQr"];
+const MANAGER_MODULES: ModuleKey[] = ["dashboard", "employees", "attendance", "attendanceManage", "attendanceQr"];
 
 export function canAccess(user: SessionUser | null, module: ModuleKey): boolean {
   if (!user || !roleAllowedHere(user.role)) return false;
@@ -313,8 +313,49 @@ export const NAV: NavGroup[] = [
   },
 ];
 
+/** Menu of an EMPLOYEE MANAGER: only employee work, grouped the way a manager uses it. */
+const MANAGER_NAV: NavGroup[] = [
+  {
+    title: "Overview",
+    short: "Overview",
+    icon: "dashboard",
+    tone: "indigo",
+    items: [{ href: "/dashboard", label: "Dashboard", module: "dashboard", icon: "dashboard" }],
+  },
+  {
+    title: "Employees",
+    short: "Employees",
+    icon: "users",
+    tone: "teal",
+    items: [
+      { href: "/employees", label: "Employees", module: "employees", icon: "users" },
+      { href: "/employees/new", label: "New Employee", module: "employees", icon: "plus" },
+    ],
+  },
+  {
+    title: "Attendance",
+    short: "Attendance",
+    icon: "calendar",
+    tone: "green",
+    items: [
+      { href: "/attendance", label: "Today's Attendance", module: "attendance", icon: "calendar" },
+      { href: "/attendance/register", label: "Attendance Register", module: "attendance", icon: "list" },
+      { href: "/attendance/new", label: "Manual Attendance", module: "attendanceManage", icon: "edit" },
+      { href: "/attendance/approvals", label: "Approvals", module: "attendanceManage", icon: "check" },
+      { href: "/attendance/qr", label: "Branch QR Screen", module: "attendanceQr", icon: "grid" },
+    ],
+  },
+  {
+    title: "Salary",
+    short: "Salary",
+    icon: "rupee",
+    tone: "violet",
+    items: [{ href: "/payroll", label: "Salary / Payroll", module: "payroll", icon: "rupee" }],
+  },
+];
+
 export function navFor(user: SessionUser): NavGroup[] {
-  return NAV.map((g) => ({ ...g, items: g.items.filter((i) => canAccess(user, i.module)) })).filter((g) => g.items.length > 0);
+  return (user.department === "EMPLOYEE_MANAGER" ? MANAGER_NAV : NAV).map((g) => ({ ...g, items: g.items.filter((i) => canAccess(user, i.module)) })).filter((g) => g.items.length > 0);
 }
 
 /** Module(s) an audit entry belongs to, so activity feeds never leak another department's work. */

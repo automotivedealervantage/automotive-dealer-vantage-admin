@@ -17,8 +17,10 @@ import { getStore, type DataStore } from "@/server/store";
  */
 /** Choices for the employee's attendance-app login on the New employee form. */
 export const APP_LOGIN_CHOICES = ["Mobile number as password", "Set a password", "Not now"] as const;
+/** Role of the new employee's login: self-service only, or also EMPLOYEE MANAGER of the branch. */
+export const EMPLOYEE_ROLES = ["Employee", "Employee Manager"] as const;
 
-export function employeeSections(mode: "create" | "edit", opts: { salary: boolean; login?: boolean } = { salary: true }): FormSection[] {
+export function employeeSections(mode: "create" | "edit", opts: { salary: boolean; login?: boolean; manager?: boolean } = { salary: true }): FormSection[] {
   return [
     {
       title: "Employee",
@@ -28,6 +30,27 @@ export function employeeSections(mode: "create" | "edit", opts: { salary: boolea
           : []),
         { name: "name", label: "Employee name", required: true, maxLength: 80, hint: mode === "create" ? "The Employee ID is made from the name, e.g. DHARMESH → DHAR01." : undefined },
         { name: "mobile", label: "Mobile number", type: "mobile", required: true },
+        ...(mode === "create" && opts.manager
+          ? [
+              {
+                name: "role",
+                label: "Role",
+                type: "select" as const,
+                options: EMPLOYEE_ROLES,
+                required: true,
+                hint: "Employee: only their own attendance and salary slips. Employee Manager: also manages the employees, attendance and payroll of the branch selected above.",
+              },
+              {
+                name: "managerPayroll",
+                label: "Salary / payroll access",
+                type: "select" as const,
+                options: ["Yes", "No"],
+                showIf: { field: "role", in: ["Employee Manager"] },
+                requiredIf: { field: "role", in: ["Employee Manager"] },
+                hint: "Yes: can see and change salaries, finalise payroll and mark it paid.",
+              },
+            ]
+          : []),
         { name: "department", label: "Department", type: "select", options: EMPLOYEE_DEPARTMENTS, required: true },
         { name: "designation", label: "Designation", type: "select", options: EMPLOYEE_DESIGNATIONS, required: true },
         { name: "joiningDate", label: "Date of joining", type: "date", hint: "Salary of the joining month counts from this date." },
@@ -157,6 +180,7 @@ export async function listEmployees(user: SessionUser, sp: SP): Promise<{ rows: 
     .filter((e) => !sp.designation || e.designation === sp.designation)
     .filter((e) => !sp.department || e.department === sp.department)
     .filter((e) => !sp.status || (sp.status === "Active") === e.active)
+    .filter((e) => !sp.role || (sp.role === "Employee Manager") === !!e.managerAccess?.branchIds.length)
     .filter((e) => !sp.login || (sp.login === "Login set") === logins.has(e.id))
     .filter((e) => matches(sp.q, e.name, e.employeeCode, e.mobile))
     .sort((a, b) => Number(b.active) - Number(a.active) || employeeSerial(a) - employeeSerial(b) || a.name.localeCompare(b.name));

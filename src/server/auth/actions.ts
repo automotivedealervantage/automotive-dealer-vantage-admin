@@ -147,7 +147,7 @@ async function managerLogin(loginType: LoginType, username: string, branchId: st
   await getStore().update("employeeLogins", match.login.id, { lastLoginAt: new Date().toISOString() });
   await createSession(user);
   await audit(user, "login", "session", user.uid, `Logged in as Employee Manager (${match.employee.employeeCode}), ${match.branch.name}`);
-  redirect(match.login.mustChangePassword ? "/account?change=1" : "/attendance");
+  redirect(match.login.mustChangePassword ? "/account?change=1" : "/dashboard");
 }
 
 /**

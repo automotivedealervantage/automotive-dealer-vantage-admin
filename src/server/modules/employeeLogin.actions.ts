@@ -104,7 +104,8 @@ export async function setMobilePasswordAction(employeeId: string): Promise<Actio
 }
 
 /**
- * EMPLOYEE MANAGER role for an employee: the branches (of the employee's dealer) they
+ * EMPLOYEE MANAGER role of an employee who was created as manager on the New
+ * employee page (the only place the role is first given): the branches (of the employee's dealer) they
  * manage and whether they handle payroll. Super Admin and the dealer Admin only.
  */
 export async function saveManagerAccessAction(employeeId: string, _prev: ActionState, formData: FormData): Promise<ActionState> {
@@ -112,6 +113,7 @@ export async function saveManagerAccessAction(employeeId: string, _prev: ActionS
     const user = await assertModule("attendanceManage");
     if (!canGrantManager(user)) return { error: "Only the dealer Admin or Super Admin can give Employee Manager access." };
     const e = await getOwned(user, "employees", employeeId);
+    if (!e.managerAccess) return { error: "The Employee Manager role is given when the employee is created (Employees > New employee)." };
     const enabled = formData.get("enabled") === "on";
     const wanted = [...new Set(formData.getAll("branchIds").map(String))].slice(0, 100);
     const payroll = formData.get("payroll") === "on";
@@ -119,11 +121,12 @@ export async function saveManagerAccessAction(employeeId: string, _prev: ActionS
     const valid = wanted.filter((id) => branches.some((b) => b.id === id));
     if (enabled && !valid.length) return { error: "Select at least one branch this manager manages.", fieldErrors: { branchIds: "Select a branch." } };
     if (enabled && !e.active) return { error: "An inactive employee cannot be an Employee Manager." };
-    const access = enabled ? { branchIds: valid, payroll, grantedBy: actorName(user), grantedAt: new Date().toISOString() } : null;
+    // removed = no branches: the record stays, so the role can be given back later
+    const access = { branchIds: enabled ? valid : [], payroll: enabled && payroll, grantedBy: actorName(user), grantedAt: new Date().toISOString() };
     await getStore().update("employees", e.id, { managerAccess: access });
     const names = valid.map((id) => branches.find((b) => b.id === id)?.name).join(", ");
     const before = e.managerAccess?.branchIds.length ? `${e.managerAccess.branchIds.length} branch(es)${e.managerAccess.payroll ? " + payroll" : ""}` : "none";
-    await audit(user, "update", "employee manager access", e.id, `Employee Manager access for ${e.employeeCode} ${e.name}: ${before} → ${access ? `${names}${payroll ? " + payroll" : ""}` : "removed"}`, { dealerId: e.dealerId, branchId: e.branchId });
-    return { ok: true, message: access ? `${e.name} can log in as Employee Manager for ${names}${payroll ? ", with payroll" : ""}.` : "Employee Manager access removed." };
+    await audit(user, "update", "employee manager access", e.id, `Employee Manager access for ${e.employeeCode} ${e.name}: ${before} → ${enabled ? `${names}${payroll ? " + payroll" : ""}` : "removed"}`, { dealerId: e.dealerId, branchId: e.branchId });
+    return { ok: true, message: enabled ? `${e.name} can log in as Employee Manager for ${names}${payroll ? ", with payroll" : ""}.` : "Employee Manager access removed." };
   });
 }

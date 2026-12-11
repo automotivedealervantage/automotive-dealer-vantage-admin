@@ -4,7 +4,7 @@ import { redirect } from "next/navigation";
 import type { ActionState } from "@/lib/action-state";
 import { num, type FormValues } from "@/lib/forms";
 import type { Employee, EmployeeDepartment, EmployeeDesignation } from "@/lib/types";
-import { canAccess } from "@/lib/permissions";
+import { canAccess, canGrantManager } from "@/lib/permissions";
 import { assertModule } from "@/server/auth/dal";
 import { hashPassword, passwordProblem } from "@/server/auth/password";
 import { audit, changedFields } from "@/server/audit";
@@ -35,16 +35,23 @@ function duplicate(list: Employee[], d: { name: string; mobile: string; designat
 }
 
 export async function createEmployeeAction(_prev: ActionState, formData: FormData): Promise<ActionState> {
+  let target = "/employees?saved=1";
   const result = await guarded(async () => {
     const user = await assertModule("employees");
     const salary = canSeeSalary(user);
     // the app login can be created here only by users who manage employee logins (dealer Admin, Super Admin)
     const manageLogin = canAccess(user, "attendanceManage");
-    const parsed = parseForm(employeeSections("create", { salary, login: manageLogin }), formData);
+    // the Employee Manager role is given here, when the employee is created (dealer Admin, Super Admin)
+    const grantManager = manageLogin && canGrantManager(user);
+    const parsed = parseForm(employeeSections("create", { salary, login: manageLogin, manager: grantManager }), formData);
     if ("state" in parsed) return parsed.state;
     const { dealer, branch } = await writeScope(user, formData);
     const d = data(parsed.values, salary);
     const loginChoice = manageLogin ? parsed.values.appLogin : "Not now";
+    const isManager = grantManager && parsed.values.role === "Employee Manager";
+    if (isManager && loginChoice === "Not now") return fail({ appLogin: "An Employee Manager needs a login. Choose a password option." });
+    if (isManager && !d.active) return fail({ active: "An Employee Manager must be Active." });
+    const managerAccess = isManager ? { branchIds: [branch.id], payroll: parsed.values.managerPayroll === "Yes", grantedBy: actorName(user), grantedAt: new Date().toISOString() } : null;
     let login: { passwordHash: string; passwordSetAt: string; passwordSetBy: string } | undefined;
     if (loginChoice === "Set a password") {
       const problem = passwordProblem(parsed.values.appPassword ?? "");
@@ -63,7 +70,7 @@ export async function createEmployeeAction(_prev: ActionState, formData: FormDat
       if (Object.keys(dup).length) return { dup };
       const next = list.reduce((m, e) => Math.max(m, employeeSerial(e)), 0) + 1;
       const { code, serial } = await freeEmployeeCode(tx, d.name, next, taken);
-      const e = await tx.create("employees", { dealerId: dealer.id, branchId: branch.id, salary: null, ...d, employeeCode: code, codeSerial: serial });
+      const e = await tx.create("employees", { dealerId: dealer.id, branchId: branch.id, salary: null, ...d, employeeCode: code, codeSerial: serial, ...(managerAccess ? { managerAccess } : {}) });
       await reserveEmployeeId(tx, e, login);
       return { e };
     });
@@ -71,9 +78,13 @@ export async function createEmployeeAction(_prev: ActionState, formData: FormDat
     const e = outcome.e!;
     await audit(user, "create", "employee", e.id, `${e.employeeCode} ${d.name} (${d.department}, ${d.designation}), ${branch.name}`, { dealerId: dealer.id, branchId: branch.id });
     if (login) await audit(user, "password", "employee login", e.id, `App login created for ${e.employeeCode} ${d.name} (${loginChoice === "Set a password" ? "temporary password" : "mobile number as temporary password"})`, { dealerId: dealer.id, branchId: branch.id });
+    if (managerAccess) {
+      await audit(user, "update", "employee manager access", e.id, `${e.employeeCode} ${d.name} created as Employee Manager of ${branch.name}${managerAccess.payroll ? " + payroll" : ""}`, { dealerId: dealer.id, branchId: branch.id });
+      target = `/employees/${e.id}?created=manager`;
+    }
     return { ok: true };
   });
-  if (result.ok) redirect("/employees?saved=1");
+  if (result.ok) redirect(target);
   return result;
 }
 

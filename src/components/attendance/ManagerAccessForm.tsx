@@ -19,7 +19,7 @@ export function ManagerAccessForm({
   return (
     <form action={formAction} className="form-section">
       <label className="field" style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-        <input type="checkbox" name="enabled" checked={enabled} onChange={(e) => setEnabled(e.target.checked)} /> Employee Manager (team attendance, employees, corrections and approvals)
+        <input type="checkbox" name="enabled" checked={enabled} onChange={(e) => setEnabled(e.target.checked)} /> Employee Manager (dashboard, employees, team attendance, corrections and approvals)
       </label>
       {enabled && (
         <div className="form-grid">

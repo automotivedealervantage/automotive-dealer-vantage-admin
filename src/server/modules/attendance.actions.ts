@@ -27,6 +27,11 @@ async function assertMonthOpen(store: DataStore, rec: { branchId: string; employ
   if (slip?.status === "Final") throw new RuleError(`Salary for ${monthName(rec.date.slice(0, 7))} is already finalised for this employee. Reopen it in Salary / Payroll (with a reason) before changing attendance.`);
 }
 
+/** An Employee Manager cannot approve or reject their own attendance: the dealer Admin does. */
+function assertNotOwn(user: SessionUser, employeeId: string): void {
+  if (user.managerEmployeeId && user.managerEmployeeId === employeeId) throw new RuleError("You cannot approve or reject your own attendance. Ask the dealer Admin.");
+}
+
 /** Fields of the record for a status + times (manual entry or approved correction). */
 function applied(date: string, change: Pick<AttendanceChange, "status" | "punchIn" | "punchOut">) {
   const punchInAt = change.punchIn ? isoFromIST(date, change.punchIn) : null;
@@ -76,6 +81,7 @@ export async function saveManualAttendanceAction(_prev: ActionState, formData: F
     const v = parsed.values;
     const e = await getOwned(user, "employees", v.employeeId);
     if (e.joiningDate && v.date < e.joiningDate) return { error: `${e.name} joined on ${e.joiningDate}; attendance cannot be entered before that.`, fieldErrors: { date: "Before the date of joining." } };
+    if (v.approve) assertNotOwn(user, e.id);
     const actor = actorName(user);
     const now = new Date().toISOString();
     const id = attendanceRecordId(e.branchId, e.id, v.date);
@@ -152,7 +158,7 @@ function approvedChange(rec: EmployeeAttendance, c: AttendanceChange, actor: str
 async function approveOne(user: SessionUser, id: string): Promise<string> {
   const actor = actorName(user);
   const now = new Date().toISOString();
-  await getOwned(user, "attendance", id);
+  assertNotOwn(user, (await getOwned(user, "attendance", id)).employeeId);
   return getStore().transaction(async (tx) => {
     const rec = await tx.get("attendance", id);
     if (!rec) throw new RuleError("Record not found.");
@@ -205,7 +211,7 @@ export async function rejectAttendanceAction(id: string, _prev: ActionState, for
     if (reason.length > 500) return { error: "Keep the reason under 500 characters.", fieldErrors: { reason: "Too long." } };
     const actor = actorName(user);
     const now = new Date().toISOString();
-    await getOwned(user, "attendance", id);
+    assertNotOwn(user, (await getOwned(user, "attendance", id)).employeeId);
     const message = await getStore().transaction(async (tx) => {
       const rec = await tx.get("attendance", id);
       if (!rec) throw new RuleError("Record not found.");

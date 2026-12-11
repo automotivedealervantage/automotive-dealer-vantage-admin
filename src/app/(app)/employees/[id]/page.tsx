@@ -4,7 +4,7 @@ import { EmployeeLoginForm } from "@/components/attendance/EmployeeLoginForm";
 import { ManagerAccessForm } from "@/components/attendance/ManagerAccessForm";
 import { EntityForm } from "@/components/EntityForm";
 import { SectionTabs } from "@/components/SectionTabs";
-import { Badge, ButtonLink, Card, Details, PageHeader } from "@/components/ui";
+import { Badge, ButtonLink, Card, Details, Notice, PageHeader } from "@/components/ui";
 import { valuesFrom } from "@/lib/forms";
 import { canAccess, canGrantManager } from "@/lib/permissions";
 import { requireModule } from "@/server/auth/dal";
@@ -17,10 +17,11 @@ import { getStore } from "@/server/store";
 
 export const metadata: Metadata = { title: "Employee" };
 
-export default async function EmployeePage({ params }: { params: Promise<{ id: string }> }) {
+export default async function EmployeePage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const user = await requireModule("employees");
   const { id } = await params;
   const e = ensureVisible(user, await getStore().get("employees", id));
+  const created = (await searchParams).created === "manager" && !!e.managerAccess?.branchIds.length;
   const names = await nameMaps();
   const sections = employeeSections("edit", { salary: canSeeSalary(user) });
   const manage = canAccess(user, "attendanceManage");
@@ -51,6 +52,11 @@ export default async function EmployeePage({ params }: { params: Promise<{ id: s
           ) : undefined
         }
       />
+      {created && (
+        <Notice kind="success">
+          Employee Manager created. Login ID: <b>{e.employeeCode}</b>. On the website login page choose the dealer or branch ID, select the role <b>Employee Manager</b>, and enter this login ID with the password you set. It must be changed at first login.
+        </Notice>
+      )}
       <SectionTabs
         tabs={[
           {
@@ -113,7 +119,7 @@ export default async function EmployeePage({ params }: { params: Promise<{ id: s
               </Card>
             ),
           },
-          grant && {
+          grant && !!e.managerAccess && {
             key: "manager",
             label: "Employee Manager",
             content: (

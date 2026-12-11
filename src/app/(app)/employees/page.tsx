@@ -36,6 +36,7 @@ export default async function EmployeesPage({ searchParams }: { searchParams: Pr
         { name: "department", label: "Department", options: [...EMPLOYEE_DEPARTMENTS] },
         { name: "designation", label: "Designation", options: [...EMPLOYEE_DESIGNATIONS] },
         { name: "status", label: "Status", options: ["Active", "Inactive"] },
+        { name: "role", label: "Role", options: ["Employee", "Employee Manager"] },
         { name: "login", label: "Employee login", options: ["Login set", "Not set"] },
       ]}
       columns={employeeColumnsFor(user)}
