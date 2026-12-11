@@ -3,7 +3,8 @@
  * definitions shared by the import page, the template download and the
  * server importer.
  *
- *  - Job Card Invoice: the ten exact headings of the job card invoice export.
+ *  - Job Card Invoice: the headings of the job card invoice export (the older
+ *    ten-heading export is still accepted).
  *  - Direct / Counter Invoice: the exact headings of the counter invoice export.
  *  - Job Cards: vehicle inflow (one row per job card).
  *
@@ -37,6 +38,17 @@ export interface ImportSpec {
   /** label of the reference column, for messages */
   reference: string;
   columns: ImportColumn[];
+  /** headings of an older export of the same data, still accepted */
+  legacyColumns?: ImportColumn[];
+  /** file name of the blank template */
+  templateName?: string;
+}
+
+/** GST columns: the export has one per tax rate in use, so any "...-CGST-9.000" style heading is accepted. */
+export const TAX_HEADING = /-(?:CGST|SGST|IGST|UTGST)-/i;
+
+function taxColumns(...labels: string[]): ImportColumn[] {
+  return labels.map((label) => ({ key: label, label }));
 }
 
 export const IMPORT_SPECS: Record<ImportSource, ImportSpec> = {
@@ -46,10 +58,33 @@ export const IMPORT_SPECS: Record<ImportSource, ImportSpec> = {
     title: "Job Card Invoice import",
     short: "Job card invoices",
     description:
-      "Workshop Parts Sale and Workshop Labour, grouped by Inv Date. Detail rows of one invoice are added together and Header Disc is taken once per invoice. Section rows such as Invoiced and Cash are skipped.",
+      "Workshop Parts Sale and Workshop Labour, grouped by DocDate. Rows of one DocNo are added together and H_Disc is taken once. The file has no labour column, so labour = invoice_amt less parts, lubricants, GST and other charges (plus discount), excluding 18% GST. Total and note rows are skipped.",
     scope: "branch",
-    reference: "Inv No",
+    reference: "DocNo",
+    templateName: "Job Card Invoice For Workshop Import",
     columns: [
+      { key: "slNo", label: "SlNo" },
+      { key: "titel", label: "Titel" },
+      { key: "dealerCode", label: "DEALER_ID", note: "Checked against the selected branch" },
+      { key: "branchCode", label: "BRANCH_ID", note: "Checked against the selected branch" },
+      { key: "invNo", label: "DocNo", required: true, note: "Invoice reference" },
+      { key: "invDate", label: "DocDate", required: true, note: "Month / FY of the invoice" },
+      { key: "jcNo", label: "Jc_No", note: "Kept for tracing" },
+      { key: "customerId", label: "CUSTOMER_ID" },
+      { key: "custName", label: "CUST_NAME" },
+      { key: "unitPrice", label: "UNIT_PRICE" },
+      { key: "lineDisc", label: "LineDisc", note: "Kept, not deducted (owner to confirm)" },
+      { key: "partTaxable", label: "Part_Taxable", required: true, note: "Workshop Parts Sale" },
+      { key: "partNonTaxable", label: "Part_Non_Taxable", required: true, note: "Workshop Parts Sale" },
+      { key: "lubTaxable", label: "Lub_Taxable", required: true, note: "Lubricants: not in Parts Sale, used to work out labour" },
+      { key: "lubNonTaxable", label: "Lub_Non_Taxable", required: true, note: "Lubricants: not in Parts Sale, used to work out labour" },
+      ...taxColumns("Ol-CGST-9.000", "Ol-IGST-18.000", "Ol-SGST-9.000", "Prt-CGST-9.000", "Prt-IGST-18.000", "Prt-IGST-5.000", "Prt-SGST-9.000"),
+      { key: "headerDisc", label: "H_Disc", required: true, note: "Rupee discount, once per DocNo" },
+      { key: "otherCharges", label: "other_charges" },
+      { key: "retOthCharg", label: "ret_oth_charg" },
+      { key: "invAmt", label: "invoice_amt", required: true, note: "Used to work out labour" },
+    ],
+    legacyColumns: [
       { key: "no", label: "No" },
       { key: "jcNo", label: "JC No", note: "Kept for tracing" },
       { key: "invNo", label: "Inv No", required: true, note: "Invoice reference (duplicate check with dealer + branch)" },
@@ -65,6 +100,7 @@ export const IMPORT_SPECS: Record<ImportSource, ImportSpec> = {
   counterInvoice: {
     key: "counterInvoice",
     slug: "counter-invoices",
+    templateName: "Counter Invoice For Workshop Import",
     title: "Direct / Counter Invoice import",
     short: "Counter invoices",
     description:
@@ -87,17 +123,11 @@ export const IMPORT_SPECS: Record<ImportSource, ImportSpec> = {
       { key: "partNonTaxable", label: "Part_Non_Taxable", required: true },
       { key: "lubTaxable", label: "Lub_Taxable" },
       { key: "lubNonTaxable", label: "Lub_Non_Taxable" },
-      { key: "olCgst9", label: "Ol-CGST-9.000" },
-      { key: "olSgst9", label: "Ol-SGST-9.000" },
-      { key: "prtCgst25", label: "Prt-CGST-2.500" },
-      { key: "prtCgst9", label: "Prt-CGST-9.000" },
-      { key: "prtIgst18", label: "Prt-IGST-18.000" },
-      { key: "prtSgst25", label: "Prt-SGST-2.500" },
-      { key: "prtSgst9", label: "Prt-SGST-9.000" },
+      ...taxColumns("Prt-CGST-9.000", "Prt-SGST-9.000"),
       { key: "hDisc", label: "H_Disc", required: true, note: "Rupee discount, once per DocNo" },
       { key: "otherCharges", label: "other_charges" },
       { key: "retOthCharg", label: "ret_oth_charg" },
-      { key: "invoiceValue", label: "invoice_value", note: "Kept for reconciliation only" },
+      { key: "invoiceValue", label: "invoice_value", required: true, note: "Kept for reconciliation only" },
     ],
   },
   jobCards: {

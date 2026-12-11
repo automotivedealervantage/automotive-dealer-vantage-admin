@@ -2,12 +2,13 @@ import "server-only";
 import ExcelJS from "exceljs";
 import { headerKey } from "@/lib/uploads";
 import type { ImportColumn } from "@/lib/wpr-import";
-import { WPR_MAX_ROWS } from "@/lib/wpr-import";
+import { TAX_HEADING, WPR_MAX_ROWS } from "@/lib/wpr-import";
 import type { Cell } from "@/server/uploads/excel";
 import { UploadFileError } from "@/server/uploads/excel";
 
 /**
- * Reads a source export (.xlsx or .csv) whose heading row is not always on
+ * Reads a source export (.xlsx, .csv or the DMS ".xls", which is really
+ * tab-separated text) whose heading row is not always on
  * row 1 (DMS exports often start with a title block). The heading row is the
  * first row, within the first 30, that has every required heading.
  */
@@ -27,6 +28,8 @@ export interface SourceTable {
   headerRow: number;
   rows: SourceRow[];
   unknown: string[];
+  /** report dates from the export's footer ("From : 01-Dec-2026 To 11-Dec-2026") */
+  period: { from: string; to: string } | null;
 }
 
 export class HeadingError extends UploadFileError {
@@ -90,9 +93,52 @@ export function parseCsv(input: string): string[][] {
   return out;
 }
 
+function decode(buffer: ArrayBuffer): string {
+  const b = new Uint8Array(buffer);
+  if (b[0] === 0xff && b[1] === 0xfe) return new TextDecoder("utf-16le").decode(buffer);
+  try {
+    return new TextDecoder("utf-8", { fatal: true }).decode(buffer);
+  } catch {
+    return new TextDecoder("windows-1252").decode(buffer);
+  }
+}
+
+/** Tab-separated text, as the DMS writes it: one line per row, no quoting rules (Excel may wrap a value in quotes). */
+function parseTabs(input: string): string[][] {
+  return input.split(/\r\n|\n|\r/).map((line) => line.split("\t").map((v) => v.replace(/^"(.*)"$/, "$1").replace(/""/g, '"')));
+}
+
+const MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
+
+/** "01-Dec-2026" or a real Excel date (2026-12-01). */
+function footerDate(s: string): string | null {
+  if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return s;
+  const m = /^(\d{1,2})-([A-Za-z]{3})[a-z]*-(\d{4})$/.exec(s);
+  const month = m ? MONTHS.indexOf(m[2].toLowerCase()) + 1 : 0;
+  return m && month ? `${m[3]}-${String(month).padStart(2, "0")}-${m[1].padStart(2, "0")}` : null;
+}
+
+function reportPeriod(rows: SourceRow[]): SourceTable["period"] {
+  for (const r of rows) {
+    if (!/^from\b/i.test(r.filled[0] ?? "")) continue;
+    const dates = r.filled.slice(1).map(footerDate).filter((d): d is string => !!d);
+    if (dates.length === 2 && dates[0] <= dates[1]) return { from: dates[0], to: dates[1] };
+  }
+  return null;
+}
+
 async function grid(buffer: ArrayBuffer, fileName: string): Promise<Cell[][]> {
-  if (/\.csv$/i.test(fileName)) {
-    return parseCsv(new TextDecoder("utf-8").decode(buffer)).map((r) => r.map((v) => (v.trim() === "" ? null : v)));
+  const head = new Uint8Array(buffer.slice(0, 4));
+  const isXlsx = head[0] === 0x50 && head[1] === 0x4b;
+  if (!isXlsx) {
+    if (head[0] === 0xd0 && head[1] === 0xcf) {
+      throw new UploadFileError("This is an old-style Excel 97-2003 file. Upload the file exactly as downloaded from the DMS, or open it in Excel and Save As .xlsx.");
+    }
+    // the DMS ".xls" export is tab-separated text, so the content decides, not the extension
+    const content = decode(buffer).replace(/^\uFEFF/, "");
+    if (/^\s*</.test(content)) throw new UploadFileError("This file is a web page, not an Excel export. Open it in Excel and Save As .xlsx.");
+    const table = !/\.csv$/i.test(fileName) || content.includes("\t") ? parseTabs(content) : parseCsv(content);
+    return table.map((r) => r.map((v) => (v.trim() === "" ? null : v)));
   }
   const workbook = new ExcelJS.Workbook();
   try {
@@ -157,7 +203,7 @@ export async function readSourceTable(buffer: ArrayBuffer, fileName: string, col
     throw new HeadingError(`Heading(s) missing or renamed on row ${best.row + 1}: ${missing.join(", ")}. Use the exact headings of the source file.`, missing, best.row + 1);
   }
   const known = new Set(index.values());
-  const unknown = header.map((v, i) => (!known.has(i) && str(v) ? str(v) : "")).filter(Boolean);
+  const unknown = header.map((v, i) => (!known.has(i) && str(v) && !TAX_HEADING.test(str(v)) ? str(v) : "")).filter(Boolean);
   const headings = header.map((v, i) => str(v) || `Column ${i + 1}`);
 
   const rows: SourceRow[] = [];
@@ -178,5 +224,5 @@ export async function readSourceTable(buffer: ArrayBuffer, fileName: string, col
     rows.push({ row: r + 1, values, raw, filled });
   }
   if (!rows.length) throw new UploadFileError("The file has the headings but no data rows.");
-  return { headerRow: best.row + 1, rows, unknown };
+  return { headerRow: best.row + 1, rows, unknown, period: reportPeriod(rows) };
 }

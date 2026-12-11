@@ -26,8 +26,8 @@ export async function wprImportAction(source: ImportSource, _prev: ImportState, 
   try {
     const user = await assertModule(source === "jobCards" ? "jobCards" : "workshopReport");
     if (!(file instanceof File) || !file.size) return { error: "Select the file to import." };
-    if (!/\.(xlsx|csv)$/i.test(file.name)) {
-      return { error: "Use an Excel workbook (.xlsx) or a CSV file. Older .xls files: open in Excel and Save As .xlsx.", fileName };
+    if (!/\.(xlsx|xls|csv)$/i.test(file.name)) {
+      return { error: "Use the Excel file downloaded from the DMS (.xls), an Excel workbook (.xlsx) or a CSV file.", fileName };
     }
     if (file.size > WPR_MAX_BYTES) return { error: "The file can be at most 4 MB. Split it by month, or save it as .xlsx (smaller than CSV).", fileName };
 
@@ -36,7 +36,7 @@ export async function wprImportAction(source: ImportSource, _prev: ImportState, 
     if (spec.scope === "branch") {
       branch = (await resolveWriteScope(user, { dealerId: String(formData.get("dealerId") ?? ""), branchId: String(formData.get("branchId") ?? "") })).branch;
     }
-    const branches = spec.scope === "mapped" ? await store.list("branches", user.role === "SUPER_ADMIN" ? {} : { dealerId: user.dealerId ?? "" }) : [];
+    const branches = branch ? (source === "workshopInvoice" ? await store.list("branches", { dealerId: branch.dealerId }) : []) : await store.list("branches", user.role === "SUPER_ADMIN" ? {} : { dealerId: user.dealerId ?? "" });
     const buffer = await file.arrayBuffer();
     const hash = fileHash(buffer);
     const parsed = await parseImport(source, buffer, file.name, { user, branch, branches });

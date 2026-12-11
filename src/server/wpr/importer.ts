@@ -5,13 +5,13 @@ import { digits, round2 } from "@/lib/format";
 import type { SessionUser } from "@/lib/permissions";
 import type { Branch, CounterInvoice, ImportBatch, ImportSource, InvoiceRevision, JobCard, RawRow, WorkshopInvoice } from "@/lib/types";
 import { fyOf, JOB_CARD_STATUSES, monthOf, normalizeJobType } from "@/lib/wpr";
-import { IMPORT_SPECS, type ImportIssue, type ImportPreviewLine, type ImportState } from "@/lib/wpr-import";
+import { IMPORT_SPECS, TAX_HEADING, type ImportIssue, type ImportPreviewLine, type ImportState } from "@/lib/wpr-import";
 import { audit } from "@/server/audit";
 import { userCanSee } from "@/server/scope";
 import { getStore } from "@/server/store";
 import { branchRecordId } from "@/server/store/paths";
 import { date as parseDate, RowError, text, type Cell } from "@/server/uploads/excel";
-import { readSourceTable, type SourceRow, type SourceTable } from "./sheet";
+import { HeadingError, readSourceTable, type SourceRow, type SourceTable } from "./sheet";
 
 /**
  * Workshop Performance Report import engine (spec sections 5, 6, 13).
@@ -56,7 +56,7 @@ export interface Parsed {
   rejectedRows: number;
 }
 
-const SECTION_LABEL = /^(invoiced|cash|credit|total|grand total|sub ?total|cancelled|pending|bill|summary)\b/i;
+const SECTION_LABEL = /^(invoiced|cash|credit|total|grand total|sub ?total|cancelled|pending|bill|summary|from|note|branch|company)\b/i;
 
 // ---------------------------------------------------------------------------
 // Cell helpers
@@ -70,6 +70,42 @@ function signedAmount(value: Cell, label: string): number | null {
   if (!Number.isFinite(s)) throw new RowError(`${label} "${text(value, 20)}" is not a number.`);
   if (Math.abs(s) > 1e10) throw new RowError(`${label} is too large.`);
   return s;
+}
+
+function swapDayMonth(d: string): string | null {
+  const [y, m, day] = d.split("-");
+  return Number(day) <= 12 ? `${y}-${day}-${m}` : null;
+}
+
+/**
+ * Invoice date of an export. The DMS writes US-style text ("12/6/2026 3:47:34 PM"
+ * is 6 December), which Excel on an Indian computer turns into 12 June when the
+ * file is re-saved. The report dates in the file's footer settle which is meant;
+ * a date outside them is an error, never guessed.
+ */
+function exportDate(v: Cell, label: string, period: SourceTable["period"]): string {
+  const us = typeof v === "string" ? /^\s*(\d{1,2})\/(\d{1,2})\/(\d{4})\s+\d{1,2}:\d{2}:\d{2}\s*[AP]M\s*$/i.exec(v) : null;
+  const options: string[] = [];
+  if (us) {
+    if (Number(us[1]) <= 12) options.push(parseDate(`${us[3]}-${us[1]}-${us[2]}`, label));
+    if (Number(us[2]) <= 12) options.push(parseDate(`${us[3]}-${us[2]}-${us[1]}`, label));
+    if (!options.length) throw new RowError(`${label} "${text(v, 30)}" is not a valid date.`);
+  } else {
+    const d = parseDate(v, label, { required: true });
+    const swapped = swapDayMonth(d);
+    options.push(d, ...(swapped ? [swapped] : []));
+  }
+  if (!period) return options[0];
+  const found = options.find((d) => d >= period.from && d <= period.to);
+  if (!found) throw new RowError(`${label} "${text(v, 30)}" is outside the report dates in the file (${period.from} to ${period.to}).`);
+  return found;
+}
+
+/** Every GST column of the row (the export has one column per tax rate), checked to be numbers. */
+function taxTotal(row: SourceRow): number {
+  let sum = 0;
+  for (const [heading, v] of Object.entries(row.raw)) if (TAX_HEADING.test(heading)) sum += signedAmount(v, heading) ?? 0;
+  return sum;
 }
 
 function value(row: SourceRow, key: string): Cell {
@@ -117,8 +153,76 @@ interface WorkshopAgg {
   bad: boolean;
 }
 
-function parseWorkshop(table: SourceTable, branch: Branch, today: string): Parsed {
+const LABOUR_GST = 1.18;
+
+/**
+ * The job card invoice export has no labour column. Labour is what is left of
+ * invoice_amt after parts, lubricants, GST and other charges (and adding back
+ * H_Disc), without its 18% GST. invoice_amt is rounded to the rupee, so a
+ * difference under one rupee is rounding, not labour. Fills the parts / labour
+ * values that parseWorkshop reads.
+ */
+function fillWorkshopAmounts(table: SourceTable, issues: ImportIssue[]) {
+  const invoices = new Map<string, { rows: SourceRow[]; billed: number; disc: number | null; inv: number | null; ok: boolean }>();
+  let lubricants = 0;
+  for (const r of table.rows) {
+    if (isSectionRow(r, "invNo", "invDate")) continue;
+    const no = ref(r, "invNo");
+    const g = invoices.get(no) ?? { rows: [], billed: 0, disc: null, inv: null, ok: true };
+    invoices.set(no, g);
+    g.rows.push(r);
+    try {
+      const n = (key: string, label: string) => signedAmount(value(r, key), label);
+      const taxable = n("partTaxable", "Part_Taxable");
+      const nonTaxable = n("partNonTaxable", "Part_Non_Taxable");
+      const lub = (n("lubTaxable", "Lub_Taxable") ?? 0) + (n("lubNonTaxable", "Lub_Non_Taxable") ?? 0);
+      n("lineDisc", "LineDisc");
+      n("unitPrice", "UNIT_PRICE");
+      const parts = (taxable ?? 0) + (nonTaxable ?? 0);
+      r.values.set("partsAmt", taxable === null && nonTaxable === null ? null : parts);
+      lubricants += lub;
+      g.billed += parts + lub + taxTotal(r) + (n("otherCharges", "other_charges") ?? 0) - (n("retOthCharg", "ret_oth_charg") ?? 0);
+      g.disc = headerValue(g.disc, n("headerDisc", "H_Disc")).value;
+      g.inv = headerValue(g.inv, n("invAmt", "invoice_amt")).value;
+    } catch (e) {
+      if (!(e instanceof RowError)) throw e;
+      // an amount of this row is not a number: the whole invoice is rejected with that message
+      r.values.set("rowError", e.message);
+      g.ok = false;
+    }
+  }
+  for (const [no, g] of invoices) {
+    if (!g.ok) {
+      for (const r of g.rows) if (!r.values.get("rowError")) r.values.set("rowError", "Another row of this invoice is rejected, so the invoice is not imported.");
+      continue;
+    }
+    const left = round2((g.inv ?? 0) - (g.billed - (g.disc ?? 0)));
+    const labour = left >= 1 ? round2(left / LABOUR_GST) : 0;
+    if (left <= -1) issue(issues, g.rows[0].row, no, "warning", "invoice_amt is less than parts + lubricants + GST; labour is taken as 0 (review).");
+    g.rows.forEach((r, i) => r.values.set("labourAmt", i === 0 ? labour : 0));
+  }
+  issue(issues, 0, "Labour", "warning", "This file has no labour column. Labour is calculated from invoice_amt (less parts, lubricants and GST, at 18% GST), so it can differ from the actual by up to about 50 paise per invoice.");
+  if (lubricants) issue(issues, 0, "Lubricants", "warning", `Lubricants of ₹ ${round2(lubricants).toLocaleString("en-IN")} are not counted in Workshop Parts Sale.`);
+}
+
+/** The selected branch must be the one named in the file, wherever TVS IDs are set on branches. */
+function wrongBranch(r: SourceRow, branch: Branch, branches: Branch[]): string | null {
+  const dealerCode = ref(r, "dealerCode");
+  const branchCode = ref(r, "branchCode");
+  if (!dealerCode || !branchCode) return null;
+  const pair = mapKey(dealerCode, branchCode);
+  const pairOf = (b: Branch) => (b.sourceDealerId && b.sourceBranchId ? mapKey(b.sourceDealerId, b.sourceBranchId) : "");
+  const owner = branches.find((b) => pairOf(b) === pair);
+  if (owner ? owner.id === branch.id : !pairOf(branch)) return null;
+  return `DEALER_ID ${dealerCode} / BRANCH_ID ${branchCode} is not the selected branch (${branch.name}).`;
+}
+
+function parseWorkshop(table: SourceTable, branch: Branch, branches: Branch[], today: string, legacy: boolean): Parsed {
   const issues: ImportIssue[] = [];
+  if (!legacy) fillWorkshopAmounts(table, issues);
+  const L = legacy
+    ? { no: "Inv No", date: "Inv Date", parts: "Parts Amt", labour: "Labour Amt", disc: "Header Disc", inv: "Inv Amt" }
+    : { no: "DocNo", date: "DocDate", parts: "Part_Taxable / Part_Non_Taxable", labour: "Labour", disc: "H_Disc", inv: "invoice_amt" };
   const byInv = new Map<string, WorkshopAgg>();
   let sectionRows = 0;
   let rejectedRows = 0;
@@ -130,15 +234,19 @@ function parseWorkshop(table: SourceTable, branch: Branch, today: string): Parse
     }
     const invNo = ref(r, "invNo");
     try {
-      if (!invNo) throw new RowError("Inv No is blank.");
-      const invDate = parseDate(value(r, "invDate"), "Inv Date", { required: true });
-      if (invDate > today) throw new RowError("Inv Date cannot be in the future.");
-      const parts = signedAmount(value(r, "partsAmt"), "Parts Amt");
-      const labour = signedAmount(value(r, "labourAmt"), "Labour Amt");
-      const disc = signedAmount(value(r, "headerDisc"), "Header Disc");
+      if (!invNo) throw new RowError(`${L.no} is blank.`);
+      const rowError = value(r, "rowError");
+      if (rowError) throw new RowError(text(rowError));
+      const misplaced = wrongBranch(r, branch, branches);
+      if (misplaced) throw new RowError(misplaced);
+      const invDate = exportDate(value(r, "invDate"), L.date, table.period);
+      if (invDate > today) throw new RowError(`${L.date} cannot be in the future.`);
+      const parts = signedAmount(value(r, "partsAmt"), L.parts);
+      const labour = signedAmount(value(r, "labourAmt"), L.labour);
+      const disc = signedAmount(value(r, "headerDisc"), L.disc);
       const rnd = signedAmount(value(r, "rndOff"), "Rnd Off");
-      const inv = signedAmount(value(r, "invAmt"), "Inv Amt");
-      if (parts === null && labour === null) throw new RowError("Parts Amt and Labour Amt are both blank.");
+      const inv = signedAmount(value(r, "invAmt"), L.inv);
+      if (parts === null && (labour === null || !legacy)) throw new RowError(legacy ? "Parts Amt and Labour Amt are both blank." : `${L.parts} are blank.`);
 
       let agg = byInv.get(invNo);
       if (!agg) {
@@ -146,7 +254,7 @@ function parseWorkshop(table: SourceTable, branch: Branch, today: string): Parse
         byInv.set(invNo, agg);
       } else if (agg.invDate !== invDate) {
         agg.bad = true;
-        throw new RowError(`Inv Date differs from row ${agg.rows[0]} of the same invoice; the invoice is not imported.`);
+        throw new RowError(`${L.date} differs from row ${agg.rows[0]} of the same invoice; the invoice is not imported.`);
       }
       agg.rows.push(r.row);
       agg.raw.push(r.raw);
@@ -154,13 +262,13 @@ function parseWorkshop(table: SourceTable, branch: Branch, today: string): Parse
       agg.dealerRefNo ||= ref(r, "dealerRefNo");
       agg.partsAmt += parts ?? 0;
       agg.labourAmt += labour ?? 0;
-      if (parts === null) agg.flags.add("Parts Amt blank (read as 0)");
+      if (parts === null) agg.flags.add(`${L.parts} blank (read as 0)`);
       if (labour === null) agg.flags.add("Labour Amt blank (read as 0)");
       if ((parts ?? 0) < 0 || (labour ?? 0) < 0) agg.flags.add("Negative parts / labour amount");
-      if ((disc ?? 0) < 0) agg.flags.add("Negative Header Disc");
+      if ((disc ?? 0) < 0) agg.flags.add(`Negative ${L.disc}`);
       const d = headerValue(agg.headerDisc, disc);
       agg.headerDisc = d.value;
-      if (d.conflict) agg.flags.add("Header Disc differs between detail rows (first kept)");
+      if (d.conflict) agg.flags.add(`${L.disc} differs between detail rows (first kept)`);
       agg.rndOff = headerValue(agg.rndOff, rnd).value;
       agg.invAmt = headerValue(agg.invAmt, inv).value;
     } catch (e) {
@@ -180,7 +288,7 @@ function parseWorkshop(table: SourceTable, branch: Branch, today: string): Parse
     const labourAmt = round2(a.labourAmt);
     const headerDisc = round2(a.headerDisc ?? 0);
     const partsBase = round2(partsAmt - headerDisc);
-    if (partsBase < 0) a.flags.add("Negative parts base: Header Disc is more than Parts Amt (review)");
+    if (partsBase < 0) a.flags.add(`Negative parts base: ${L.disc} is more than the parts amount (review)`);
     const flags = [...a.flags];
     for (const f of flags) issue(issues, a.rows[0], a.invNo, "warning", f);
     const data: Omit<WorkshopInvoice, "id" | "createdAt" | "updatedAt" | "batchId" | "revisions"> = {
@@ -275,7 +383,7 @@ function parseCounter(table: SourceTable, user: SessionUser, branches: Branch[],
       if (!userCanSee(user, { dealerId: branch.dealerId, branchId: branch.id })) {
         throw new RowError(`DEALER_ID ${dealerCode} / BRANCH_ID ${branchCode} belongs to a branch outside your access.`);
       }
-      const docDate = parseDate(value(r, "docDate"), "DocDate", { required: true });
+      const docDate = exportDate(value(r, "docDate"), "DocDate", table.period);
       if (docDate > today) throw new RowError("DocDate cannot be in the future.");
       const nums = {
         partTaxable: signedAmount(value(r, "partTaxable"), "Part_Taxable"),
@@ -289,9 +397,8 @@ function parseCounter(table: SourceTable, user: SessionUser, branches: Branch[],
         invoiceValue: signedAmount(value(r, "invoiceValue"), "invoice_value"),
       };
       // the tax columns are only checked to be numbers (kept in the raw row)
-      for (const k of ["olCgst9", "olSgst9", "prtCgst25", "prtCgst9", "prtIgst18", "prtSgst25", "prtSgst9", "unitPrice"]) {
-        signedAmount(value(r, k), IMPORT_SPECS.counterInvoice.columns.find((c) => c.key === k)?.label ?? k);
-      }
+      taxTotal(r);
+      signedAmount(value(r, "unitPrice"), "unit_price");
 
       const key = `${branch.id}|${docNo}`;
       let agg = byDoc.get(key);
@@ -485,11 +592,22 @@ export async function parseImport(
   fileName: string,
   ctx: { user: SessionUser; branch: Branch | null; branches: Branch[] },
 ): Promise<Parsed> {
-  const table = await readSourceTable(buffer, fileName, IMPORT_SPECS[source].columns);
+  const spec = IMPORT_SPECS[source];
+  let legacy = false;
+  let table: SourceTable;
+  try {
+    table = await readSourceTable(buffer, fileName, spec.columns);
+  } catch (e) {
+    if (!(e instanceof HeadingError) || !spec.legacyColumns) throw e;
+    const older = await readSourceTable(buffer, fileName, spec.legacyColumns).catch(() => null);
+    if (!older) throw e;
+    table = older;
+    legacy = true;
+  }
   const today = todayIST();
   if (source === "counterInvoice") return parseCounter(table, ctx.user, ctx.branches, today);
   if (!ctx.branch) throw new RowError("Select the branch of this file.");
-  return source === "workshopInvoice" ? parseWorkshop(table, ctx.branch, today) : parseJobCards(table, ctx.branch, today);
+  return source === "workshopInvoice" ? parseWorkshop(table, ctx.branch, ctx.branches, today, legacy) : parseJobCards(table, ctx.branch, today);
 }
 
 type Existing = WorkshopInvoice | CounterInvoice | JobCard;

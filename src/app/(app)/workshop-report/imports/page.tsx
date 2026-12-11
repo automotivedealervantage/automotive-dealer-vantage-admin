@@ -66,7 +66,7 @@ export default async function ImportsPage({ searchParams }: { searchParams: Prom
         description="Import the DMS export files for the Workshop Performance Report. Every file is checked first; nothing is saved until you import it."
         actions={
           <ButtonLink href={`/api/wpr-template/${spec.slug}`} icon="download">
-            Heading template
+            {spec.templateName ? "Excel template" : "Heading template"}
           </ButtonLink>
         }
       />

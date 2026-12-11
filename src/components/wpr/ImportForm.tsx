@@ -97,7 +97,7 @@ export function ImportForm({
             name="file"
             type="file"
             required
-            accept=".xlsx,.csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/csv"
+            accept=".xls,.xlsx,.csv,application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/csv"
             onChange={(e) => {
               const f = e.target.files?.[0];
               setFile(f ? { name: f.name, size: f.size, modified: f.lastModified } : null);
@@ -113,7 +113,7 @@ export function ImportForm({
           ) : (
             <span>
               <strong>Choose the export file</strong>
-              <small>.xlsx or .csv, up to 4 MB and 10,000 rows</small>
+              <small>.xls, .xlsx or .csv, up to 4 MB and 10,000 rows</small>
             </span>
           )}
         </label>
