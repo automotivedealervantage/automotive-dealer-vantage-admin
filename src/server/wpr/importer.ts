@@ -217,11 +217,12 @@ function wrongBranch(r: SourceRow, branch: Branch, branches: Branch[]): string |
   return `DEALER_ID ${dealerCode} / BRANCH_ID ${branchCode} is not the selected branch (${branch.name}).`;
 }
 
-function parseWorkshop(table: SourceTable, branch: Branch, branches: Branch[], today: string, legacy: boolean): Parsed {
+function parseWorkshop(table: SourceTable, branch: Branch, branches: Branch[], today: string, dmsFormat: boolean): Parsed {
+  const legacy = !dmsFormat; // "legacy" below = the ten-heading S301 file
   const issues: ImportIssue[] = [];
   if (!legacy) fillWorkshopAmounts(table, issues);
   const L = legacy
-    ? { no: "Inv No", date: "Inv Date", parts: "Parts Amt", labour: "Labour Amt", disc: "Header Disc", inv: "Inv Amt" }
+    ? { no: "Inv No.", date: "Inv Date", parts: "Parts Amt", labour: "Labour Amt", disc: "Header Discount", inv: "Invoice Amt" }
     : { no: "DocNo", date: "DocDate", parts: "Part_Taxable / Part_Non_Taxable", labour: "Labour", disc: "H_Disc", inv: "invoice_amt" };
   const byInv = new Map<string, WorkshopAgg>();
   let sectionRows = 0;
@@ -287,8 +288,8 @@ function parseWorkshop(table: SourceTable, branch: Branch, branches: Branch[], t
     const partsAmt = round2(a.partsAmt);
     const labourAmt = round2(a.labourAmt);
     const headerDisc = round2(a.headerDisc ?? 0);
+    // kept on the record; the report uses Profit Parts = 28% of Parts Amt and subtracts the discount in full
     const partsBase = round2(partsAmt - headerDisc);
-    if (partsBase < 0) a.flags.add(`Negative parts base: ${L.disc} is more than the parts amount (review)`);
     const flags = [...a.flags];
     for (const f of flags) issue(issues, a.rows[0], a.invNo, "warning", f);
     const data: Omit<WorkshopInvoice, "id" | "createdAt" | "updatedAt" | "batchId" | "revisions"> = {
@@ -653,7 +654,7 @@ export function previewState(plan: Plan, names: Map<string, string>, fileName: s
     }))
     .sort((x, y) => x.date.localeCompare(y.date) || x.ref.localeCompare(y.ref));
   const amountLabels: Record<ImportSource, [string, string, string]> = {
-    workshopInvoice: ["Parts Amt", "Header Disc", "Labour Amt"],
+    workshopInvoice: ["Parts Amt", "Header Discount", "Labour Amt"],
     counterInvoice: ["Parts sale", "H_Disc", "Parts base"],
     jobCards: ["", "", ""],
   };

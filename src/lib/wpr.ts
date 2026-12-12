@@ -187,7 +187,10 @@ export function normalizeJobType(value: string): string | null {
 // Formulas (spec section 9). PARTS_MARGIN is the owner's agreed model.
 // ---------------------------------------------------------------------------
 
+/** Counter (direct) parts: profit = 30% of (parts sale − H_Disc). */
 export const PARTS_MARGIN = 0.3;
+/** Job card invoice (S301): Profit Parts = 28% of Parts Amt; Header Discount is subtracted in full from net profit. */
+export const WORKSHOP_PARTS_MARGIN = 0.28;
 
 /** Source heads and their states for one branch-month (or a whole scope). */
 export interface SourceState {
@@ -211,7 +214,8 @@ export const SOURCE_LABELS: Record<WprSourceKey | "manual", string> = {
 export interface MonthInputs {
   inflow: Record<InflowCategory, number> | null;
   workshopPartsSale: number | null;
-  workshopPartsBase: number | null;
+  /** Header Discount of the job card invoices (subtracted in full from net profit) */
+  workshopHeaderDisc: number | null;
   workshopLabour: number | null;
   counterPartsSale: number | null;
   counterPartsBase: number | null;
@@ -271,10 +275,10 @@ export function computeMonth(
   const totalPartsSale = sumAvailable(inputs.workshopPartsSale, inputs.counterPartsSale);
   const nonProfitParts = sumAvailable(inputs.fscParts, inputs.warrantyParts);
   const totalLabour = sumAvailable(inputs.workshopLabour, inputs.fscLabour, inputs.warrantyPartsLabour, inputs.otherLabour);
-  const workshopPartsProfit = inputs.workshopPartsBase === null ? null : inputs.workshopPartsBase * PARTS_MARGIN;
+  const workshopPartsProfit = inputs.workshopPartsSale === null ? null : inputs.workshopPartsSale * WORKSHOP_PARTS_MARGIN;
   const counterPartsProfit = inputs.counterPartsBase === null ? null : inputs.counterPartsBase * PARTS_MARGIN;
   const revenue = sumAvailable(totalPartsSale, nonProfitParts, totalLabour, inputs.incentive);
-  const netProfit = sumAvailable(workshopPartsProfit, counterPartsProfit, totalLabour, inputs.incentive);
+  const netProfit = sumAvailable(workshopPartsProfit, counterPartsProfit, totalLabour, inputs.incentive, inputs.workshopHeaderDisc === null ? null : -inputs.workshopHeaderDisc);
   const pending = started ? HEAD_LABELS.filter(([k]) => inputs[k] === null).map(([, label]) => label) : [];
   return {
     month,
@@ -304,6 +308,7 @@ export function totalsOf(months: MonthFigures[]) {
     inflow: months.some((m) => m.inflow) ? inflow : null,
     totalJobCards: pick("totalJobCards"),
     workshopPartsSale: pick("workshopPartsSale"),
+    workshopHeaderDisc: pick("workshopHeaderDisc"),
     counterPartsSale: pick("counterPartsSale"),
     totalPartsSale: pick("totalPartsSale"),
     fscParts: pick("fscParts"),

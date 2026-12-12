@@ -42,6 +42,8 @@ export interface ImportSpec {
   legacyColumns?: ImportColumn[];
   /** file name of the blank template */
   templateName?: string;
+  /** TVS DMS report the file is taken from */
+  reportCode?: string;
 }
 
 /** GST columns: the export has one per tax rate in use, so any "...-CGST-9.000" style heading is accepted. */
@@ -55,14 +57,27 @@ export const IMPORT_SPECS: Record<ImportSource, ImportSpec> = {
   workshopInvoice: {
     key: "workshopInvoice",
     slug: "job-card-invoices",
-    title: "Job Card Invoice import",
-    short: "Job card invoices",
+    title: "Job Card Invoice import (TVS report S301)",
+    short: "Job card invoices (S301)",
     description:
-      "Workshop Parts Sale and Workshop Labour, grouped by DocDate. Rows of one DocNo are added together and H_Disc is taken once. The file has no labour column, so labour = invoice_amt less parts, lubricants, GST and other charges (plus discount), excluding 18% GST. Total and note rows are skipped.",
+      "TVS DMS report S301. Workshop Parts Sale = 100% of Parts Amt, Profit Parts = 28% of Parts Amt, Workshop Labour = 100% of Labour Amt, Header Discount subtracted in full from net profit. Rnd Off and Invoice Amt are kept for reference only. Grouped by Inv Date; an invoice already imported for the branch is updated, never counted twice. The DMS \"Job Card Invoice For Workshop Import\" file (DocNo / DocDate headings) is also accepted.",
     scope: "branch",
-    reference: "DocNo",
-    templateName: "Job Card Invoice For Workshop Import",
+    reference: "Inv No",
+    templateName: "Job Card Invoice S301",
+    reportCode: "S301",
     columns: [
+      { key: "no", label: "No.", note: "Source serial number" },
+      { key: "jcNo", label: "JC No.", aliases: ["JC No"], note: "Job card reference" },
+      { key: "invNo", label: "Inv No.", required: true, aliases: ["Inv No", "Invoice No"], note: "Invoice reference; duplicate check with dealer + branch" },
+      { key: "invDate", label: "Inv Date", required: true, aliases: ["Invoice Date"], note: "Month and financial year" },
+      { key: "dealerRefNo", label: "Dealer Ref. No.", aliases: ["Dealer Ref No"], note: "Kept for reference" },
+      { key: "labourAmt", label: "Labour Amt", required: true, note: "Workshop Labour (100%, in net profit)" },
+      { key: "partsAmt", label: "Parts Amt", required: true, note: "Workshop Parts Sale (100%); Profit Parts = 28%" },
+      { key: "headerDisc", label: "Header Discount", required: true, aliases: ["Header Disc"], note: "Rupee discount, subtracted in full from net profit" },
+      { key: "rndOff", label: "Rnd Off", note: "Kept for reference, not in net profit" },
+      { key: "invAmt", label: "Invoice Amt", aliases: ["Inv Amt", "Invoice Amount"], note: "Kept for reference, not added again" },
+    ],
+    legacyColumns: [
       { key: "slNo", label: "SlNo" },
       { key: "titel", label: "Titel" },
       { key: "dealerCode", label: "DEALER_ID", note: "Checked against the selected branch" },
@@ -83,18 +98,6 @@ export const IMPORT_SPECS: Record<ImportSource, ImportSpec> = {
       { key: "otherCharges", label: "other_charges" },
       { key: "retOthCharg", label: "ret_oth_charg" },
       { key: "invAmt", label: "invoice_amt", required: true, note: "Used to work out labour" },
-    ],
-    legacyColumns: [
-      { key: "no", label: "No" },
-      { key: "jcNo", label: "JC No", note: "Kept for tracing" },
-      { key: "invNo", label: "Inv No", required: true, note: "Invoice reference (duplicate check with dealer + branch)" },
-      { key: "invDate", label: "Inv Date", required: true, note: "Month / FY of the invoice" },
-      { key: "dealerRefNo", label: "Dealer Ref No", note: "Kept for reconciliation" },
-      { key: "labourAmt", label: "Labour Amt", required: true, note: "Workshop Labour (100%)" },
-      { key: "partsAmt", label: "Parts Amt", required: true, note: "Workshop Parts Sale" },
-      { key: "headerDisc", label: "Header Disc", required: true, note: "Rupee discount, once per invoice" },
-      { key: "rndOff", label: "Rnd Off", note: "Kept separately, not a discount" },
-      { key: "invAmt", label: "Inv Amt", note: "Kept for reconciliation only" },
     ],
   },
   counterInvoice: {

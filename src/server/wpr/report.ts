@@ -41,7 +41,7 @@ type HeadKey = keyof MonthInputs;
 const HEAD_SOURCE: Record<HeadKey, WprSourceKey | ManualKey> = {
   inflow: "jobCards",
   workshopPartsSale: "workshopInvoices",
-  workshopPartsBase: "workshopInvoices",
+  workshopHeaderDisc: "workshopInvoices",
   workshopLabour: "workshopInvoices",
   counterPartsSale: "counterInvoices",
   counterPartsBase: "counterInvoices",
@@ -83,7 +83,7 @@ function emptyUnit(): Unit {
     inflow: Object.fromEntries(INFLOW_CATEGORIES.map((c) => [c, 0])) as Record<InflowCategory, number>,
     sums: {
       workshopPartsSale: 0,
-      workshopPartsBase: 0,
+      workshopHeaderDisc: 0,
       workshopLabour: 0,
       counterPartsSale: 0,
       counterPartsBase: 0,
@@ -203,9 +203,8 @@ export async function buildReport(user: SessionUser, f: WprFilters): Promise<Wpr
     const u = unit(w.branchId, w.month);
     u.has.workshopInvoices = true;
     u.sums.workshopPartsSale! += w.partsAmt;
-    u.sums.workshopPartsBase! += w.partsBase;
+    u.sums.workshopHeaderDisc! += w.headerDisc;
     u.sums.workshopLabour! += w.labourAmt;
-    if (w.partsBase < 0) review.push({ kind: "Job card invoice", ref: w.invNo, date: w.invDate, branchId: w.branchId, message: "Header Disc is more than Parts Amt (negative parts base)." });
   }
   for (const c of counter) {
     if (!known(c)) continue;
@@ -306,7 +305,7 @@ export async function buildReport(user: SessionUser, f: WprFilters): Promise<Wpr
       const inputs: MonthInputs = {
         inflow,
         workshopPartsSale: sum("workshopPartsSale"),
-        workshopPartsBase: sum("workshopPartsBase"),
+        workshopHeaderDisc: sum("workshopHeaderDisc"),
         workshopLabour: sum("workshopLabour"),
         counterPartsSale: sum("counterPartsSale"),
         counterPartsBase: sum("counterPartsBase"),

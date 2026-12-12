@@ -1,11 +1,13 @@
 import type { Metadata } from "next";
 import { DataTable } from "@/components/DataTable";
 import { SectionTabs } from "@/components/SectionTabs";
-import { ButtonLink, Card, PageHeader, Tabs } from "@/components/ui";
+import { FilterBar } from "@/components/FilterBar";
+import { ButtonLink, Card, Notice, PageHeader, Tabs } from "@/components/ui";
+import { todayIST } from "@/lib/dates";
 import { ImportForm } from "@/components/wpr/ImportForm";
 import { canAccess } from "@/lib/permissions";
 import type { Column, Row } from "@/lib/table";
-import { monthLabel } from "@/lib/wpr";
+import { monthLabel, monthOf, WORKSHOP_PARTS_MARGIN } from "@/lib/wpr";
 import { IMPORT_SPECS, importSpecBySlug } from "@/lib/wpr-import";
 import { requireUser } from "@/server/auth/dal";
 import { formScope, loadScoped, readSP } from "@/server/common";
@@ -28,6 +30,23 @@ const batchColumns: Column[] = [
   { key: "unchanged", label: "Same", type: "number" },
   { key: "rejected", label: "Rejected", type: "number" },
   { key: "uploadedBy", label: "By" },
+];
+
+const invoiceColumns: Column[] = [
+  { key: "invNo", label: "Inv No." },
+  { key: "invDate", label: "Inv Date", type: "date" },
+  { key: "jcNo", label: "JC No." },
+  { key: "dealerRefNo", label: "Dealer Ref. No." },
+  { key: "partsAmt", label: "Parts Amt (parts sale)", type: "money", total: true },
+  { key: "profitParts", label: "Profit parts (28%)", type: "money", total: true },
+  { key: "labourAmt", label: "Labour Amt", type: "money", total: true },
+  { key: "headerDisc", label: "Header Discount", type: "money", total: true },
+  { key: "netProfit", label: "Net profit", type: "money", total: true },
+  { key: "rndOff", label: "Rnd Off", type: "money", total: true },
+  { key: "invAmt", label: "Invoice Amt", type: "money", total: true },
+  { key: "lines", label: "Lines", type: "number" },
+  { key: "flags", label: "Flags", wrap: true },
+  { key: "branch", label: "Branch" },
 ];
 
 export default async function ImportsPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
@@ -57,13 +76,37 @@ export default async function ImportsPage({ searchParams }: { searchParams: Prom
       rejected: b.rejected,
       uploadedBy: b.uploadedBy,
     }));
+  // invoice-wise view of the imported job card invoices (one month at a time)
+  const invMonth = /^\d{4}-\d{2}$/.test(sp.month ?? "") ? sp.month! : monthOf(todayIST());
+  const invoices =
+    spec.key === "workshopInvoice"
+      ? (await loadScoped(user, "workshopInvoices", sp, { month: invMonth })).rows
+          .sort((a, b) => a.invDate.localeCompare(b.invDate) || a.invNo.localeCompare(b.invNo, "en-IN", { numeric: true }))
+          .map((w) => ({
+            id: w.id,
+            invNo: w.invNo,
+            invDate: w.invDate,
+            jcNo: w.jcNo,
+            dealerRefNo: w.dealerRefNo,
+            partsAmt: w.partsAmt,
+            profitParts: Math.round(w.partsAmt * WORKSHOP_PARTS_MARGIN * 100) / 100,
+            labourAmt: w.labourAmt,
+            headerDisc: w.headerDisc,
+            netProfit: Math.round((w.partsAmt * WORKSHOP_PARTS_MARGIN + w.labourAmt - w.headerDisc) * 100) / 100,
+            rndOff: w.rndOff,
+            invAmt: w.invAmt,
+            lines: w.lineCount,
+            flags: w.flags.join(" · "),
+            branch: names.branch.get(w.branchId) ?? "—",
+          }))
+      : null;
   const recordLabel = spec.key === "jobCards" ? "job cards" : "invoices";
 
   return (
     <>
       <PageHeader
         title="Workshop imports"
-        description="Import the DMS export files for the Workshop Performance Report. Every file is checked first; nothing is saved until you import it."
+        description={`Import the DMS export files for the Workshop Performance Report. Every file is checked first; nothing is saved until you import it.${spec.reportCode ? ` This tab takes TVS DMS report ${spec.reportCode}.` : ""}`}
         actions={
           <ButtonLink href={`/api/wpr-template/${spec.slug}`} icon="download">
             {spec.templateName ? "Excel template" : "Heading template"}
@@ -79,6 +122,7 @@ export default async function ImportsPage({ searchParams }: { searchParams: Prom
             content: (
       <div className="import-layout">
         <div className="stack">
+          {spec.reportCode && <Notice>In the TVS DMS, run report <b>{spec.reportCode}</b> (Job Card Invoice), export it to Excel and upload the file here as it is.</Notice>}
           <Card title={spec.title} description={spec.description}>
             <ImportForm
               key={spec.key}
@@ -106,6 +150,17 @@ export default async function ImportsPage({ searchParams }: { searchParams: Prom
           )}
         </Card>
       </div>
+            ),
+          },
+          invoices && {
+            key: "invoices",
+            label: "Invoices",
+            count: invoices.length,
+            content: (
+          <Card title={`Job card invoices, ${monthLabel(invMonth, true)}`} description="Every imported invoice with its source values. Totals reconcile with the Workshop Performance Report for the month." flush>
+            <FilterBar action="/workshop-report/imports" sp={sp} scopeMode={scope.mode} scope={scope.options} hidden={{ source: spec.slug }} inputs={[{ name: "month", label: "Invoice month", type: "month", value: invMonth }]} />
+            <DataTable columns={invoiceColumns} rows={invoices} emptyTitle="No invoices" emptyText="No job card invoices imported for this month." initialPageSize={25} />
+          </Card>
             ),
           },
           {

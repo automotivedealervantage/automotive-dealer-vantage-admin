@@ -156,7 +156,7 @@ export default async function WorkshopReportPage({ searchParams }: { searchParam
             ]}
           />
           <p className="fine-print">
-            Rules: parts profit is 30% of (parts − header discount); labour and incentive count 100%; non-profit parts (FSC + warranty) are in revenue but not in net profit. Vehicle inflow counts job cards with status{" "}
+            Rules: job card invoices (S301): workshop parts sale = 100% of Parts Amt, profit parts = 28% of Parts Amt, header discount subtracted in full from net profit; counter parts profit is 30% of (parts − H_Disc); labour and incentive count 100%; non-profit parts (FSC + warranty) are in revenue but not in net profit. Vehicle inflow counts job cards with status{" "}
             {report.countedStatuses.join(", ")}
             {report.isDefaultRule ? " (default rule, owner to confirm)" : ""}. Amounts are shown in whole rupees; calculations keep full precision.
           </p>

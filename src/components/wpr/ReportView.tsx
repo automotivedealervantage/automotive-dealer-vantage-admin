@@ -45,8 +45,9 @@ const ROWS: TableRow[] = [
   { key: "totalLabour", label: "Total labour", money: true, strong: true },
   { key: "incentive", label: "Incentive", money: true, group: "Totals" },
   { key: "revenue", label: "Revenue", money: true, strong: true },
-  { key: "workshopPartsProfit", label: "Workshop parts profit (30%)", money: true },
+  { key: "workshopPartsProfit", label: "Profit parts, job card invoices (28% of parts)", money: true, group: "Net profit" },
   { key: "counterPartsProfit", label: "Counter parts profit (30%)", money: true },
+  { key: "workshopHeaderDisc", label: "Less: header discount (job card invoices)", money: true },
   { key: "netProfit", label: "Net profit", money: true, strong: true },
 ];
 
@@ -74,7 +75,7 @@ export function Kpis({ report }: { report: WprReport }) {
   const period = report.month ? monthLabel(report.month, true) : "FY to date";
   const pending = t.pendingMonths.length;
   const items: { label: string; value: string; sub?: string; hero?: boolean }[] = [
-    { label: "Net profit", value: rupees(t.netProfit) || "Pending", sub: "Parts profit + labour + incentive", hero: true },
+    { label: "Net profit", value: rupees(t.netProfit) || "Pending", sub: "Profit parts + labour + incentive − header discount", hero: true },
     { label: "Revenue", value: rupees(t.revenue) || "Pending", sub: "Parts + non-profit parts + labour + incentive" },
     { label: "Total job cards", value: t.totalJobCards === null ? "Pending" : inr0.format(t.totalJobCards), sub: "Vehicle inflow" },
     { label: "Total parts sale", value: rupees(t.totalPartsSale) || "Pending", sub: "Workshop + counter" },
