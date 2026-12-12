@@ -168,7 +168,7 @@ export function AttendanceSettingsForm({ action, defaults }: { action: (prev: Ac
       {state.error && <div className="notice notice-error">{state.error}</div>}
       {state.ok && state.message && <div className="notice notice-success">{state.message}</div>}
       <div className="form-footer">
-        <button type="submit" className="btn btn-primary" disabled={pending}>
+        <button data-busy={pending || undefined} type="submit" className="btn btn-primary" disabled={pending}>
           {pending ? "Saving…" : "Save settings"}
         </button>
       </div>

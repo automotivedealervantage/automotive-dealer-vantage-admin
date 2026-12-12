@@ -44,6 +44,7 @@ export function ManualAttendanceForm({
   existingNote?: string;
 }) {
   const [state, formAction, pending] = useActionState(action, initialActionState);
+  const [clicked, setClicked] = useState("");
   const [employeeId, setEmployeeId] = useState(defaults.employeeId);
   const [status, setStatus] = useState(defaults.status);
   const e = employees.find((x) => x.id === employeeId);
@@ -129,11 +130,11 @@ export function ManualAttendanceForm({
       </div>
       {state.error && <div className="notice notice-error">{state.error}</div>}
       <div className="form-footer">
-        <button type="submit" name="intent" value="request" className="btn btn-secondary" disabled={pending}>
-          Save for approval
+        <button data-busy={(pending && clicked === "request") || undefined} type="submit" name="intent" value="request" className="btn btn-secondary" disabled={pending} onClick={() => setClicked("request")}>
+          {pending && clicked === "request" ? "Saving…" : "Save for approval"}
         </button>
-        <button type="submit" name="intent" value="approve" className="btn btn-primary" disabled={pending}>
-          {pending ? "Saving…" : "Save & approve"}
+        <button data-busy={(pending && clicked !== "request") || undefined} type="submit" name="intent" value="approve" className="btn btn-primary" disabled={pending} onClick={() => setClicked("approve")}>
+          {pending && clicked !== "request" ? "Saving…" : "Save & approve"}
         </button>
       </div>
     </form>

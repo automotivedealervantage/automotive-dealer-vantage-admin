@@ -517,7 +517,7 @@ export function EntityForm({
             Cancel
           </Link>
         )}
-        <button type="submit" className={`btn ${danger ? "btn-danger" : "btn-primary"}`} disabled={pending}>
+        <button data-busy={pending || undefined} type="submit" className={`btn ${danger ? "btn-danger" : "btn-primary"}`} disabled={pending}>
           {pending ? "Saving…" : submitLabel}
         </button>
       </div>

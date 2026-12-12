@@ -32,7 +32,7 @@ export function SettingsForm({ action, statuses, counted }: { action: (prev: Act
         </div>
       )}
       <div className="form-footer">
-        <button className="btn btn-primary" type="submit" disabled={pending}>
+        <button data-busy={pending || undefined} className="btn btn-primary" type="submit" disabled={pending}>
           {pending ? "Saving…" : "Save rule"}
         </button>
       </div>

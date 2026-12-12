@@ -23,7 +23,7 @@ export function RejectForm({
       </div>
       {state.error && <div className="notice notice-error">{state.error}</div>}
       <div>
-        <button type="submit" className="btn btn-danger btn-sm" disabled={pending}>
+        <button data-busy={pending || undefined} type="submit" className="btn btn-danger btn-sm" disabled={pending}>
           {pending ? "Saving…" : label}
         </button>
       </div>

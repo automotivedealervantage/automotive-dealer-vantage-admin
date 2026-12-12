@@ -176,7 +176,7 @@ export function AppShell({ nav, user, logout, children }: { nav: NavGroup[]; use
             <Link href="/account" className="btn btn-ghost btn-sm hide-sm">
               <Icon name="lock" size={15} /> Account
             </Link>
-            <form action={logout}>
+            <form action={logout} data-loader="submit">
               <button type="submit" className="btn btn-secondary btn-sm">
                 <Icon name="logout" size={15} />
                 <span className="hide-sm">Logout</span>

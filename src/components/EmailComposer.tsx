@@ -157,7 +157,7 @@ export function EmailComposer({
           </div>
         </div>
         <div className="form-footer">
-          <button type="submit" className="btn btn-primary" disabled={pending || selected.size === 0 || !recipients?.to}>
+          <button data-busy={pending || undefined} type="submit" className="btn btn-primary" disabled={pending || selected.size === 0 || !recipients?.to}>
             {pending ? "Preparing…" : `Prepare follow-up email (${selected.size})`}
           </button>
         </div>

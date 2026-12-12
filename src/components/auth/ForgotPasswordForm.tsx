@@ -58,7 +58,7 @@ export function ForgotPasswordForm() {
           <label htmlFor="confirm">Confirm new password</label>
           <input id="confirm" name="confirm" type="password" className="input" autoComplete="new-password" maxLength={128} required />
         </div>
-        <button className="btn btn-primary btn-lg btn-block" type="submit" disabled={pending}>
+        <button data-busy={pending || undefined} className="btn btn-primary btn-lg btn-block" type="submit" disabled={pending}>
           {pending ? "Saving…" : "Set new password"}
         </button>
         <button type="button" className="btn btn-ghost" onClick={() => window.location.reload()}>
@@ -108,7 +108,7 @@ export function ForgotPasswordForm() {
         <label htmlFor="mobile">Registered mobile number</label>
         <input id="mobile" name="mobile" className="input" type="tel" inputMode="numeric" maxLength={10} required />
       </div>
-      <button className="btn btn-primary btn-lg btn-block" type="submit" disabled={pending}>
+      <button data-busy={pending || undefined} className="btn btn-primary btn-lg btn-block" type="submit" disabled={pending}>
         {pending ? "Sending…" : "Send OTP"}
       </button>
     </form>

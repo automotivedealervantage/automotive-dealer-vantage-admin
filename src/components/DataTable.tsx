@@ -181,7 +181,7 @@ export function DataTable({
           {count(filtered.length)} {filtered.length === 1 ? "record" : "records"}
         </span>
         {bulkActions.map((b) => (
-          <button
+          <button data-busy={running === b.label || undefined}
             key={b.label}
             type="button"
             className={`btn btn-${b.variant ?? "secondary"} btn-sm`}
@@ -193,7 +193,7 @@ export function DataTable({
           </button>
         ))}
         {deleteAction && (
-          <button type="button" className="btn btn-danger btn-sm" disabled={pending || selectedIds.length === 0} onClick={runDelete}>
+          <button data-busy={running === "delete" || undefined} type="button" className="btn btn-danger btn-sm" disabled={pending || selectedIds.length === 0} onClick={runDelete}>
             <Icon name="trash" size={15} />
             {running === "delete" ? "Deleting…" : `Delete selected${selectedIds.length ? ` (${selectedIds.length})` : ""}`}
           </button>

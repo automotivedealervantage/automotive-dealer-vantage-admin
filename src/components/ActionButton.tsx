@@ -26,7 +26,7 @@ export function ActionButton({
   const [state, setState] = useState<ActionState>({});
   return (
     <span style={{ display: "inline-flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-      <button
+      <button data-busy={pending || undefined}
         type="button"
         className={`btn btn-${variant} btn-${size}`}
         disabled={pending}

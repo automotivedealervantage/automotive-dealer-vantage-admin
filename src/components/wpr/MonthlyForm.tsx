@@ -123,7 +123,7 @@ export function MonthlyForm({
         <Link href={closeHref} className="btn btn-ghost">
           Close
         </Link>
-        <button className="btn btn-primary" type="submit" disabled={pending}>
+        <button data-busy={pending || undefined} className="btn btn-primary" type="submit" disabled={pending}>
           {pending ? "Saving…" : `Save ${monthName}`}
         </button>
       </div>

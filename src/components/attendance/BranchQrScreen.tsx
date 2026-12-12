@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { Spinner } from "@/components/loader/GlobalLoader";
 import type { BranchQr } from "@/server/modules/attendanceQr.actions";
 
 /** Full-size rotating QR for a screen at the branch. */
@@ -38,7 +39,13 @@ export function BranchQrScreen({ load }: { load: () => Promise<BranchQr> }) {
       clearTimeout(first);
     };
   }, [refresh]);
-  if (!qr) return <p className="muted">Loading…</p>;
+  if (!qr)
+    return (
+      <div className="adv-page-loading">
+        <Spinner large />
+        Loading the QR code…
+      </div>
+    );
   if (!qr.ok) return <div className="notice notice-error">{qr.error}</div>;
   const left = Math.max(0, Math.ceil((deadline - now) / 1000));
   return (

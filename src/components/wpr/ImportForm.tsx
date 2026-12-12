@@ -118,7 +118,7 @@ export function ImportForm({
           )}
         </label>
         <div className="import-actions">
-          <button type="button" className="btn btn-secondary" disabled={pending || !file} onClick={() => submit("check")}>
+          <button data-busy={(pending && busy === "check") || undefined} type="button" className="btn btn-secondary" disabled={pending || !file} onClick={() => submit("check")}>
             <Icon name="check" size={15} /> {pending && busy === "check" ? "Checking…" : "1. Check file"}
           </button>
           {needsConfirm && canImport && (
@@ -130,7 +130,7 @@ export function ImportForm({
               </span>
             </label>
           )}
-          <button type="button" className="btn btn-primary" disabled={!canImport || (needsConfirm && !confirm)} onClick={() => submit("import")}>
+          <button data-busy={(pending && busy === "import") || undefined} type="button" className="btn btn-primary" disabled={!canImport || (needsConfirm && !confirm)} onClick={() => submit("import")}>
             <Icon name="upload" size={15} />{" "}
             {pending && busy === "import" ? "Importing… keep this page open" : `2. Import${c ? ` ${c.insert + c.update} ${recordLabel}` : ""}`}
           </button>

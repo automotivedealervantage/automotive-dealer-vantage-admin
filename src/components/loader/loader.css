@@ -1,0 +1,93 @@
+/* ---------- Global loader: top progress bar + busy buttons / links ---------- */
+.adv-progress {
+  position: fixed;
+  inset: 0 0 auto 0;
+  height: 3px;
+  z-index: 10000;
+  overflow: hidden;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.2s;
+}
+.adv-progress.on {
+  opacity: 1;
+}
+.adv-progress::before {
+  content: "";
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 40%;
+  background: #2f6fed;
+  box-shadow: 0 0 8px rgba(47, 111, 237, 0.6);
+  animation: adv-progress 1.1s ease-in-out infinite;
+}
+@keyframes adv-progress {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(260%);
+  }
+}
+html.adv-busy,
+html.adv-busy * {
+  cursor: progress !important;
+}
+
+/* a button or link that is working: spinner in front of its label */
+[data-busy] {
+  pointer-events: none;
+}
+.btn[data-busy],
+.st-btn[data-busy],
+a[data-busy] {
+  opacity: 0.85;
+}
+.btn[data-busy]::before,
+.st-btn[data-busy]::before,
+a[data-busy]::before,
+.adv-spinner {
+  content: "";
+  display: inline-block;
+  flex: none;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  border: 2px solid currentColor;
+  border-right-color: transparent;
+  animation: adv-spin 0.7s linear infinite;
+  vertical-align: -2px;
+}
+.btn[data-busy] > svg,
+a.btn[data-busy] > svg {
+  display: none;
+}
+.adv-spinner.lg {
+  width: 28px;
+  height: 28px;
+  border-width: 3px;
+}
+@keyframes adv-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+.adv-page-loading {
+  display: grid;
+  place-items: center;
+  gap: 12px;
+  min-height: 50vh;
+  color: #5b6573;
+  font-size: 14px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .adv-progress::before {
+    animation-duration: 2.5s;
+  }
+  .btn[data-busy]::before,
+  .st-btn[data-busy]::before,
+  a[data-busy]::before,
+  .adv-spinner {
+    animation-duration: 1.6s;
+  }
+}

@@ -64,7 +64,7 @@ export function UploadForm({
             />
           </div>
           <div>
-            <button className="btn btn-primary" type="submit" disabled={pending || !fileName}>
+            <button data-busy={pending || undefined} className="btn btn-primary" type="submit" disabled={pending || !fileName}>
               {pending ? "Uploading… please wait" : "Upload and process"}
             </button>
           </div>

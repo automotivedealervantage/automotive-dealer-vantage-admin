@@ -205,7 +205,7 @@ export function LoginForm({ notice, initialRole }: { notice?: { kind: "success" 
           </div>
         </div>
 
-        <button className="btn btn-primary btn-lg btn-block" type="submit" disabled={pending}>
+        <button data-busy={pending || undefined} className="btn btn-primary btn-lg btn-block" type="submit" disabled={pending}>
           {pending ? "Signing in…" : "Sign In"}
         </button>
       </div>
