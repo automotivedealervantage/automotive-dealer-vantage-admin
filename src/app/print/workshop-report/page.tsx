@@ -66,7 +66,7 @@ export default async function WorkshopReportPrint({ searchParams }: { searchPara
         <SourceStatus report={report} />
       </section>
       <p className="fine-print">
-        Pending = data not uploaded or not entered (not zero). Job card invoices: profit parts = 28% of Parts Amt, header discount subtracted in full; counter parts profit = 30% of (parts − H_Disc); labour and incentive 100%; non-profit parts in revenue only. Vehicle inflow counts statuses:{" "}
+        Pending = data not uploaded or not entered (not zero). Job card invoices: profit parts = 28% of Parts Amt, header discount subtracted in full; counter invoices: profit parts = 28% of Taxable Amt less Header Disc and signed Round Off; labour and incentive 100%; non-profit parts in revenue only. Vehicle inflow counts statuses:{" "}
         {report.countedStatuses.join(", ")}. Whole rupees shown; full precision used in calculations.
       </p>
     </div>

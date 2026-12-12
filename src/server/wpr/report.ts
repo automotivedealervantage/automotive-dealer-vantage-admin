@@ -1,5 +1,6 @@
 import "server-only";
 import { todayIST } from "@/lib/dates";
+import { round2 } from "@/lib/format";
 import type { SessionUser } from "@/lib/permissions";
 import type { Branch, WprSourceKey } from "@/lib/types";
 import {
@@ -10,6 +11,7 @@ import {
   inflowCategory,
   isFy,
   monthOf,
+  PARTS_MARGIN,
   resolveMonth,
   totalsOf,
   type InflowCategory,
@@ -42,9 +44,11 @@ const HEAD_SOURCE: Record<HeadKey, WprSourceKey | ManualKey> = {
   inflow: "jobCards",
   workshopPartsSale: "workshopInvoices",
   workshopHeaderDisc: "workshopInvoices",
+  workshopProfitGross: "workshopInvoices",
   workshopLabour: "workshopInvoices",
   counterPartsSale: "counterInvoices",
-  counterPartsBase: "counterInvoices",
+  counterProfitGross: "counterInvoices",
+  counterAdjust: "counterInvoices",
   fscParts: "fscClaims",
   fscLabour: "fscClaims",
   warrantyParts: "warrantyClaims",
@@ -84,9 +88,11 @@ function emptyUnit(): Unit {
     sums: {
       workshopPartsSale: 0,
       workshopHeaderDisc: 0,
+      workshopProfitGross: 0,
       workshopLabour: 0,
       counterPartsSale: 0,
-      counterPartsBase: 0,
+      counterProfitGross: 0,
+      counterAdjust: 0,
       fscParts: 0,
       fscLabour: 0,
       warrantyParts: 0,
@@ -170,7 +176,7 @@ export async function buildReport(user: SessionUser, f: WprFilters): Promise<Wpr
         store.list("branches", scope.dealerId ? { dealerId: scope.dealerId } : {}),
         store.list("jobCards", fyWhere as never, { fields: ["month", "jobType", "status", "jobCardNo"] }),
         store.list("workshopInvoices", fyWhere as never, { fields: ["month", "invNo", "invDate", "partsAmt", "labourAmt", "headerDisc", "partsBase", "flags"] }),
-        store.list("counterInvoices", fyWhere as never, { fields: ["month", "docNo", "docDate", "partsSale", "hDisc", "partsBase", "flags"] }),
+        store.list("counterInvoices", fyWhere as never, { fields: ["month", "docNo", "docDate", "partsSale", "hDisc", "roundOff", "partsBase", "flags"] }),
         store.list("claims", where as never, { fields: ["claimType", "invoiceNo", "invoiceDate", "claimValue", "partsAmount", "labourAmount"] }),
         store.list("wprMonthly", fyWhere as never),
       ]);
@@ -204,6 +210,7 @@ export async function buildReport(user: SessionUser, f: WprFilters): Promise<Wpr
     u.has.workshopInvoices = true;
     u.sums.workshopPartsSale! += w.partsAmt;
     u.sums.workshopHeaderDisc! += w.headerDisc;
+    u.sums.workshopProfitGross! += round2(w.partsAmt * PARTS_MARGIN);
     u.sums.workshopLabour! += w.labourAmt;
   }
   for (const c of counter) {
@@ -211,8 +218,10 @@ export async function buildReport(user: SessionUser, f: WprFilters): Promise<Wpr
     const u = unit(c.branchId, c.month);
     u.has.counterInvoices = true;
     u.sums.counterPartsSale! += c.partsSale;
-    u.sums.counterPartsBase! += c.partsBase;
-    if (c.partsBase < 0) review.push({ kind: "Counter invoice", ref: c.docNo, date: c.docDate, branchId: c.branchId, message: "H_Disc is more than the parts value (negative parts base)." });
+    const gross = round2(c.partsSale * PARTS_MARGIN);
+    u.sums.counterProfitGross! += gross;
+    u.sums.counterAdjust! += c.hDisc + (c.roundOff ?? 0);
+    if (gross - c.hDisc - (c.roundOff ?? 0) < 0) review.push({ kind: "Counter invoice", ref: c.docNo, date: c.docDate, branchId: c.branchId, message: "Header Disc is more than 28% of the parts sale (negative profit parts)." });
   }
   for (const c of claims) {
     const month = monthOf(c.invoiceDate);
@@ -306,9 +315,11 @@ export async function buildReport(user: SessionUser, f: WprFilters): Promise<Wpr
         inflow,
         workshopPartsSale: sum("workshopPartsSale"),
         workshopHeaderDisc: sum("workshopHeaderDisc"),
+        workshopProfitGross: sum("workshopProfitGross"),
         workshopLabour: sum("workshopLabour"),
         counterPartsSale: sum("counterPartsSale"),
-        counterPartsBase: sum("counterPartsBase"),
+        counterProfitGross: sum("counterProfitGross"),
+        counterAdjust: sum("counterAdjust"),
         fscParts: sum("fscParts"),
         fscLabour: sum("fscLabour"),
         warrantyParts: sum("warrantyParts"),

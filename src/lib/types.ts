@@ -813,7 +813,10 @@ export interface CounterInvoice extends ScopedRecord {
   otherCharges: number;
   retOthCharg: number;
   invoiceValue: number;
-  /** Part_Taxable + Part_Non_Taxable */
+  /** P101 file: Part Value (before line discount) and the signed Round Off */
+  partValue?: number;
+  roundOff?: number;
+  /** Counter Parts Sale: Taxable Amt (P101), or Part_Taxable + Part_Non_Taxable (DMS export) */
   partsSale: number;
   /** partsSale - H_Disc (30% of it is the parts profit) */
   partsBase: number;

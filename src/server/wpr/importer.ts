@@ -4,7 +4,7 @@ import { todayIST } from "@/lib/dates";
 import { digits, round2 } from "@/lib/format";
 import type { SessionUser } from "@/lib/permissions";
 import type { Branch, CounterInvoice, ImportBatch, ImportSource, InvoiceRevision, JobCard, RawRow, WorkshopInvoice } from "@/lib/types";
-import { fyOf, JOB_CARD_STATUSES, monthOf, normalizeJobType } from "@/lib/wpr";
+import { fyOf, JOB_CARD_STATUSES, monthOf, normalizeJobType, PARTS_MARGIN } from "@/lib/wpr";
 import { IMPORT_SPECS, TAX_HEADING, type ImportIssue, type ImportPreviewLine, type ImportState } from "@/lib/wpr-import";
 import { audit } from "@/server/audit";
 import { userCanSee } from "@/server/scope";
@@ -83,7 +83,19 @@ function swapDayMonth(d: string): string | null {
  * file is re-saved. The report dates in the file's footer settle which is meant;
  * a date outside them is an error, never guessed.
  */
+const MONTH_NAMES = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
+
 function exportDate(v: Cell, label: string, period: SourceTable["period"]): string {
+  // "01-Nov-26" / "01-Nov-2026" (TVS P101): the month is a name, so there is no day / month doubt
+  const named = typeof v === "string" ? /^\s*(\d{1,2})[-\s/]([A-Za-z]{3})[a-z]*[-\s/](\d{2}|\d{4})\s*$/.exec(v) : null;
+  if (named) {
+    const m = MONTH_NAMES.indexOf(named[2].toLowerCase()) + 1;
+    if (!m) throw new RowError(`${label} "${text(v, 30)}" is not a valid date.`);
+    const y = named[3].length === 2 ? 2000 + Number(named[3]) : Number(named[3]);
+    const d = parseDate(`${y}-${String(m).padStart(2, "0")}-${named[1].padStart(2, "0")}`, label);
+    if (period && (d < period.from || d > period.to)) throw new RowError(`${label} "${text(v, 30)}" is outside the report dates in the file (${period.from} to ${period.to}).`);
+    return d;
+  }
   const us = typeof v === "string" ? /^\s*(\d{1,2})\/(\d{1,2})\/(\d{4})\s+\d{1,2}:\d{2}:\d{2}\s*[AP]M\s*$/i.exec(v) : null;
   const options: string[] = [];
   if (us) {
@@ -355,7 +367,7 @@ function mapKey(dealerCode: string, branchCode: string) {
   return `${dealerCode.toUpperCase()}|${branchCode.toUpperCase()}`;
 }
 
-function parseCounter(table: SourceTable, user: SessionUser, branches: Branch[], today: string): Parsed {
+function parseCounter(table: SourceTable, user: SessionUser, branches: Branch[], today: string, selected: Branch | null): Parsed {
   const issues: ImportIssue[] = [];
   const map = new Map<string, Branch>();
   for (const b of branches) if (b.sourceDealerId && b.sourceBranchId) map.set(mapKey(b.sourceDealerId, b.sourceBranchId), b);
@@ -375,7 +387,11 @@ function parseCounter(table: SourceTable, user: SessionUser, branches: Branch[],
       const dealerCode = ref(r, "dealerCode");
       const branchCode = ref(r, "branchCode");
       if (!dealerCode || !branchCode) throw new RowError("DEALER_ID and BRANCH_ID are required to place the invoice in a branch.");
-      const branch = map.get(mapKey(dealerCode, branchCode));
+      const pairOf = (b: Branch) => (b.sourceDealerId && b.sourceBranchId ? mapKey(b.sourceDealerId, b.sourceBranchId) : "");
+      const mapped = map.get(mapKey(dealerCode, branchCode));
+      // a file for the selected branch: its pair must be that branch's, or not set on any branch (and none on the selected one)
+      const branch = selected ? (mapped ? mapped : !pairOf(selected) ? selected : undefined) : mapped;
+      if (selected && branch && branch.id !== selected.id) throw new RowError(`DEALER_ID ${dealerCode} / BRANCH_ID ${branchCode} is not the selected branch (${selected.name}).`);
       if (!branch) {
         unmapped.set(`${dealerCode} / ${branchCode}`, (unmapped.get(`${dealerCode} / ${branchCode}`) ?? 0) + 1);
         throw new RowError(`DEALER_ID ${dealerCode} / BRANCH_ID ${branchCode} is not mapped to a DMS branch.`);
@@ -460,7 +476,7 @@ function parseCounter(table: SourceTable, user: SessionUser, branches: Branch[],
     const hDisc = round2(a.head.hDisc ?? 0);
     const partsSale = round2(s.partTaxable + s.partNonTaxable);
     const partsBase = round2(partsSale - hDisc);
-    if (partsBase < 0) a.flags.add("Negative parts base: H_Disc is more than the parts value (review)");
+    const profit = round2(round2(partsSale * PARTS_MARGIN) - hDisc);
     const flags = [...a.flags];
     for (const f of flags) issue(issues, a.rows[0], a.docNo, "warning", f);
     const data: Omit<CounterInvoice, "id" | "createdAt" | "updatedAt" | "batchId" | "revisions"> = {
@@ -499,7 +515,125 @@ function parseCounter(table: SourceTable, user: SessionUser, branches: Branch[],
       flags,
       compare: { docDate: a.docDate, partsSale, hDisc, ...s, invoiceValue: data.invoiceValue, lines: a.rows.length, jcNo: a.jcNo },
       data,
-      preview: [partsSale, hDisc, partsBase],
+      preview: [partsSale, hDisc, profit],
+    });
+  }
+  return { source: "counterInvoice", table, records, issues, sectionRows, rejectedRows };
+}
+
+// ---------------------------------------------------------------------------
+// Direct / Counter Invoice, TVS report P101 (one branch per file)
+// ---------------------------------------------------------------------------
+
+function parseCounterP101(table: SourceTable, branch: Branch, today: string): Parsed {
+  const issues: ImportIssue[] = [];
+  type Agg = { docNo: string; docDate: string; custName: string; sums: { partValue: number; lineDisc: number; taxable: number }; head: { hDisc: number | null; otherCharges: number | null; roundOff: number | null; invoiceValue: number | null }; rows: number[]; raw: RawRow[]; flags: Set<string>; bad: boolean };
+  const byDoc = new Map<string, Agg>();
+  let sectionRows = 0;
+  let rejectedRows = 0;
+  for (const r of table.rows) {
+    if (isSectionRow(r, "docNo", "docDate")) {
+      sectionRows++;
+      continue;
+    }
+    const docNo = ref(r, "docNo");
+    try {
+      if (!docNo) throw new RowError("Doc No is blank.");
+      const docDate = exportDate(value(r, "docDate"), "Doc Date", table.period);
+      if (docDate > today) throw new RowError("Doc Date cannot be in the future.");
+      const taxable = signedAmount(value(r, "taxableAmt"), "Taxable Amt");
+      if (taxable === null) throw new RowError("Taxable Amt is blank.");
+      const n = {
+        partValue: signedAmount(value(r, "partValue"), "Part Value"),
+        lineDisc: signedAmount(value(r, "lineDisc"), "Line Discount"),
+        hDisc: signedAmount(value(r, "hDisc"), "Header Disc"),
+        otherCharges: signedAmount(value(r, "otherCharges"), "Other Charges"),
+        roundOff: signedAmount(value(r, "roundOff"), "Round Off"),
+        invoiceValue: signedAmount(value(r, "invoiceValue"), "Invoice Value"),
+      };
+      let agg = byDoc.get(docNo);
+      if (!agg) {
+        agg = { docNo, docDate, custName: "", sums: { partValue: 0, lineDisc: 0, taxable: 0 }, head: { hDisc: null, otherCharges: null, roundOff: null, invoiceValue: null }, rows: [], raw: [], flags: new Set(), bad: false };
+        byDoc.set(docNo, agg);
+      } else if (agg.docDate !== docDate) {
+        agg.bad = true;
+        throw new RowError(`Doc Date differs from row ${agg.rows[0]} of the same Doc No; the invoice is not imported.`);
+      }
+      agg.rows.push(r.row);
+      agg.raw.push(r.raw);
+      agg.custName ||= text(value(r, "custName"), 120);
+      agg.sums.partValue += n.partValue ?? 0;
+      agg.sums.lineDisc += n.lineDisc ?? 0;
+      agg.sums.taxable += taxable;
+      if (taxable < 0) agg.flags.add("Negative Taxable Amt");
+      if ((n.hDisc ?? 0) < 0) agg.flags.add("Negative Header Disc");
+      for (const k of Object.keys(agg.head) as (keyof Agg["head"])[]) {
+        const h = headerValue(agg.head[k], n[k]);
+        agg.head[k] = h.value;
+        if (h.conflict && k === "hDisc") agg.flags.add("Header Disc differs between rows of the Doc No (first kept)");
+      }
+    } catch (e) {
+      if (!(e instanceof RowError)) throw e;
+      rejectedRows++;
+      issue(issues, r.row, docNo, "error", e.message);
+    }
+  }
+  const records: Planned[] = [];
+  for (const a of byDoc.values()) {
+    if (a.bad) {
+      rejectedRows += a.rows.length;
+      continue;
+    }
+    const partsSale = round2(a.sums.taxable);
+    const hDisc = round2(a.head.hDisc ?? 0);
+    const roundOff = round2(a.head.roundOff ?? 0);
+    const profit = round2(round2(partsSale * PARTS_MARGIN) - hDisc - roundOff);
+    if (profit < 0) a.flags.add("Profit Parts is negative: Header Disc is more than 28% of Taxable Amt (review)");
+    const flags = [...a.flags];
+    for (const f of flags) issue(issues, a.rows[0], a.docNo, "warning", f);
+    const data: Omit<CounterInvoice, "id" | "createdAt" | "updatedAt" | "batchId" | "revisions"> = {
+      dealerId: branch.dealerId,
+      branchId: branch.id,
+      docNo: a.docNo,
+      docDate: a.docDate,
+      fy: fyOf(a.docDate),
+      month: monthOf(a.docDate),
+      jcNo: "",
+      customerId: "",
+      custName: a.custName,
+      sourceDealerId: branch.sourceDealerId ?? "",
+      sourceBranchId: branch.sourceBranchId ?? "",
+      partTaxable: partsSale,
+      partNonTaxable: 0,
+      lubTaxable: 0,
+      lubNonTaxable: 0,
+      lineDisc: round2(a.sums.lineDisc),
+      partValue: round2(a.sums.partValue),
+      hDisc,
+      otherCharges: round2(a.head.otherCharges ?? 0),
+      retOthCharg: 0,
+      roundOff,
+      invoiceValue: round2(a.head.invoiceValue ?? 0),
+      partsSale,
+      partsBase: round2(partsSale - hDisc),
+      lineCount: a.rows.length,
+      flags,
+      raw: a.raw,
+    };
+    records.push({
+      collection: "counterInvoices",
+      id: branchRecordId(branch.id, "ctinv", a.docNo),
+      dealerId: branch.dealerId,
+      branchId: branch.id,
+      ref: a.docNo,
+      date: a.docDate,
+      month: data.month,
+      rows: a.rows,
+      lines: a.rows.length,
+      flags,
+      compare: { docDate: a.docDate, partsSale, hDisc, roundOff, lineDisc: data.lineDisc, partValue: data.partValue!, otherCharges: data.otherCharges, invoiceValue: data.invoiceValue, custName: a.custName, lines: a.rows.length },
+      data,
+      preview: [partsSale, hDisc, profit],
     });
   }
   return { source: "counterInvoice", table, records, issues, sectionRows, rejectedRows };
@@ -606,8 +740,8 @@ export async function parseImport(
     legacy = true;
   }
   const today = todayIST();
-  if (source === "counterInvoice") return parseCounter(table, ctx.user, ctx.branches, today);
   if (!ctx.branch) throw new RowError("Select the branch of this file.");
+  if (source === "counterInvoice") return legacy ? parseCounter(table, ctx.user, ctx.branches, today, ctx.branch) : parseCounterP101(table, ctx.branch, today);
   return source === "workshopInvoice" ? parseWorkshop(table, ctx.branch, ctx.branches, today, legacy) : parseJobCards(table, ctx.branch, today);
 }
 
@@ -655,7 +789,7 @@ export function previewState(plan: Plan, names: Map<string, string>, fileName: s
     .sort((x, y) => x.date.localeCompare(y.date) || x.ref.localeCompare(y.ref));
   const amountLabels: Record<ImportSource, [string, string, string]> = {
     workshopInvoice: ["Parts Amt", "Header Discount", "Labour Amt"],
-    counterInvoice: ["Parts sale", "H_Disc", "Parts base"],
+    counterInvoice: ["Counter parts sale", "Header Disc", "Profit parts"],
     jobCards: ["", "", ""],
   };
   return {

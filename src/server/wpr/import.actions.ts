@@ -36,7 +36,7 @@ export async function wprImportAction(source: ImportSource, _prev: ImportState, 
     if (spec.scope === "branch") {
       branch = (await resolveWriteScope(user, { dealerId: String(formData.get("dealerId") ?? ""), branchId: String(formData.get("branchId") ?? "") })).branch;
     }
-    const branches = branch ? (source === "workshopInvoice" ? await store.list("branches", { dealerId: branch.dealerId }) : []) : await store.list("branches", user.role === "SUPER_ADMIN" ? {} : { dealerId: user.dealerId ?? "" });
+    const branches = branch ? (source !== "jobCards" ? await store.list("branches", { dealerId: branch.dealerId }) : []) : await store.list("branches", user.role === "SUPER_ADMIN" ? {} : { dealerId: user.dealerId ?? "" });
     const buffer = await file.arrayBuffer();
     const hash = fileHash(buffer);
     const parsed = await parseImport(source, buffer, file.name, { user, branch, branches });

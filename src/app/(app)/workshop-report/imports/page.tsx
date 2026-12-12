@@ -32,6 +32,24 @@ const batchColumns: Column[] = [
   { key: "uploadedBy", label: "By" },
 ];
 
+const counterColumns: Column[] = [
+  { key: "docNo", label: "Doc No" },
+  { key: "docDate", label: "Doc Date", type: "date" },
+  { key: "custName", label: "Customer Name" },
+  { key: "partValue", label: "Part Value", type: "money", total: true },
+  { key: "lineDisc", label: "Line Discount", type: "money", total: true },
+  { key: "partsSale", label: "Taxable Amt (counter parts sale)", type: "money", total: true },
+  { key: "profitParts", label: "Profit parts (28%)", type: "money", total: true },
+  { key: "hDisc", label: "Header Disc", type: "money", total: true },
+  { key: "roundOff", label: "Round Off", type: "money", total: true },
+  { key: "netProfit", label: "Net profit contribution", type: "money", total: true },
+  { key: "otherCharges", label: "Other Charges", type: "money", total: true },
+  { key: "invoiceValue", label: "Invoice Value", type: "money", total: true },
+  { key: "lines", label: "Lines", type: "number" },
+  { key: "flags", label: "Flags", wrap: true },
+  { key: "branch", label: "Branch" },
+];
+
 const invoiceColumns: Column[] = [
   { key: "invNo", label: "Inv No." },
   { key: "invDate", label: "Inv Date", type: "date" },
@@ -92,14 +110,38 @@ export default async function ImportsPage({ searchParams }: { searchParams: Prom
             profitParts: Math.round(w.partsAmt * WORKSHOP_PARTS_MARGIN * 100) / 100,
             labourAmt: w.labourAmt,
             headerDisc: w.headerDisc,
-            netProfit: Math.round((w.partsAmt * WORKSHOP_PARTS_MARGIN + w.labourAmt - w.headerDisc) * 100) / 100,
+            netProfit: Math.round((Math.round(w.partsAmt * WORKSHOP_PARTS_MARGIN * 100) / 100 + w.labourAmt - w.headerDisc) * 100) / 100,
             rndOff: w.rndOff,
             invAmt: w.invAmt,
             lines: w.lineCount,
             flags: w.flags.join(" · "),
             branch: names.branch.get(w.branchId) ?? "—",
           }))
-      : null;
+      : spec.key === "counterInvoice"
+        ? (await loadScoped(user, "counterInvoices", sp, { month: invMonth })).rows
+            .sort((a, b) => a.docDate.localeCompare(b.docDate) || a.docNo.localeCompare(b.docNo, "en-IN", { numeric: true }))
+            .map((c) => {
+              const profitParts = Math.round(c.partsSale * WORKSHOP_PARTS_MARGIN * 100) / 100;
+              return {
+                id: c.id,
+                docNo: c.docNo,
+                docDate: c.docDate,
+                custName: c.custName,
+                partValue: c.partValue ?? null,
+                lineDisc: c.lineDisc,
+                partsSale: c.partsSale,
+                profitParts,
+                hDisc: c.hDisc,
+                roundOff: c.roundOff ?? 0,
+                netProfit: Math.round((profitParts - c.hDisc - (c.roundOff ?? 0)) * 100) / 100,
+                otherCharges: c.otherCharges,
+                invoiceValue: c.invoiceValue,
+                lines: c.lineCount,
+                flags: c.flags.join(" · "),
+                branch: names.branch.get(c.branchId) ?? "—",
+              };
+            })
+        : null;
   const recordLabel = spec.key === "jobCards" ? "job cards" : "invoices";
 
   return (
@@ -115,6 +157,7 @@ export default async function ImportsPage({ searchParams }: { searchParams: Prom
       />
       <Tabs items={allowed.map((s) => ({ key: s.slug, href: `/workshop-report/imports?source=${s.slug}`, label: s.short }))} active={spec.slug} />
       <SectionTabs
+        initial={sp.tab}
         tabs={[
           {
             key: "import",
@@ -122,7 +165,7 @@ export default async function ImportsPage({ searchParams }: { searchParams: Prom
             content: (
       <div className="import-layout">
         <div className="stack">
-          {spec.reportCode && <Notice>In the TVS DMS, run report <b>{spec.reportCode}</b> (Job Card Invoice), export it to Excel and upload the file here as it is.</Notice>}
+          {spec.reportCode && <Notice>In the TVS DMS, run report <b>{spec.reportCode}</b> ({spec.key === "counterInvoice" ? "Counter / Direct Parts Invoice" : "Job Card Invoice"}), export it to Excel and upload the file here as it is.</Notice>}
           <Card title={spec.title} description={spec.description}>
             <ImportForm
               key={spec.key}
@@ -157,9 +200,9 @@ export default async function ImportsPage({ searchParams }: { searchParams: Prom
             label: "Invoices",
             count: invoices.length,
             content: (
-          <Card title={`Job card invoices, ${monthLabel(invMonth, true)}`} description="Every imported invoice with its source values. Totals reconcile with the Workshop Performance Report for the month." flush>
+          <Card title={`${spec.key === "counterInvoice" ? "Counter" : "Job card"} invoices, ${monthLabel(invMonth, true)}`} description="Every imported invoice with its source values. Totals reconcile with the Workshop Performance Report for the month." flush>
             <FilterBar action="/workshop-report/imports" sp={sp} scopeMode={scope.mode} scope={scope.options} hidden={{ source: spec.slug }} inputs={[{ name: "month", label: "Invoice month", type: "month", value: invMonth }]} />
-            <DataTable columns={invoiceColumns} rows={invoices} emptyTitle="No invoices" emptyText="No job card invoices imported for this month." initialPageSize={25} />
+            <DataTable columns={spec.key === "counterInvoice" ? counterColumns : invoiceColumns} rows={invoices} emptyTitle="No invoices" emptyText="No invoices imported for this month." initialPageSize={25} />
           </Card>
             ),
           },
