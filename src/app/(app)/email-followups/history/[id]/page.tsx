@@ -1,13 +1,17 @@
 import type { Metadata } from "next";
+import { notFound } from "next/navigation";
+import Link from "@/components/AppLink";
+import { EmailHtml } from "@/components/email/EmailHtml";
+import { ResendEmail } from "@/components/email/ResendEmail";
 import { SectionTabs } from "@/components/SectionTabs";
 import { Badge, Card, Details, Notice, PageHeader } from "@/components/ui";
 import { requireModule } from "@/server/auth/dal";
 import { readSP } from "@/server/common";
-import { notFound } from "next/navigation";
-import { money } from "@/lib/format";
-import type { EmailLogClaim } from "@/lib/types";
-import { canSeeEmailLog, emailClosing, emailColumns, emailGroups, emailIntro, emailTotals, withClaimDetails } from "@/server/modules/email";
-import { ensureVisible } from "@/server/scope";
+import { canSeeEmailLog, EMAIL_MODULE_LABELS, emailClosing, emailIntro, emailTotals, logModules, withClaimDetails } from "@/server/modules/email";
+import { renderEmailHtml, type EmailContent } from "@/server/modules/emailCompose";
+import { claimSection } from "@/server/modules/emailModules";
+import { resendEmailAction } from "@/server/modules/email.actions";
+import { ensureVisible, nameMaps } from "@/server/scope";
 import { getStore } from "@/server/store";
 
 export const metadata: Metadata = { title: "Follow-up email" };
@@ -19,12 +23,45 @@ export default async function EmailLogPage({ params, searchParams }: { params: P
   const store = getStore();
   const log = ensureVisible(user, await store.get("emailLogs", id));
   if (!canSeeEmailLog(user, log)) notFound();
-  const [dealer, claims] = await Promise.all([store.get("dealers", log.dealerId), withClaimDetails(log.claims)]);
-  const totals = emailTotals(claims);
+  const [dealer, names, resends] = await Promise.all([store.get("dealers", log.dealerId), nameMaps(), store.list("emailLogs", { dealerId: log.dealerId, resentFrom: log.id })]);
+  const dealerName = dealer?.name ?? "";
+
+  // the email as it was sent (older claim emails: rebuilt from the claims kept with them)
+  let content: EmailContent;
+  if (log.sections) content = { intro: log.intro ?? "", sections: log.sections, closing: log.closing ?? "" };
+  else {
+    const claims = await withClaimDetails(log.claims);
+    const [first, ...rest] = emailClosing(dealerName, log.sentBy);
+    content = {
+      intro: [...emailIntro(dealerName, emailTotals(claims)), ...(log.note ? [log.note] : [])].join("\n\n"),
+      sections: (["Warranty", "FSC", "Other"] as const).map((m) => claims.filter((c) => c.module === m)).filter((l) => l.length).map((l) => claimSection(l)),
+      closing: `${first}\n\n${rest.join("\n")}`,
+    };
+  }
+  const html = renderEmailHtml(content);
+  const records = log.records ?? log.claims.map((c) => ({ module: c.module, id: c.id, reference: c.number, branchId: log.branchId }));
+  const canResend = log.status === "Failed" || log.status === "Queued" || log.status === "Sent";
+
   return (
     <>
-      <PageHeader title={log.subject} description={<Badge value={log.status} />} back={{ href: "/email-followups/history", label: "Email history" }} />
-      {sp.saved && <Notice kind="success">Follow-up email prepared and saved as Queued. It will be delivered once email sending is connected.</Notice>}
+      <PageHeader title={log.subject} description={<Badge value={log.status} />} back={{ href: "/email-followups/history", label: "Sending history" }} />
+      {sp.saved && <Notice kind="success">Follow-up email saved.</Notice>}
+      {log.status === "Queued" && <Notice kind="warn">This email was prepared before email sending was connected, so it was never sent. Use Send now to send it from the dealer&apos;s sender account.</Notice>}
+      {log.resentFrom && (
+        <Notice kind="info">
+          This is a re-send of <Link href={`/email-followups/history/${log.resentFrom}`}>an earlier email</Link>.
+        </Notice>
+      )}
+      {resends.length > 0 && (
+        <Notice kind="info">
+          Sent again: {resends.map((r, i) => (
+            <span key={r.id}>
+              {i > 0 && ", "}
+              <Link href={`/email-followups/history/${r.id}`}>{`${new Date(r.createdAt).toLocaleString("en-IN", { timeZone: "Asia/Kolkata" })} (${r.status})`}</Link>
+            </span>
+          ))}
+        </Notice>
+      )}
       <SectionTabs
         tabs={[
           {
@@ -32,18 +69,22 @@ export default async function EmailLogPage({ params, searchParams }: { params: P
             label: "Email",
             content: (
               <>
-                <Card title="Email">
+                <Card title="Email" actions={canResend ? <ResendEmail action={resendEmailAction.bind(null, log.id)} status={log.status} /> : undefined}>
                   <Details
                     items={[
+                      { label: "Status", value: log.status, type: "badge" },
+                      { label: "From", value: log.senderEmail ? `${log.senderName ?? ""} <${log.senderEmail}>` : "" },
                       { label: "To", value: log.toEmails },
                       { label: "CC", value: log.ccEmails },
-                      { label: "Prepared by", value: `${log.sentBy} (${log.sentByRole})` },
-                      { label: "Prepared on", value: log.createdAt, type: "timestamp" },
-                      { label: "Claims", value: String(log.claims.length) },
-                      { label: "Total value", value: totals.totalValue, type: "money" },
-                      { label: "Pending value", value: totals.pendingValue, type: "money" },
-                      { label: "Pre-settlement value", value: totals.preSettlementValue, type: "money" },
-                      { label: "Status", value: log.status, type: "badge" },
+                      { label: "BCC", value: log.bccEmails },
+                      { label: "Modules", value: logModules(log).map((m) => EMAIL_MODULE_LABELS[m] ?? m).join(", ") },
+                      { label: "Records", value: String(records.length) },
+                      { label: "Dealer", value: dealerName },
+                      { label: "Branch", value: log.branchId ? names.branch.get(log.branchId) : "All selected branches" },
+                      { label: "By", value: `${log.sentBy} (${log.sentByRole})` },
+                      { label: "Created", value: log.createdAt, type: "timestamp" },
+                      { label: "Sent at", value: log.sentAt, type: "timestamp" },
+                      { label: "Mail server reference", value: log.messageId },
                       { label: "Delivery note", value: log.error },
                     ]}
                   />
@@ -53,93 +94,44 @@ export default async function EmailLogPage({ params, searchParams }: { params: P
           },
           {
             key: "preview",
-            label: "Message preview",
+            label: "Message",
             content: (
-              <>
-                <Card title="Message preview" description="As the company claim team will receive it.">
-                  <EmailPreview dealerName={dealer?.name ?? ""} claims={claims} note={log.note} sender={log.sentBy} />
-                </Card>
-              </>
+              <Card title="Message" description="As the recipients receive it.">
+                <EmailHtml html={html} tall />
+              </Card>
+            ),
+          },
+          {
+            key: "records",
+            label: "Records",
+            count: records.length,
+            content: (
+              <Card flush>
+                <div className="table-wrap">
+                  <table className="table">
+                    <thead>
+                      <tr>
+                        <th>Module</th>
+                        <th>Reference</th>
+                        <th>Branch</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {records.map((r) => (
+                        <tr key={`${r.module}:${r.id}`}>
+                          <td>{EMAIL_MODULE_LABELS[r.module] ?? r.module}</td>
+                          <td>{r.reference}</td>
+                          <td>{names.branch.get(r.branchId) ?? ""}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </Card>
             ),
           },
         ]}
       />
     </>
-  );
-}
-
-function EmailPreview({ dealerName, claims, note, sender }: { dealerName: string; claims: EmailLogClaim[]; note: string; sender: string }) {
-  const totals = emailTotals(claims);
-  return (
-    <div className="email-preview">
-      {emailIntro(dealerName, totals).map((t, i) => (
-        <p key={i}>{t}</p>
-      ))}
-      <table className="email-table">
-        <thead>
-          <tr>
-            <th>Total value</th>
-            <th>Pending value</th>
-            <th>Pre-settlement value</th>
-            <th>Claims</th>
-          </tr>
-        </thead>
-        <tbody>
-          <tr>
-            <td className="num">{money(totals.totalValue)}</td>
-            <td className="num fw-bold">{money(totals.pendingValue)}</td>
-            <td className="num">{money(totals.preSettlementValue)}</td>
-            <td className="num">{totals.count}</td>
-          </tr>
-        </tbody>
-      </table>
-      {emailGroups(claims).map((g) => {
-        const cols = emailColumns(g.module);
-        const lead = cols.findIndex((c) => c.label === "Claim value");
-        return (
-          <section key={g.module}>
-            <h3>{g.title}</h3>
-            <div className="table-wrap">
-              <table className="email-table">
-                <thead>
-                  <tr>
-                    {cols.map((c) => (
-                      <th key={c.label} className={c.num ? "num" : undefined}>
-                        {c.label}
-                      </th>
-                    ))}
-                  </tr>
-                </thead>
-                <tbody>
-                  {g.claims.map((c, i) => (
-                    <tr key={c.id} className={c.preSettlement ? "is-presettle" : undefined}>
-                      {cols.map((col) => (
-                        <td key={col.label} className={col.num ? "num" : undefined}>
-                          {col.value(c, i)}
-                        </td>
-                      ))}
-                    </tr>
-                  ))}
-                  <tr className="email-total">
-                    <td colSpan={lead}>Total ({g.totals.count})</td>
-                    <td className="num">{money(g.totals.totalValue)}</td>
-                    <td />
-                    <td />
-                    <td className="num">{money(g.totals.pendingValue)}</td>
-                    <td>{g.totals.preSettlementValue ? `Pre-settlement ${money(g.totals.preSettlementValue)}` : ""}</td>
-                  </tr>
-                </tbody>
-              </table>
-            </div>
-          </section>
-        );
-      })}
-      {note && <p>{note}</p>}
-      {emailClosing(dealerName, sender).map((t, i) => (
-        <p key={i} className={i > 0 ? "email-sign" : undefined}>
-          {t}
-        </p>
-      ))}
-    </div>
   );
 }

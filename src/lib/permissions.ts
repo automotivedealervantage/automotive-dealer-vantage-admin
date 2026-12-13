@@ -240,7 +240,6 @@ export const NAV: NavGroup[] = [
       { href: "/claims/fsc", label: "FSC Claim", module: "fsc", icon: "ticket" },
       { href: "/other-claims", label: "Other Claim", module: "otherClaims", icon: "file" },
       { href: "/accident-claims", label: "Accident Claim", module: "accident", icon: "alert" },
-      { href: "/email-followups", label: "Claim Email Follow-up", module: "emailFollowups", icon: "mail" },
     ],
   },
   {
@@ -297,6 +296,7 @@ export const NAV: NavGroup[] = [
     items: [
       { href: "/reports", label: "Reports", module: "reportOtherClaims", icon: "chart" },
       { href: "/support", label: "Support", module: "support", icon: "help" },
+      { href: "/email-followups", label: "Email Follow-up", module: "emailFollowups", icon: "mail" },
     ],
   },
   {
@@ -308,6 +308,7 @@ export const NAV: NavGroup[] = [
       { href: "/admin/dealers", label: "Dealers", module: "adminSetup", icon: "building" },
       { href: "/admin/branches", label: "Branches", module: "adminSetup", icon: "pin" },
       { href: "/admin/customer-types", label: "Customer Types", module: "adminSetup", icon: "users" },
+      { href: "/email-followups/sender", label: "Dealer Email Configuration", module: "adminSetup", icon: "mail" },
       { href: "/admin/audit-log", label: "Audit Log", module: "auditLog", icon: "list" },
     ],
   },
@@ -388,6 +389,8 @@ const AUDIT_ENTITY_MODULES: Record<string, ModuleKey[]> = {
   "support ticket": ["support"],
   "claim follow-up": ["emailFollowups"],
   "email settings": ["emailFollowups"],
+  "follow-up email": ["emailFollowups"],
+  "email sender": ["adminSetup"],
 };
 
 /** Whether a user may see an audit entry in an activity feed (scope is checked separately). */

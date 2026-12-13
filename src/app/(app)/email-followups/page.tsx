@@ -1,16 +1,17 @@
 import type { Metadata } from "next";
 import Link from "@/components/AppLink";
-import { EmailComposer } from "@/components/EmailComposer";
+import { EmailWorkspace } from "@/components/email/EmailWorkspace";
 import { FilterBar } from "@/components/FilterBar";
 import { Card, Notice, PageHeader } from "@/components/ui";
 import { requireModule } from "@/server/auth/dal";
 import { formScope, readSP } from "@/server/common";
-import { defaultSubject, pendingClaims } from "@/server/modules/email";
-import { queueEmailAction } from "@/server/modules/email.actions";
+import { moduleRecipients, usableSender } from "@/server/modules/emailCompose";
+import { emailModulesFor, loadEmailRecords, type EmailModuleKey } from "@/server/modules/emailModules";
+import { prepareEmailsAction, sendEmailsAction } from "@/server/modules/email.actions";
 import { getStore } from "@/server/store";
 import { EmailTabs } from "./tabs";
 
-export const metadata: Metadata = { title: "Claim Email Follow-up" };
+export const metadata: Metadata = { title: "Email Follow-up" };
 
 export default async function EmailFollowupsPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const user = await requireModule("emailFollowups");
@@ -19,61 +20,69 @@ export default async function EmailFollowupsPage({ searchParams }: { searchParam
   const dealerId = user.role === "SUPER_ADMIN" ? sp.dealer ?? "" : user.dealerId ?? "";
   const store = getStore();
   const dealer = dealerId ? await store.get("dealers", dealerId) : null;
-  const settings = dealer ? (await store.list("emailSettings", { dealerId: dealer.id }))[0] : undefined;
-  const claims = dealer ? await pendingClaims(user, sp) : [];
+  const available = emailModulesFor(user);
+  const chosen = (sp.modules ?? "").split(",").filter((k): k is EmailModuleKey => available.some((m) => m.key === k));
+  const [settings, sender, records] = dealer
+    ? await Promise.all([
+        store.list("emailSettings", { dealerId: dealer.id }).then((l) => l[0]),
+        store.list("mailSenders", { dealerId: dealer.id }).then((l) => l[0] ?? null),
+        chosen.length ? loadEmailRecords(user, sp, chosen) : Promise.resolve([]),
+      ])
+    : [undefined, null, []];
+  const usable = usableSender(sender);
   const query = user.role === "SUPER_ADMIN" && dealer ? `?dealer=${dealer.id}` : "";
 
   return (
     <>
-      <PageHeader title="Claim Email Follow-up" description="Select pending Warranty, FSC and Other claims and prepare one follow-up email with full claim details, module-wise. Claims still on the way are requested for pre-settlement. Every email is kept in History." />
-      <EmailTabs active="compose" query={query} />
-      <Notice kind="warn">Email delivery is not connected yet. Prepared emails are saved as Queued and will be sent once the mail server (SMTP) is configured.</Notice>
+      <PageHeader
+        title="Email Follow-up"
+        description="One place to follow up records of several modules by email. Select modules and records, check the emails (split by recipient), then send them from the dealer's own email account. Every email is kept in Sending history."
+      />
+      <EmailTabs active="compose" query={query} sender={user.role === "SUPER_ADMIN"} />
       <Card flush>
         <FilterBar
           action="/email-followups"
           sp={sp}
           scopeMode={scope.mode}
           scope={scope.options}
-          search="Claim no. or details"
-          date="Claim date"
-          selects={[{ name: "module", label: "Module", options: ["Warranty", "FSC", "Other"] }]}
+          search="Reference or details"
+          date="Record date"
+          hidden={sp.modules ? { modules: sp.modules } : {}}
         />
-        {!dealer ? (
-          <div className="empty">
-            <strong>Select a dealer</strong>Choose the dealer whose pending claims you want to follow up, then Apply.
-          </div>
-        ) : (
-          <>
-            {!settings?.toEmails && (
-              <div style={{ padding: "14px 16px 0" }}>
-                <Notice kind="error">
-                  No recipients are set for {dealer.name}. <Link href={`/email-followups/settings${query}`}>Set email recipients</Link> first.
-                </Notice>
-              </div>
-            )}
-            <EmailComposer
-              claims={claims.map((c) => ({
-                key: `${c.module}:${c.id}`,
-                module: c.module,
-                number: c.number,
-                date: c.date,
-                branch: c.branch,
-                detail: c.detail,
-                claimValue: c.claimValue,
-                creditValue: c.creditValue,
-                pendingValue: c.pendingValue,
-                deliveryStatus: c.deliveryStatus ?? "",
-                remark: c.remark ?? "",
-                preSettlement: !!c.preSettlement,
-              }))}
-              dealerId={dealer.id}
-              defaultSubject={defaultSubject(dealer.name)}
-              recipients={settings ? { to: settings.toEmails, cc: settings.ccEmails } : null}
-              action={queueEmailAction}
-            />
-          </>
-        )}
       </Card>
+      {!dealer ? (
+        <Notice kind="info">Select the dealer whose records you want to follow up, then Apply.</Notice>
+      ) : (
+        <>
+          {!usable.ok && (
+            <Notice kind="warn">
+              {usable.error}
+              {user.role === "SUPER_ADMIN" && (
+                <>
+                  {" "}
+                  <Link href={`/email-followups/sender${query}`}>Open sender account</Link>
+                </>
+              )}
+            </Notice>
+          )}
+          {usable.ok && (
+            <Notice kind="info">
+              Emails are sent from <b>{usable.sender.senderName}</b> &lt;{usable.sender.senderEmail}&gt;, the sender account of {dealer.name}.
+            </Notice>
+          )}
+          <EmailWorkspace
+            key={`${dealer.id}|${sp.branch ?? ""}|${sp.modules ?? ""}|${sp.q ?? ""}|${sp.from ?? ""}|${sp.to ?? ""}`}
+            dealerId={dealer.id}
+            branch={sp.branch ?? ""}
+            modules={available.map((m) => ({ key: m.key, label: m.label, rule: m.rule, to: moduleRecipients(settings, m.key).to }))}
+            selectedModules={chosen}
+            records={records.map((r) => ({ key: r.key, module: r.module, reference: r.reference, date: r.date, branch: r.branch, status: r.status, summary: r.summary }))}
+            sender={usable.ok ? { usable: true, message: "" } : { usable: false, message: usable.error }}
+            prepare={prepareEmailsAction}
+            send={sendEmailsAction}
+          />
+        </>
+      )}
     </>
   );
 }

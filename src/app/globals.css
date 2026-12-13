@@ -3068,3 +3068,86 @@ table.table {
 .fold-card[open] > summary {
   border-radius: var(--radius-lg) var(--radius-lg) 0 0;
 }
+
+/* ---------- Email follow-up workspace ---------- */
+.email-modules {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+  gap: 10px;
+}
+.email-module {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  cursor: pointer;
+  background: var(--surface, #fff);
+}
+.email-module.is-on {
+  border-color: #2f6fed;
+  box-shadow: 0 0 0 1px #2f6fed inset;
+}
+.email-module input {
+  margin-top: 3px;
+}
+.email-module span {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+.email-module small {
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.email-picker-filters {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 12px 16px;
+}
+.email-picker-filters .input {
+  flex: 1 1 220px;
+}
+.email-picker-filters .select {
+  flex: 0 1 220px;
+}
+.email-picker {
+  max-height: 420px;
+  overflow: auto;
+}
+.email-selbar {
+  position: sticky;
+  bottom: 0;
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 12px 16px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: #fff;
+  box-shadow: 0 -4px 14px rgba(15, 23, 42, 0.08);
+}
+.email-preview-head {
+  display: flex;
+  gap: 10px;
+  align-items: baseline;
+  flex-wrap: wrap;
+  margin: 16px 0 6px;
+  font-size: 13px;
+}
+.email-frame {
+  width: 100%;
+  max-height: 460px;
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: #fff;
+}
+.email-frame-tall {
+  max-height: none;
+}

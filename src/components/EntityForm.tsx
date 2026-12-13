@@ -263,6 +263,7 @@ export function EntityForm({
   autofill,
   branchFields,
   check,
+  clearOnSuccess,
 }: {
   sections: FormSection[];
   action: (prev: ActionState, formData: FormData) => Promise<ActionState>;
@@ -281,6 +282,8 @@ export function EntityForm({
   /** per-branch field changes, e.g. { jobCardNo: { "<branchId>": { readOnly: true }, "*": {...} } } */
   branchFields?: Record<string, Record<string, Partial<FieldDef>>>;
   check?: FormCheckConfig;
+  /** fields emptied after a successful save (e.g. a password) */
+  clearOnSuccess?: string[];
 }) {
   const [state, formAction] = useActionState(action, initialActionState);
   const [pending, startTransition] = useTransition();
@@ -296,6 +299,13 @@ export function EntityForm({
   const checkKey = check ? JSON.stringify(check.fields.map((f) => values[f] ?? "")) : "";
   const initialCheckKey = useRef(checkKey);
   const lastPopupKey = useRef("");
+
+  useEffect(() => {
+    if (!state.ok || !clearOnSuccess?.length) return;
+    const t = setTimeout(() => setValues((prev) => ({ ...prev, ...Object.fromEntries(clearOnSuccess.map((f) => [f, ""])) })), 0);
+    return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- only after a save
+  }, [state]);
 
   useEffect(() => {
     if (!check || check.fields.every((f) => !(values[f] ?? "").trim())) {

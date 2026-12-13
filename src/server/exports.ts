@@ -57,5 +57,5 @@ export const EXPORTS: Record<string, ExportDef> = {
   "motor-chassis": { module: "motorChassis", title: "Motor and chassis", columns: motorChassisColumns, rows: async (u, sp) => (await listMotorChassis(u, sp)).rows },
   support: { module: "support", title: "Support tickets", columns: ticketColumns, rows: async (u, sp) => (await listTickets(u, sp)).rows },
   alerts: { module: "alerts", title: "Follow-ups", columns: alertColumns, rows: async (u, sp) => (await listAlerts(u, sp)).rows },
-  "email-logs": { module: "emailFollowups", title: "Claim follow-up emails", columns: emailLogColumns, rows: (u, sp) => listEmailLogs(u, sp) },
+  "email-logs": { module: "emailFollowups", title: "Follow-up emails", columns: emailLogColumns, rows: (u, sp) => listEmailLogs(u, sp) },
 };

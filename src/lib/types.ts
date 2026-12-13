@@ -399,8 +399,43 @@ export interface TicketActivity extends BaseRecord {
 
 export interface EmailSettings extends BaseRecord {
   dealerId: string;
+  /** recipients of Warranty / FSC / Other claim follow-ups */
   toEmails: string;
   ccEmails: string;
+  /** recipients configured per module (key = email module key, e.g. "accident") */
+  modules?: Record<string, { to: string; cc: string }>;
+}
+
+/** Dealer's own sending mailbox (SMTP). One per dealer; set by Super Admin only. */
+export interface MailSender extends BaseRecord {
+  dealerId: string;
+  senderName: string;
+  senderEmail: string;
+  host: string;
+  port: number;
+  username: string;
+  /** AES-256-GCM, never sent to the browser */
+  passwordEnc: string;
+  encryption: "SSL/TLS" | "STARTTLS";
+  defaultCc: string;
+  defaultBcc: string;
+  enabled: boolean;
+  status: "Configured" | "Test Failed" | "Active" | "Inactive";
+  testedAt: string;
+  testResult: string;
+  updatedBy: string;
+}
+
+/** One module's table in a follow-up email, kept with the email exactly as it was sent. */
+export interface EmailSection {
+  module: string;
+  title: string;
+  /** one line under the heading (module-specific) */
+  lead: string;
+  columns: { label: string; num?: boolean }[];
+  rows: { cells: string[]; highlight?: boolean }[];
+  /** optional total row (same number of cells as columns) */
+  total?: string[];
 }
 
 export interface EmailLogClaim {
@@ -441,8 +476,27 @@ export interface EmailLog extends BaseRecord {
   totalValue?: number;
   /** pending value of claims still on the way (requested as pre-settlement) */
   preSettlementValue?: number;
-  status: "Queued" | "Sent" | "Failed";
+  /** Queued = older prepared emails (before sending was connected); Pending = being sent now */
+  status: "Queued" | "Pending" | "Sent" | "Failed";
   error: string;
+  // ---- central email follow-up (multi-module) ----
+  /** email module keys included (older claim emails: only claims) */
+  modules?: string[];
+  /** every source record in the email */
+  records?: { module: string; id: string; reference: string; branchId: string }[];
+  sections?: EmailSection[];
+  intro?: string;
+  closing?: string;
+  bccEmails?: string;
+  senderName?: string;
+  senderEmail?: string;
+  messageId?: string;
+  sentAt?: string;
+  /** one send request (prevents double sending on a repeated click) */
+  requestId?: string;
+  groupKey?: string;
+  /** id of the email this one re-sends */
+  resentFrom?: string;
 }
 
 export interface AuditLog extends BaseRecord {
@@ -911,6 +965,7 @@ export interface CollectionMap {
   ticketActivity: TicketActivity;
   emailSettings: EmailSettings;
   emailLogs: EmailLog;
+  mailSenders: MailSender;
   auditLogs: AuditLog;
   jobCards: JobCard;
   employees: Employee;

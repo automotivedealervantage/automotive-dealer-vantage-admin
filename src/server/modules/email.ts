@@ -1,7 +1,6 @@
 import "server-only";
 import { formatDate, todayIST } from "@/lib/dates";
 import { money, round2 } from "@/lib/format";
-import type { FormSection } from "@/lib/forms";
 import { canAccess, otherClaimDepartmentFilter, type ModuleKey, type SessionUser } from "@/lib/permissions";
 import { claimPending } from "@/lib/rules";
 import type { Column, Row } from "@/lib/table";
@@ -9,16 +8,6 @@ import type { EmailLog, EmailLogClaim } from "@/lib/types";
 import { dateFilter, loadScoped, matches, type SP } from "@/server/common";
 import { nameMaps } from "@/server/scope";
 import { getStore } from "@/server/store";
-
-export const emailSettingsSections: FormSection[] = [
-  {
-    title: "Claim follow-up recipients",
-    fields: [
-      { name: "toEmails", label: "To", type: "emails", required: true, maxLength: 1000, hint: "Company claim team addresses, separated by commas." },
-      { name: "ccEmails", label: "CC", type: "emails", maxLength: 1000 },
-    ],
-  },
-];
 
 export function canEditEmailSettings(user: SessionUser): boolean {
   return user.role === "SUPER_ADMIN" || (user.role === "DEALER" && user.department === "ADMIN");
@@ -108,10 +97,6 @@ export async function pendingClaims(user: SessionUser, sp: SP): Promise<PendingC
     .filter((c) => dateFilter(sp, c.date))
     .filter((c) => matches(sp.q, c.number, c.detail))
     .sort((a, b) => a.date.localeCompare(b.date));
-}
-
-export function defaultSubject(dealerName: string): string {
-  return `Pending claim follow-up - ${dealerName} - ${formatDate(todayIST())}`;
 }
 
 /**
@@ -284,24 +269,59 @@ export function emailBody(dealerName: string, claims: EmailLogClaim[], note: str
 export const emailLogColumns: Column[] = [
   { key: "createdAt", label: "Created", type: "timestamp", link: true },
   { key: "subject", label: "Subject", wrap: true },
-  { key: "claims", label: "Claims", type: "number" },
-  { key: "totalValue", label: "Total value", type: "money", total: true },
-  { key: "totalPending", label: "Pending value", type: "money", total: true },
-  { key: "preSettlementValue", label: "Pre-settlement", type: "money", total: true },
+  { key: "modules", label: "Modules", wrap: true },
+  { key: "records", label: "Records", type: "number" },
+  { key: "toEmails", label: "To", wrap: true },
   { key: "status", label: "Status", type: "badge" },
   { key: "sentBy", label: "By" },
   { key: "dealer", label: "Dealer" },
-  { key: "toEmails", label: "To", exportOnly: true },
+  { key: "branch", label: "Branch", exportOnly: true },
+  { key: "senderEmail", label: "Sender", exportOnly: true },
   { key: "ccEmails", label: "CC", exportOnly: true },
-  { key: "note", label: "Note", exportOnly: true },
+  { key: "bccEmails", label: "BCC", exportOnly: true },
+  { key: "totalValue", label: "Claim value", type: "money", exportOnly: true },
+  { key: "totalPending", label: "Pending claim value", type: "money", exportOnly: true },
+  { key: "sentAt", label: "Sent at", type: "timestamp", exportOnly: true },
   { key: "error", label: "Delivery note", exportOnly: true },
 ];
 
-const LOG_MODULE: Record<EmailLogClaim["module"], ModuleKey> = { Warranty: "warranty", FSC: "fsc", Other: "otherClaims" };
+/** Email module key -> module permission (kept here so this file does not import the module registry). */
+const MODULE_PERMISSION: Record<string, ModuleKey> = {
+  warranty: "warranty",
+  fsc: "fsc",
+  other: "otherClaims",
+  accident: "accident",
+  tat: "tat",
+  creditBills: "creditBills",
+  motorChassis: "motorChassis",
+  serviceTracker: "serviceTracker",
+  jobCards: "jobCards",
+  insurance: "vehicles",
+  support: "support",
+};
+export const EMAIL_MODULE_LABELS: Record<string, string> = {
+  warranty: "Warranty Claims",
+  fsc: "FSC Claims",
+  other: "Other Claims",
+  accident: "Accident Cases",
+  tat: "TAT Jobs",
+  creditBills: "Credit Bills",
+  motorChassis: "Motor & Chassis Cases",
+  serviceTracker: "Service Tracker",
+  jobCards: "Job Cards",
+  insurance: "Vehicle Insurance",
+  support: "Support Tickets",
+};
+const CLAIM_KEY: Record<EmailLogClaim["module"], string> = { Warranty: "warranty", FSC: "fsc", Other: "other" };
 
-/** A follow-up email is visible only to users who may see every claim module it lists. */
-export function canSeeEmailLog(user: SessionUser, log: Pick<EmailLog, "claims">): boolean {
-  return log.claims.every((c) => canAccess(user, LOG_MODULE[c.module]));
+/** Email module keys of a saved email (older claim emails: from their claims). */
+export function logModules(log: Pick<EmailLog, "claims" | "modules">): string[] {
+  return log.modules ?? [...new Set(log.claims.map((c) => CLAIM_KEY[c.module]))];
+}
+
+/** An email is visible only to users who may see every module it lists. */
+export function canSeeEmailLog(user: SessionUser, log: Pick<EmailLog, "claims" | "modules">): boolean {
+  return logModules(log).every((m) => !!MODULE_PERMISSION[m] && canAccess(user, MODULE_PERMISSION[m]));
 }
 
 export async function listEmailLogs(user: SessionUser, sp: SP): Promise<Row[]> {
@@ -309,24 +329,30 @@ export async function listEmailLogs(user: SessionUser, sp: SP): Promise<Row[]> {
   return rows
     .filter((l) => canSeeEmailLog(user, l))
     .filter((l) => !sp.status || l.status === sp.status)
+    .filter((l) => !sp.module || logModules(l).includes(sp.module))
     .filter((l) => dateFilter(sp, l.createdAt.slice(0, 10)))
-    .filter((l) => matches(sp.q, l.subject, l.sentBy, ...l.claims.map((c) => c.number)))
+    .filter((l) => !sp.sender || l.sentBy === sp.sender)
+    .filter((l) => matches(sp.q, l.subject, l.sentBy, l.senderEmail, l.toEmails, l.ccEmails, l.bccEmails, ...l.claims.map((c) => c.number), ...(l.records ?? []).map((r) => r.reference)))
     .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
     .map((l) => ({
       id: l.id,
       href: `/email-followups/history/${l.id}`,
       createdAt: l.createdAt,
       subject: l.subject,
-      claims: l.claims.length,
+      modules: logModules(l).map((m) => EMAIL_MODULE_LABELS[m] ?? m).join(", "),
+      records: l.records?.length ?? l.claims.length,
       totalPending: l.totalPending,
       totalValue: l.totalValue ?? round2(l.claims.reduce((t, c) => t + c.claimValue, 0)),
-      preSettlementValue: l.preSettlementValue ?? 0,
       status: l.status,
       sentBy: `${l.sentBy} (${l.sentByRole})`,
+      sentByUser: l.sentBy,
       dealer: names.dealer.get(l.dealerId) ?? "—",
+      branch: l.branchId ? names.branch.get(l.branchId) ?? "" : "",
+      senderEmail: l.senderEmail ?? "",
       toEmails: l.toEmails,
       ccEmails: l.ccEmails,
-      note: l.note,
+      bccEmails: l.bccEmails ?? "",
+      sentAt: l.sentAt ?? "",
       error: l.error,
     }));
 }

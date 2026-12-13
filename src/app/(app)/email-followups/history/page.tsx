@@ -4,30 +4,43 @@ import { FilterBar, queryString } from "@/components/FilterBar";
 import { ButtonLink, Card, PageHeader } from "@/components/ui";
 import { requireModule } from "@/server/auth/dal";
 import { formScope, readSP } from "@/server/common";
-import { emailLogColumns, listEmailLogs } from "@/server/modules/email";
+import { EMAIL_MODULE_LABELS, emailLogColumns, listEmailLogs } from "@/server/modules/email";
 import { EmailTabs } from "../tabs";
 
-export const metadata: Metadata = { title: "Email history" };
+export const metadata: Metadata = { title: "Email sending history" };
 
 export default async function EmailHistoryPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const user = await requireModule("emailFollowups");
   const sp = await readSP(searchParams);
-  const [rows, scope] = await Promise.all([listEmailLogs(user, sp), formScope(user)]);
+  const [rows, all, scope] = await Promise.all([listEmailLogs(user, sp), listEmailLogs(user, { dealer: sp.dealer, branch: sp.branch }), formScope(user)]);
+  const senders = [...new Set(all.map((r) => String(r.sentByUser ?? "")).filter(Boolean))].sort();
   return (
     <>
       <PageHeader
-        title="Claim Email Follow-up"
-        description="Every prepared follow-up email with its claims and status."
+        title="Email Follow-up"
+        description="Every follow-up email with its modules, records, recipients and result. Open an email to see it as it was sent, or to send a failed one again."
         actions={
           <ButtonLink href={`/api/export/email-logs${queryString(sp)}`} icon="download">
             Export Excel
           </ButtonLink>
         }
       />
-      <EmailTabs active="history" query={user.role === "SUPER_ADMIN" && sp.dealer ? `?dealer=${sp.dealer}` : ""} />
+      <EmailTabs active="history" query={user.role === "SUPER_ADMIN" && sp.dealer ? `?dealer=${sp.dealer}` : ""} sender={user.role === "SUPER_ADMIN"} />
       <Card flush>
-        <FilterBar action="/email-followups/history" sp={sp} scopeMode={scope.mode} scope={scope.options} search="Subject, user or claim no." date="Created" selects={[{ name: "status", label: "Status", options: ["Queued", "Sent", "Failed"] }]} />
-        <DataTable columns={emailLogColumns} rows={rows} emptyText="No follow-up emails prepared yet." />
+        <FilterBar
+          action="/email-followups/history"
+          sp={sp}
+          scopeMode={scope.mode}
+          scope={scope.options}
+          search="Subject, recipient or record no."
+          date="Created"
+          selects={[
+            { name: "module", label: "Module", options: Object.entries(EMAIL_MODULE_LABELS).map(([value, label]) => ({ value, label })) },
+            { name: "status", label: "Status", options: ["Sent", "Failed", "Pending", "Queued"] },
+            { name: "sender", label: "Sent by", options: senders },
+          ]}
+        />
+        <DataTable columns={emailLogColumns} rows={rows} emptyText="No follow-up emails yet." />
       </Card>
     </>
   );
