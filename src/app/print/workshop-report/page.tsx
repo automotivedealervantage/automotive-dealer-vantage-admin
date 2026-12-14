@@ -1,10 +1,10 @@
 import type { Metadata } from "next";
 import { queryString } from "@/components/FilterBar";
-import { GroupTable, Kpis, MonthTable, ReportCharts, SourceStatus } from "@/components/wpr/ReportView";
+import { ExecutiveSummaryPage, StatementPage } from "@/components/wpr/PrintPages";
+import { GroupTable, MonthTable, ReportCharts, SourceStatus } from "@/components/wpr/ReportView";
 import { PrintToolbar } from "@/components/wpr/PrintToolbar";
 import { ServiceReportView } from "@/components/wpr/ServiceReportView";
-import { formatTimestamp } from "@/lib/dates";
-import { fyLabel, monthLabel } from "@/lib/wpr";
+import { monthLabel } from "@/lib/wpr";
 import { requireModule } from "@/server/auth/dal";
 import { readSP } from "@/server/common";
 import { nameMaps } from "@/server/scope";
@@ -26,34 +26,18 @@ export default async function WorkshopReportPrint({ searchParams }: { searchPara
   const [report, names, service] = await Promise.all([buildReport(user, filters), nameMaps(), filters.month ? buildServiceReport(user, { dealer: sp.dealer, branch: sp.branch }, filters.month) : Promise.resolve(null)]);
   const dealer = report.scope.dealerId ? names.dealer.get(report.scope.dealerId) : "All dealers";
   const branch = report.scope.branchId ? names.branch.get(report.scope.branchId) : "All branches";
-  const period = filters.month ? `${monthLabel(filters.month, true)} (${fyLabel(filters.fy)})` : `${fyLabel(filters.fy)} (April–March)`;
-  const pending = report.all.totals.pendingMonths;
 
   return (
     <div className="print-page">
       <PrintToolbar backHref={`/workshop-report${queryString({ fy: filters.fy, month: filters.month ?? undefined, dealer: sp.dealer, branch: sp.branch })}`} />
-      <header className="print-head">
-        <div>
-          <p className="print-kicker">Automotive Dealer Vantage · Workshop Performance Report</p>
-          <h1>{filters.month ? "Monthly report" : "Financial year report"}</h1>
-          <p>
-            {period} · Dealer: {dealer} · Branch: {branch}
-          </p>
-        </div>
-        <dl>
-          <dt>Generated</dt>
-          <dd>{formatTimestamp(report.generatedAt)} IST</dd>
-          <dt>By</dt>
-          <dd>{user.username}</dd>
-          <dt>Status</dt>
-          <dd>{pending.length ? `Incomplete: ${pending.map((m) => monthLabel(m)).join(", ")}` : "All data in"}</dd>
-        </dl>
-      </header>
-      <Kpis report={report} />
-      <section className="print-section">
-        <h2>{filters.month ? `${monthLabel(filters.month, true)} statement` : "Month-wise, April to March"}</h2>
-        <MonthTable report={report} />
-      </section>
+      <ExecutiveSummaryPage report={report} dealer={dealer ?? "—"} branch={branch ?? "—"} user={user.username} />
+      <StatementPage report={report} />
+      {!filters.month && (
+        <section className="print-section print-break">
+          <h2>Month-wise, April to March</h2>
+          <MonthTable report={report} />
+        </section>
+      )}
       {report.groups.length > 1 && (
         <section className="print-section">
           <h2>{report.groupBy === "dealer" ? "Dealer-wise" : "Branch-wise"}</h2>
