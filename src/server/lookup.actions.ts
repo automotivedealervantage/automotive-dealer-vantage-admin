@@ -3,9 +3,11 @@
 import { normalizeFrame } from "@/lib/format";
 import { canAccess } from "@/lib/permissions";
 import { getSessionUser } from "@/server/auth/dal";
-import { userCanSee } from "@/server/scope";
 import { getStore } from "@/server/store";
 import { splitId } from "@/server/store/paths";
+import { audit } from "@/server/audit";
+import { isOpenJobCard, sourceVehicle } from "@/server/modules/vehicleChecks";
+import { nameMaps, userCanSee } from "@/server/scope";
 
 /** Customer and vehicle details found for a frame number (keys are mapped to form fields by each form). */
 export interface VehicleLookup {
@@ -17,17 +19,31 @@ export interface VehicleLookup {
 /** Everything a lookup can fill (frame lookup + dealer code lookup). */
 export type LookupKey = VehicleLookupKey | "dealerName" | "dealerCity";
 
-export type VehicleLookupKey = "registrationNo" | "customerName" | "mobile" | "customerType" | "modelDescription" | "engineNo" | "chassisNo" | "insuranceCompany" | "policyNo" | "insuranceExpiryDate";
+export type VehicleLookupKey =
+  | "registrationNo"
+  | "customerName"
+  | "mobile"
+  | "customerType"
+  | "modelDescription"
+  | "engineNo"
+  | "chassisNo"
+  | "insuranceCompany"
+  | "policyNo"
+  | "insuranceExpiryDate"
+  | "jobCardNo";
+
+const LOOKUP_MODULES = ["jobCards", "accident", "motorChassis", "tat"] as const;
 
 /**
- * Frame number -> vehicle and customer details, for the Job Card, Accident
- * and Motor & Chassis forms. Looks in Vehicle Master first, then Service
- * Tracker, within the dealer of the chosen branch, and returns only records
- * the user may see (a branch login sees only its own branch).
+ * Global Vehicle Lookup: frame number -> vehicle details for the Job Card,
+ * Accident, Motor & Chassis and TAT forms. Searches the Vehicle Master of every
+ * dealer (own dealer first), then this dealer's Service Tracker. Each form maps
+ * only the fields it has. Nothing is created or changed in the source record.
+ * Customer type and the open job card come only from the user's own dealer.
  */
 export async function lookupVehicleByFrame(frameInput: string, branchInput: string): Promise<VehicleLookup> {
   const user = await getSessionUser();
-  if (!user || !(["jobCards", "accident", "motorChassis"] as const).some((m) => canAccess(user, m))) return { found: false, message: "" };
+  if (!user || !LOOKUP_MODULES.some((m) => canAccess(user, m))) return { found: false, message: "" };
   const frame = normalizeFrame(String(frameInput ?? "")).slice(0, 30);
   if (frame.length < 5 || !/^[A-Z0-9]+$/.test(frame)) return { found: false, message: "" };
   const branchId = user.role === "BRANCH" ? user.branchId ?? "" : String(branchInput ?? "");
@@ -35,33 +51,64 @@ export async function lookupVehicleByFrame(frameInput: string, branchInput: stri
   if (!dealerId) return { found: false, message: "Select the branch first to find the vehicle." };
 
   const store = getStore();
-  const prefer = <T extends { branchId: string }>(rows: T[]) => rows.find((r) => r.branchId === branchId) ?? rows[0];
-  const vehicles = (await store.list("vehicles", { dealerId, chassisNo: frame })).filter((v) => userCanSee(user, v));
-  const v = prefer(vehicles);
+  // open job card of this vehicle in the user's own scope (for TAT)
+  const openCard = (await store.list("jobCards", { dealerId, frameNo: frame }))
+    .filter((j) => userCanSee(user, j) && isOpenJobCard(j))
+    .sort((a, b) => b.jobCardDate.localeCompare(a.jobCardDate))[0];
+  const jobCardNo = openCard?.jobCardNo ?? "";
+
+  const src = await sourceVehicle(frame, dealerId, branchId);
+  if (src.conflict.length) {
+    // never pick one of several records: flagged for Super Admin
+    const n = await nameMaps();
+    await audit(user, "status", "vehicle lookup conflict", frame, `Frame ${frame} is in the Vehicle Master of ${src.conflict.length} records: ${src.conflict.map((v) => `${n.dealerCode.get(v.dealerId) ?? "?"} / ${n.branch.get(v.branchId) ?? "?"} (${v.status})`).join("; ")}. Super Admin to resolve.`, {
+      dealerId: user.dealerId ?? dealerId,
+      branchId: user.branchId ?? "",
+    });
+    return { found: false, message: "This frame number is in the Vehicle Master of more than one dealer, so it was not filled. Super Admin has been notified. Enter the details by hand.", values: jobCardNo ? { jobCardNo } : undefined };
+  }
+  const v = src.vehicle;
   if (v) {
+    let insuranceCompany = v.insuranceCompany;
+    let policyNo = v.insurancePolicyNo ?? "";
+    if (!insuranceCompany) {
+      // insurance from this dealer's own latest accident case of the vehicle (insurer and policy only)
+      const past = (await store.list("accidentClaims", { dealerId, frameNo: frame })).filter((a) => userCanSee(user, a)).sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0];
+      if (past) {
+        insuranceCompany = past.insuranceCompany;
+        policyNo = past.policyNo;
+      }
+    }
+    const n = src.own ? null : await nameMaps();
+    if (!src.own) await audit(user, "status", "vehicle lookup", v.id, `Frame ${frame}: details fetched from the Vehicle Master of dealer ${n!.dealerCode.get(v.dealerId) ?? "?"}`, { dealerId, branchId: user.branchId ?? branchId });
     return {
       found: true,
-      message: `Filled from Vehicle Master${v.customerName ? `: ${v.customerName}` : ""}${v.registrationNo ? ` · ${v.registrationNo}` : ""}${v.status === "STOCK" ? " (vehicle still in stock)" : ""}.`,
+      message: src.own
+        ? `Filled from Vehicle Master${v.registrationNo ? `: ${v.registrationNo}` : ""}${v.status === "STOCK" ? " (vehicle still in stock)" : ""}.`
+        : `Filled from the Vehicle Master of dealer ${n!.dealerCode.get(v.dealerId) ?? "another dealer"}. Check the details before saving.`,
       values: {
         registrationNo: v.registrationNo ?? "",
         customerName: v.customerName,
         mobile: v.mobileNo,
-        customerType: v.customerType,
+        // customer types are set up per branch: only from the user's own dealer
+        customerType: src.own ? v.customerType : "",
         modelDescription: v.modelDescription,
         engineNo: v.engineNo,
         chassisNo: v.chassisNo,
-        insuranceCompany: v.insuranceCompany,
-        policyNo: v.insurancePolicyNo ?? "",
+        insuranceCompany,
+        policyNo,
         insuranceExpiryDate: v.insuranceExpiryDate,
+        jobCardNo,
       },
     };
   }
+  const prefer = <T extends { branchId: string }>(rows: T[]) => rows.find((r) => r.branchId === branchId) ?? rows[0];
   const services = (await store.list("serviceVehicles", { dealerId, frameNo: frame })).filter((s) => userCanSee(user, s));
   const s = prefer(services);
   if (s) {
     return {
       found: true,
-      message: `Filled from Service Tracker${s.customerName ? `: ${s.customerName}` : ""}.`,
+      message: `Filled from Service Tracker${s.registrationNo ? `: ${s.registrationNo}` : ""}.`,
       values: {
         registrationNo: s.registrationNo ?? "",
         customerName: s.customerName,
@@ -70,10 +117,11 @@ export async function lookupVehicleByFrame(frameInput: string, branchInput: stri
         modelDescription: s.partDesc,
         engineNo: s.engNo,
         chassisNo: s.frameNo,
+        jobCardNo,
       },
     };
   }
-  return { found: false, message: "No vehicle with this frame number in Vehicle Master or Service Tracker. Enter the details." };
+  return { found: false, message: "Vehicle record not found in any Vehicle Master. Enter the details.", values: jobCardNo ? { jobCardNo } : undefined };
 }
 
 /**

@@ -246,6 +246,8 @@ export interface AccidentClaim extends ScopedRecord {
   customerPayAmount: number;
   deliveryDate: string;
   remarks: string;
+  /** source Vehicle Master record (any dealer) found by the frame number */
+  masterVehicleId?: string;
 }
 
 export type TatStatus = "Pending" | "Parts On The Way" | "Resolved" | "Closed";
@@ -271,6 +273,8 @@ export interface TatRecord extends ScopedRecord {
   delayReasonOther?: string;
   /** job card this entry was sent from */
   jobCardId?: string;
+  /** source Vehicle Master record (any dealer) found by the frame number */
+  masterVehicleId?: string;
 }
 
 export interface ServiceVehicle extends ScopedRecord {
@@ -364,6 +368,8 @@ export interface MotorChassisCase extends ScopedRecord {
   replacementCompletedDate: string;
   vehicleDeliveryDate: string;
   remarks: string;
+  /** source Vehicle Master record (any dealer) found by the frame number */
+  masterVehicleId?: string;
 }
 
 export type TicketStatus = "Open" | "In Progress" | "Resolved" | "Closed";
@@ -594,6 +600,8 @@ export interface JobCard extends ScopedRecord {
   accidentClaimId?: string;
   /** Super Admin reopened this Closed job card (newest last); the closed and invoice details it had are kept here */
   reopenHistory?: { at: string; by: string; reason: string; closedDate: string; invoiceNo: string; invoiceDate: string }[];
+  /** source Vehicle Master record (any dealer) found by the frame number */
+  masterVehicleId?: string;
 }
 
 export const EMPLOYEE_DEPARTMENTS = ["Sales", "Service", "Finance"] as const;

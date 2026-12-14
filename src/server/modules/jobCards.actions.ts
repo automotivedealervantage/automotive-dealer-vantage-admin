@@ -16,7 +16,7 @@ import { branchRecordId } from "@/server/store/paths";
 import { pickEmployee } from "./employees";
 import { jobCardEditable, jobCardSections, jobCardSeriesId } from "./jobCards";
 import { psfIdFor, syncPsf } from "./psf";
-import { freeServiceError, freeServicesDone, jobCardsAnywhere, openJobCardPopup } from "./vehicleChecks";
+import { freeServiceError, freeServicesDone, jobCardsAnywhere, masterVehicleId, openJobCardPopup } from "./vehicleChecks";
 
 /**
  * One open job card per vehicle in the whole DMS (any dealer), and a free
@@ -198,11 +198,12 @@ export async function createJobCardAction(_prev: ActionState, formData: FormData
     if (blocked) return blocked;
     const status = jobCardStatus(people.data);
     const makeClaim = d.jobType === "Accident" && canAccess(user, "accident");
+    const vehicleLink = await masterVehicleId(d.frameNo, dealer.id, branch.id);
 
     const outcome = await getStore().transaction(async (tx) => {
       const n = await assignNumber(tx, user, branch.id, v.jobCardNo);
       if (!n.ok) return n;
-      const record = await tx.create("jobCards", { id: n.id, dealerId: dealer.id, branchId: branch.id, jobCardNo: n.jobCardNo, ...d, ...people.data, status, source: "Manual", batchId: "" });
+      const record = await tx.create("jobCards", { id: n.id, dealerId: dealer.id, branchId: branch.id, jobCardNo: n.jobCardNo, ...d, ...people.data, status, masterVehicleId: vehicleLink, source: "Manual", batchId: "" });
       if (makeClaim) await tx.update("jobCards", record.id, { accidentClaimId: await createAccidentClaim(tx, user, record) });
       await syncPsf(tx, record, user.username);
       const seriesId = jobCardSeriesId(branch.id);
@@ -243,7 +244,7 @@ export async function updateJobCardAction(id: string, _prev: ActionState, formDa
       const blocked = await vehicleRules(user, d, { open: vehicleChanged || j.status === "Cancelled", freeService: vehicleChanged || d.jobType !== j.jobType }, j.id);
       if (blocked) return blocked;
     }
-    const patch = { ...d, ...people.data, ...work.progress, status };
+    const patch = { ...d, ...people.data, ...work.progress, status, ...(d.frameNo !== j.frameNo || !j.masterVehicleId ? { masterVehicleId: await masterVehicleId(d.frameNo, j.dealerId, j.branchId) } : {}) };
     const makeClaim = d.jobType === "Accident" && !j.accidentClaimId && canAccess(user, "accident");
     await getStore().transaction(async (tx) => {
       const updated = await tx.update("jobCards", id, patch);

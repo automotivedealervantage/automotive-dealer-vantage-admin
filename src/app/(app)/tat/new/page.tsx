@@ -7,7 +7,7 @@ import type { FormValues } from "@/lib/forms";
 import { canAccess } from "@/lib/permissions";
 import { requireModule } from "@/server/auth/dal";
 import { customerTypeOptions, formScope, readSP } from "@/server/common";
-import { DEFAULT_TAT_LIMIT_HOURS, tatSections } from "@/server/modules/tat";
+import { DEFAULT_TAT_LIMIT_HOURS, TAT_AUTOFILL, tatSections } from "@/server/modules/tat";
 import { createTatAction } from "@/server/modules/tat.actions";
 import { ensureVisible } from "@/server/scope";
 import { getStore } from "@/server/store";
@@ -69,6 +69,7 @@ export default async function NewTatPage({ searchParams }: { searchParams: Promi
           hidden={hidden}
           action={createTatAction}
           submitLabel="Start TAT"
+          autofill={TAT_AUTOFILL}
           cancelHref={from ? `/job-cards/${from.id}` : "/tat"}
         />
       </Card>

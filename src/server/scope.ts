@@ -118,6 +118,7 @@ export async function nameMaps() {
   const [dealers, branches] = await Promise.all([store.list("dealers"), store.list("branches")]);
   return {
     dealer: new Map(dealers.map((d) => [d.id, d.name])),
+    dealerCode: new Map(dealers.map((d) => [d.id, d.code])),
     branch: new Map(branches.map((b) => [b.id, b.name])),
     branchCode: new Map(branches.map((b) => [b.id, b.code])),
   };

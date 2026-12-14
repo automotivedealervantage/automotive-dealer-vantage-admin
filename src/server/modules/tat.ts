@@ -11,6 +11,12 @@ export const DELAY_REASONS = ["Waiting for parts", "Customer approval pending", 
 
 const OTHER_REASON = { field: "delayReason", in: ["Other"] };
 
+/** Frame number lookup -> TAT fields (job card no. = the vehicle's open job card in this dealer). */
+export const TAT_AUTOFILL = {
+  field: "frameNo",
+  map: { registrationNo: "registrationNo", customerName: "customerName", mobile: "customerNumber", customerType: "customerType", jobCardNo: "jobCardNo" },
+};
+
 export const tatSections: FormSection[] = [
   {
     title: "Vehicle & customer",

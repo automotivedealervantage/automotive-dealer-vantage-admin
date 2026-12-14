@@ -348,8 +348,24 @@ export function EntityForm({
     const r = await (byCode ? lookupDealerByCode(frame, branch) : lookupVehicleByFrame(frame, branch)).catch(() => null);
     if (!r || lastLookup.current !== key) return;
     setLookupNote(r.message);
-    if (!r.found || !r.values) return;
-    const found = r.values;
+    const found = r.values ?? {};
+    if (!r.found) {
+      // another vehicle: values auto-filled for the earlier frame number are cleared (typed values stay).
+      // Worked out outside the state updater, which may run twice.
+      const stale = new Set(filled.current);
+      const fills = Object.entries(autofill.map).flatMap(([k, field]) => {
+        const v = found[k as LookupKey];
+        return field && v && (stale.has(field) || !values[field]) ? [[field, v] as const] : [];
+      });
+      filled.current = new Set(fills.map(([field]) => field));
+      setValues((prev) => {
+        const next = { ...prev };
+        for (const field of stale) next[field] = "";
+        for (const [field, v] of fills) next[field] = v;
+        return next;
+      });
+      return;
+    }
     setValues((prev) => {
       const next = { ...prev };
       for (const [k, field] of Object.entries(autofill.map)) {

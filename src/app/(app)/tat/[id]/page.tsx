@@ -9,7 +9,7 @@ import { canAccess } from "@/lib/permissions";
 import { tatState } from "@/lib/rules";
 import { requireModule } from "@/server/auth/dal";
 import { customerTypeOptions, readSP } from "@/server/common";
-import { delayReasonLabel, tatSections } from "@/server/modules/tat";
+import { delayReasonLabel, TAT_AUTOFILL, tatSections } from "@/server/modules/tat";
 import { updateTatAction } from "@/server/modules/tat.actions";
 import { ensureVisible, nameMaps } from "@/server/scope";
 import { getStore } from "@/server/store";
@@ -90,6 +90,7 @@ export default async function TatRecordPage({ params, searchParams }: { params: 
                   defaults={{ ...valuesFrom(tatSections, t), branchId: t.branchId }}
                   action={updateTatAction.bind(null, t.id)}
                   submitLabel="Save TAT"
+                  autofill={TAT_AUTOFILL}
                 />
               </Card>
             ),

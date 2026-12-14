@@ -1,5 +1,6 @@
 "use server";
 
+import { masterVehicleId } from "./vehicleChecks";
 import { randomUUID } from "node:crypto";
 import { redirect } from "next/navigation";
 import type { ActionState } from "@/lib/action-state";
@@ -164,7 +165,7 @@ export async function createMotorChassisAction(_prev: ActionState, formData: For
     if (Object.keys(e).length) return fail(e);
     const { dealer, branch } = await writeScope(user, formData);
     await assertCustomerType(branch.id, d.customerType);
-    const c = await getStore().create("motorChassis", { dealerId: dealer.id, branchId: branch.id, ...d });
+    const c = await getStore().create("motorChassis", { dealerId: dealer.id, branchId: branch.id, ...d, masterVehicleId: await masterVehicleId(d.frameNo, dealer.id, branch.id) });
     id = c.id;
     await audit(user, "create", "motor/chassis case", c.id, `${d.replacementType} case ${d.frameNo}: ${d.complaintReason}`, { dealerId: dealer.id, branchId: branch.id });
     return { ok: true };
@@ -183,7 +184,8 @@ export async function updateMotorChassisAction(id: string, _prev: ActionState, f
     const e = caseChecks(d);
     if (Object.keys(e).length) return fail(e);
     if (d.customerType !== c.customerType) await assertCustomerType(c.branchId, d.customerType);
-    await getStore().update("motorChassis", id, d);
+    const relink = d.frameNo !== c.frameNo || !c.masterVehicleId ? { masterVehicleId: await masterVehicleId(d.frameNo, c.dealerId, c.branchId) } : {};
+    await getStore().update("motorChassis", id, { ...d, ...relink });
     await audit(user, d.status !== c.status ? "status" : "update", "motor/chassis case", id, `${c.frameNo}: ${changedFields(c, d)}`, { dealerId: c.dealerId, branchId: c.branchId });
     return { ok: true, message: "Case saved." };
   });

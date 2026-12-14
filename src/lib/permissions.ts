@@ -252,6 +252,7 @@ export const NAV: NavGroup[] = [
     items: [
       { href: "/job-cards", label: "Job Cards / Inflow", module: "jobCards", icon: "clipboard" },
       { href: "/service-inflow", label: "Inflow vs Delivered", module: "jobCards", icon: "chart" },
+      { href: "/service-history", label: "Vehicle Service History", module: "jobCards", icon: "history" },
       { href: "/psf", label: "PSF / NPS", module: "psf", icon: "phone" },
       { href: "/tat", label: "TAT Management", module: "tat", icon: "clock" },
       { href: "/service-tracker", label: "Service Tracker", module: "serviceTracker", icon: "wrench" },
@@ -395,6 +396,8 @@ const AUDIT_ENTITY_MODULES: Record<string, ModuleKey[]> = {
   "email settings": ["emailFollowups"],
   "follow-up email": ["emailFollowups"],
   "email sender": ["adminSetup"],
+  "vehicle lookup": ["adminSetup"],
+  "vehicle lookup conflict": ["adminSetup"],
 };
 
 /** Whether a user may see an audit entry in an activity feed (scope is checked separately). */

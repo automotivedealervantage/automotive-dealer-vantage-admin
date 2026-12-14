@@ -4,6 +4,7 @@ import { redirect } from "next/navigation";
 import type { ActionState } from "@/lib/action-state";
 import { num, type FormValues } from "@/lib/forms";
 import { accidentAmounts, nextAccidentNumber, validateAccidentShares } from "@/lib/rules";
+import { masterVehicleId } from "./vehicleChecks";
 import { assertModule } from "@/server/auth/dal";
 import { audit, changedFields } from "@/server/audit";
 import { assertCustomerType, deleteRecords, fail, getOwned, guarded, parseForm, writeScope } from "@/server/common";
@@ -72,10 +73,11 @@ export async function createAccidentAction(_prev: ActionState, formData: FormDat
     if (Object.keys(e).length) return fail(e);
     const { dealer, branch } = await writeScope(user, formData);
     await assertCustomerType(branch.id, d.customerType);
+    const vehicleLink = await masterVehicleId(d.frameNo, dealer.id, branch.id);
     await getStore().transaction(async (tx) => {
       const existing = await tx.list("accidentClaims", { dealerId: dealer.id, branchId: branch.id });
       const claimNo = nextAccidentNumber(existing.map((a) => a.claimNo));
-      const claim = await tx.create("accidentClaims", { dealerId: dealer.id, branchId: branch.id, claimNo, ...d });
+      const claim = await tx.create("accidentClaims", { dealerId: dealer.id, branchId: branch.id, claimNo, ...d, masterVehicleId: vehicleLink });
       id = claim.id;
       await audit(user, "create", "accident claim", claim.id, `${claimNo} for ${d.registrationNo} (${d.customerName})`, { dealerId: dealer.id, branchId: branch.id }, tx);
     });
@@ -95,7 +97,8 @@ export async function updateAccidentAction(id: string, _prev: ActionState, formD
     const e = checks(d);
     if (Object.keys(e).length) return fail(e);
     if (d.customerType !== claim.customerType) await assertCustomerType(claim.branchId, d.customerType);
-    await getStore().update("accidentClaims", id, d);
+    const relink = d.frameNo !== claim.frameNo || !claim.masterVehicleId ? { masterVehicleId: await masterVehicleId(d.frameNo, claim.dealerId, claim.branchId) } : {};
+    await getStore().update("accidentClaims", id, { ...d, ...relink });
     await audit(user, "update", "accident claim", id, `${claim.claimNo}: ${changedFields(claim, d)}`, { dealerId: claim.dealerId, branchId: claim.branchId });
     return { ok: true, message: "Accident claim saved." };
   });

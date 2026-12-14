@@ -64,6 +64,31 @@ export async function vehiclesAnywhere(chassisInput: string, engineInput = ""): 
 }
 
 /**
+ * The one Vehicle Master record behind a frame number, across every dealer
+ * (Global Vehicle Lookup). The user's own dealer comes first (its branch
+ * first); otherwise the only record, or the only SOLD one. Two or more
+ * records of other dealers that cannot be told apart are a conflict: none is
+ * chosen, Super Admin resolves it.
+ */
+export async function sourceVehicle(frameInput: string, ownDealerId: string, preferBranchId = ""): Promise<{ vehicle: Vehicle | null; own: boolean; conflict: Vehicle[] }> {
+  const frame = normalizeFrame(frameInput);
+  if (!frame) return { vehicle: null, own: false, conflict: [] };
+  const all = (await vehiclesAnywhere(frame)).filter((v) => normalizeFrame(v.chassisNo) === frame);
+  const own = all.filter((v) => v.dealerId === ownDealerId);
+  if (own.length) return { vehicle: own.find((v) => v.branchId === preferBranchId) ?? own.find((v) => v.status === "SOLD") ?? own[0], own: true, conflict: [] };
+  if (all.length === 1) return { vehicle: all[0], own: false, conflict: [] };
+  const sold = all.filter((v) => v.status === "SOLD");
+  if (sold.length === 1) return { vehicle: sold[0], own: false, conflict: [] };
+  return { vehicle: null, own: false, conflict: all };
+}
+
+/** Source Vehicle Master id to keep on a job card / accident / motor & chassis / TAT record ("" when none or unclear). */
+export async function masterVehicleId(frameInput: string, dealerId: string, branchId = ""): Promise<string> {
+  if (!normalizeFrame(frameInput)) return "";
+  return (await sourceVehicle(frameInput, dealerId, branchId)).vehicle?.id ?? "";
+}
+
+/**
  * Pop-up when the vehicle is already in the DMS of another dealer (PDI, stock,
  * sold or sold to another dealer): a vehicle can be taken in PDI by one dealer only.
  * Vehicles of the user's own dealer are left to the normal duplicate check.

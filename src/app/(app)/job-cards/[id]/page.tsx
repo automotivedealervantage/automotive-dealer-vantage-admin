@@ -61,6 +61,11 @@ export default async function JobCardPage({ params, searchParams }: { params: Pr
                   </ButtonLink>
                 )
               ))}
+            {j.frameNo && (
+              <ButtonLink href={`/service-history?frame=${encodeURIComponent(j.frameNo)}`} icon="history">
+                Service history
+              </ButtonLink>
+            )}
             {editable && (
               <ButtonLink href={`/job-cards/${j.id}/edit`} icon="edit" variant="primary">
                 Modify
