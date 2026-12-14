@@ -1,5 +1,6 @@
 import "server-only";
 import { createCipheriv, createDecipheriv, createHash, randomBytes } from "node:crypto";
+import { RuleError } from "@/server/common";
 
 /**
  * Dealer SMTP passwords are encrypted at rest with AES-256-GCM. The key comes
@@ -12,7 +13,8 @@ function key(): Buffer {
   return createHash("sha256").update(raw).digest();
 }
 
-export class MailKeyError extends Error {
+/** A RuleError, so every form shows this message instead of a generic error. */
+export class MailKeyError extends RuleError {
   constructor() {
     super("Email sending is not set up on the server (EMAIL_SECRET_KEY is missing). Add it to the environment settings, then try again.");
   }

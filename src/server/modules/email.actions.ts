@@ -83,6 +83,11 @@ export async function saveSenderAction(dealerId: string, _prev: ActionState, for
     const port = Number(v.port);
     if (!Number.isInteger(port) || port < 1 || port > 65535) return { error: "Please correct the highlighted fields.", fieldErrors: { port: "Enter a port between 1 and 65535." } };
     if (!/^[A-Za-z0-9.-]{3,253}$/.test(v.host)) return { error: "Please correct the highlighted fields.", fieldErrors: { host: "Enter the SMTP host name, e.g. smtp.example.com." } };
+    // the two standard ports only work with their own encryption mode
+    if (port === 587 && v.encryption === "SSL/TLS")
+      return { error: "Port 587 needs STARTTLS. Choose Encryption: STARTTLS, or use port 465 for SSL/TLS.", fieldErrors: { encryption: "Port 587 uses STARTTLS.", port: "Use 465 for SSL/TLS." } };
+    if (port === 465 && v.encryption === "STARTTLS")
+      return { error: "Port 465 needs SSL/TLS. Choose Encryption: SSL/TLS, or use port 587 for STARTTLS.", fieldErrors: { encryption: "Port 465 uses SSL/TLS.", port: "Use 587 for STARTTLS." } };
     const password = String(formData.get("password") ?? "");
     if (!sender?.passwordEnc && !password) return { error: "Please correct the highlighted fields.", fieldErrors: { password: "Enter the SMTP password or app password." } };
     const store = getStore();
