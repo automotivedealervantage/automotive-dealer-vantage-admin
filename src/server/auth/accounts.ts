@@ -40,6 +40,31 @@ export async function findAccount(loginType: LoginType, rawId: string): Promise<
   return { kind: "BRANCH", credential, branch, dealer };
 }
 
+/**
+ * The account behind an ID even when its dealer / branch (or Super Admin) is
+ * switched off, with what is inactive. Used only after the password is
+ * checked, to tell the user why they cannot log in.
+ */
+export async function findInactiveAccount(loginType: LoginType, rawId: string): Promise<{ account: Account; inactive: "dealer" | "branch" | "user" } | null> {
+  if (!roleAllowedHere(loginType)) return null;
+  const id = normalizeCode(rawId);
+  if (!id || !validRootId(id)) return null;
+  const store = getStore();
+  const credential = await store.get("credentials", id);
+  if (!credential || credential.role !== loginType) return null;
+  if (credential.role === "SUPER_ADMIN") {
+    const admin = await store.get("superAdmins", credential.accountId);
+    return admin && !admin.active ? { account: { kind: "SUPER_ADMIN", credential, admin }, inactive: "user" } : null;
+  }
+  const dealer = await store.get("dealers", credential.dealerId);
+  if (!dealer) return null;
+  if (credential.role === "DEALER") return dealer.active ? null : { account: { kind: "DEALER", credential, dealer }, inactive: "dealer" };
+  const branch = await store.get("branches", credential.branchId);
+  if (!branch || branch.dealerId !== dealer.id) return null;
+  if (dealer.active && branch.active) return null;
+  return { account: { kind: "BRANCH", credential, branch, dealer }, inactive: dealer.active ? "branch" : "dealer" };
+}
+
 function departmentKey(department: Department | null): "sales" | "service" | "admin" | null {
   if (department === "SALES") return "sales";
   if (department === "SERVICE") return "service";

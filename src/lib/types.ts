@@ -46,6 +46,8 @@ export interface Dealer extends BaseRecord {
   city?: string;
   mobile: string;
   active: boolean;
+  /** why Super Admin switched it off (shown on the login pop-up) */
+  inactiveReason?: string;
 }
 
 /** Branch profile (stored under its dealer). Its login passwords live in `credentials/{code}`. */
@@ -55,6 +57,8 @@ export interface Branch extends BaseRecord {
   name: string;
   mobile: string;
   active: boolean;
+  /** why Super Admin switched it off (shown on the login pop-up) */
+  inactiveReason?: string;
   /** weekly off, GPS / QR verification and branch permissions for employee attendance */
   attendance?: BranchAttendanceSettings;
   /**

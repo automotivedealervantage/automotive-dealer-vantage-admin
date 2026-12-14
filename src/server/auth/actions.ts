@@ -11,7 +11,7 @@ import { audit } from "@/server/audit";
 import { getStore } from "@/server/store";
 import { isQuotaError, QUOTA_MESSAGE } from "@/server/store/quota";
 import { APP_ROLES } from "@/lib/app";
-import { findAccount, mobileFor, passwordHashFor, sessionUserFor, setPasswordFor, type Account, type LoginType } from "./accounts";
+import { findAccount, findInactiveAccount, mobileFor, passwordHashFor, sessionUserFor, setPasswordFor, type Account, type LoginType } from "./accounts";
 import { getSessionUser } from "./dal";
 import { findManager, managerSessionUser } from "./manager";
 import { hashPassword, passwordProblem, verifyPassword } from "./password";
@@ -73,6 +73,24 @@ export async function loginAction(prev: ActionState, formData: FormData): Promis
   }
 }
 
+const INACTIVE_MESSAGE = "This user is inactive. Please contact the ADV-DMS Super Admin.";
+
+/** Pop-up for a correct ID and password whose dealer / branch is switched off. */
+function inactiveState(username: string, inactive: "dealer" | "branch" | "user", name: string, reason = ""): ActionState {
+  return {
+    error: INACTIVE_MESSAGE,
+    popup: {
+      title: "User inactive",
+      message: `${INACTIVE_MESSAGE} Super Admin can activate it again and reset the password if needed.`,
+      rows: [
+        { label: "Login ID", value: normalizeCode(username) },
+        { label: inactive === "branch" ? "Branch" : inactive === "dealer" ? "Dealer" : "User", value: `${name || "—"} (inactive)` },
+        { label: "Reason", value: reason || "Not given" },
+      ],
+    },
+  };
+}
+
 async function login(_prev: ActionState, formData: FormData): Promise<ActionState> {
   const parsed = loginSchema.safeParse({
     loginType: formData.get("loginType"),
@@ -108,6 +126,16 @@ async function login(_prev: ActionState, formData: FormData): Promise<ActionStat
     return { error: `${department?.charAt(0)}${department?.slice(1).toLowerCase()} password is not configured for this ID. Contact Super Admin.` };
   }
   const valid = await verifyPassword(password, hash);
+  if (!account) {
+    // inactive dealer / branch: told only after the right password (no account probing)
+    const off = await findInactiveAccount(loginType, username).catch(() => null);
+    if (off && (await verifyPassword(password, passwordHashFor(off.account, department)))) {
+      await clearGuard(key);
+      const a = off.account;
+      const owner = a.kind === "SUPER_ADMIN" ? null : a.kind === "BRANCH" && off.inactive === "branch" ? a.branch : a.dealer;
+      return inactiveState(username, off.inactive, owner?.name ?? "Super Admin", owner?.inactiveReason ?? "");
+    }
+  }
   if (!account || !valid) {
     const { attempts, locked } = await recordFailure(key);
     if (locked) return { error: "4 incorrect attempts. Account locked for 15 minutes. Use Forgot Password / OTP Reset." };
@@ -137,6 +165,14 @@ async function managerLogin(loginType: LoginType, username: string, branchId: st
   const account = await findAccount(loginType, username).catch(() => null);
   const match = account ? await findManager(account, branchId, loginId) : null;
   const valid = await verifyPassword(password, match?.login.passwordHash ?? null);
+  if (!account) {
+    // dealer switched off: say so once the manager's own ID and password are right
+    const off = await findInactiveAccount(loginType, username).catch(() => null);
+    if (off?.inactive === "dealer" && off.account.kind !== "SUPER_ADMIN") {
+      const login = await getStore().get("employeeLogins", normalizeCode(loginId));
+      if (login?.dealerId === off.account.dealer.id && (await verifyPassword(password, login.passwordHash ?? null))) return inactiveState(username, "dealer", off.account.dealer.name, off.account.dealer.inactiveReason ?? "");
+    }
+  }
   if (!match || !valid) {
     const { attempts, locked } = await recordFailure(key);
     if (locked) return { error: "4 incorrect attempts. Account locked for 15 minutes. Ask your dealer admin to reset your password." };
@@ -289,7 +325,7 @@ export async function resetPasswordAction(_prev: ActionState, formData: FormData
   const [loginType, username, dept] = reset.identity.split(":") as [LoginType, string, string];
   const department = dept === "-" ? null : (dept as Department);
   const account = await findAccount(loginType, username);
-  if (!account) return { error: "Account is no longer active. Contact Super Admin." };
+  if (!account) return { error: INACTIVE_MESSAGE };
 
   await setPasswordFor(account, department, await hashPassword(password));
   await store.update("passwordResets", reset.id, { used: true });

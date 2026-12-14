@@ -39,6 +39,7 @@ export default async function DealerPage({ params, searchParams }: { params: Pro
                       { label: "Dealer ID", value: dealer.code },
                       { label: "City", value: dealer.city ?? "" },
                       { label: "Status", value: dealer.active ? "Active" : "Inactive", type: "badge" },
+                      ...(dealer.active ? [] : [{ label: "Inactive reason", value: dealer.inactiveReason }]),
                       { label: "Created", value: dealer.createdAt, type: "timestamp" },
                       { label: "Last updated", value: dealer.updatedAt, type: "timestamp" },
                     ]}

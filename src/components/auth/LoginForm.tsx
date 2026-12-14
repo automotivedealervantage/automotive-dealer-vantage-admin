@@ -7,6 +7,7 @@ import { APP_ROLES } from "@/lib/app";
 import { employeeLogin } from "@/lib/employeeLogin";
 import { loginAction, loginBranches, lookupIdentity } from "@/server/auth/actions";
 import { Icon } from "../Icon";
+import { InfoPopup } from "../InfoPopup";
 
 type LoginType = "SUPER_ADMIN" | "DEALER" | "BRANCH";
 
@@ -80,6 +81,8 @@ export function LoginForm({ notice, initialRole }: { notice?: { kind: "success" 
 
   const type = TYPES.find((t) => t.value === loginType)!;
   const state = employeeRole && role === "EMPLOYEE" ? employeeState : dmsState;
+  // pop-up (e.g. inactive dealer) shown once per answer of the server
+  const [closedPopup, setClosedPopup] = useState<ActionState | null>(null);
   const loginIdLabel = role === "EMPLOYEE" ? "Employee Code / Employee ID" : "Manager User ID (your Employee ID)";
 
   return (
@@ -95,6 +98,7 @@ export function LoginForm({ notice, initialRole }: { notice?: { kind: "success" 
         } else startTransition(() => formAction(fd));
       }}
     >
+      {state.popup && closedPopup !== state && <InfoPopup popup={state.popup} onClose={() => setClosedPopup(state)} />}
       {notice && !state.error && <div className={`notice notice-${notice.kind}`}>{notice.text}</div>}
       {state.error && (
         <div className="notice notice-error" role="alert">

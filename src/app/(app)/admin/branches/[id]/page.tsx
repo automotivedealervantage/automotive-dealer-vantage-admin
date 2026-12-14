@@ -40,6 +40,7 @@ export default async function BranchPage({ params, searchParams }: { params: Pro
                       { label: "Branch ID", value: branch.code },
                       { label: "Dealer", value: dealer ? <Link href={`/admin/dealers/${dealer.id}`}>{dealer.name}</Link> : "—" },
                       { label: "Status", value: branch.active ? "Active" : "Inactive", type: "badge" },
+                      ...(branch.active ? [] : [{ label: "Inactive reason", value: branch.inactiveReason }]),
                       { label: "Dealer status", value: dealer?.active ? "Active" : "Inactive", type: "badge" },
                       { label: "Created", value: branch.createdAt, type: "timestamp" },
                     ]}

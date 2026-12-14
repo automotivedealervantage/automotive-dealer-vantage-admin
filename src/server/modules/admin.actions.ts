@@ -87,14 +87,16 @@ export async function updateDealerAction(id: string, _prev: ActionState, formDat
     const credential = await credentialOf(dealer.code);
     const pw = await passwordsFrom(v, credential?.passwords);
     if ("state" in pw) return pw.state;
-    const patch = { name: v.name, city: v.city.trim(), mobile: v.mobile, active: v.active === "Active" };
+    const patch = { name: v.name, city: v.city.trim(), mobile: v.mobile, active: v.active === "Active", inactiveReason: v.active === "Active" ? "" : v.inactiveReason };
     await store.transaction(async (tx) => {
       await tx.update("dealers", id, patch);
       if (credential) await tx.update("credentials", credential.id, { passwords: pw.passwords });
       else await tx.create("credentials", { id: normalizeCode(dealer.code), role: "DEALER", accountId: id, dealerId: id, branchId: "", passwords: pw.passwords, passwordHash: null });
     });
-    const summary = [changedFields(dealer, { name: patch.name, city: patch.city, mobile: patch.mobile, active: patch.active }), pw.changed.length ? `Password changed: ${pw.changed.join(", ")}` : ""].filter(Boolean).join("; ");
+    const summary = [changedFields(dealer, { name: patch.name, city: patch.city, mobile: patch.mobile, active: patch.active, inactiveReason: patch.inactiveReason }), pw.changed.length ? `Password changed: ${pw.changed.join(", ")}` : ""].filter(Boolean).join("; ");
     await audit(user, "update", "dealer", id, `${dealer.code}: ${summary}`, { dealerId: id, branchId: "" });
+    // activated again or password reset: the login lock of this ID is lifted
+    if ((patch.active && !dealer.active) || pw.changed.length) await clearLoginLock("DEALER", dealer.code);
     return { ok: true, message: patch.active ? "Dealer saved." : "Dealer saved. It is inactive: its users can no longer log in." };
   });
 }
@@ -162,14 +164,15 @@ export async function updateBranchAction(id: string, _prev: ActionState, formDat
     const credential = await credentialOf(branch.code);
     const pw = await passwordsFrom(v, credential?.passwords);
     if ("state" in pw) return pw.state;
-    const patch = { name: v.name, mobile: v.mobile, active: v.active === "Active", ...codes };
+    const patch = { name: v.name, mobile: v.mobile, active: v.active === "Active", inactiveReason: v.active === "Active" ? "" : v.inactiveReason, ...codes };
     await store.transaction(async (tx) => {
       await tx.update("branches", id, patch);
       if (credential) await tx.update("credentials", credential.id, { passwords: pw.passwords });
       else await tx.create("credentials", { id: normalizeCode(branch.code), role: "BRANCH", accountId: id, dealerId: branch.dealerId, branchId: id, passwords: pw.passwords, passwordHash: null });
     });
-    const summary = [changedFields(branch, { name: patch.name, mobile: patch.mobile, active: patch.active, sourceDealerId: patch.sourceDealerId, sourceBranchId: patch.sourceBranchId }), pw.changed.length ? `Password changed: ${pw.changed.join(", ")}` : ""].filter(Boolean).join("; ");
+    const summary = [changedFields(branch, { name: patch.name, mobile: patch.mobile, active: patch.active, inactiveReason: patch.inactiveReason, sourceDealerId: patch.sourceDealerId, sourceBranchId: patch.sourceBranchId }), pw.changed.length ? `Password changed: ${pw.changed.join(", ")}` : ""].filter(Boolean).join("; ");
     await audit(user, "update", "branch", id, `${branch.code}: ${summary}`, { dealerId: branch.dealerId, branchId: id });
+    if ((patch.active && !branch.active) || pw.changed.length) await clearLoginLock("BRANCH", branch.code);
     return { ok: true, message: "Branch saved." };
   });
 }
@@ -340,4 +343,11 @@ export async function deleteDealersAction(ids: string[]): Promise<ActionState> {
     }
     return summary(done, "dealer(s) deleted", blocked);
   });
+}
+
+/** Lifts the "4 wrong attempts" lock of a login ID (same key as the login screen). */
+async function clearLoginLock(loginType: "DEALER" | "BRANCH", code: string) {
+  const store = getStore();
+  const key = `${loginType}:${code.trim().toUpperCase()}`;
+  if (await store.get("loginGuards", key)) await store.update("loginGuards", key, { failedAttempts: 0, lockedUntil: null });
 }

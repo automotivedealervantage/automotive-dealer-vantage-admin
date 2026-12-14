@@ -31,7 +31,7 @@ export function dealerSections(edit: boolean): FormSection[] {
         { name: "name", label: "Dealer name", required: true, maxLength: 120 },
         { name: "city", label: "City", required: true, maxLength: 80, hint: "Shown when another dealer types this Dealer ID as purchase / receiving dealer code." },
         { name: "mobile", label: "Registered mobile (for OTP reset)", type: "mobile", required: true },
-        ...(edit ? [{ name: "active", label: "Status", type: "select" as const, options: ["Active", "Inactive"], required: true, hint: "Inactive dealers and all their branches cannot log in." }] : []),
+        ...(edit ? [{ name: "active", label: "Status", type: "select" as const, options: ["Active", "Inactive"], required: true, hint: "Inactive dealers and all their branches cannot log in." }, { name: "inactiveReason", label: "Inactive reason", type: "textarea" as const, maxLength: 300, showIf: { field: "active", in: ["Inactive"] }, requiredIf: { field: "active", in: ["Inactive"] }, hint: "Shown to its users when they try to log in." }] : []),
       ],
     },
     passwordSection(edit),
@@ -46,7 +46,7 @@ export function branchSections(edit: boolean): FormSection[] {
         { name: "code", label: "Branch ID (login ID)", required: true, uppercase: true, maxLength: 30, readOnly: edit, hint: edit ? "Login ID cannot be changed." : "Letters, numbers and - only." },
         { name: "name", label: "Branch name", required: true, maxLength: 120 },
         { name: "mobile", label: "Registered mobile (for OTP reset)", type: "mobile", required: true },
-        ...(edit ? [{ name: "active", label: "Status", type: "select" as const, options: ["Active", "Inactive"], required: true }] : []),
+        ...(edit ? [{ name: "active", label: "Status", type: "select" as const, options: ["Active", "Inactive"], required: true }, { name: "inactiveReason", label: "Inactive reason", type: "textarea" as const, maxLength: 300, showIf: { field: "active", in: ["Inactive"] }, requiredIf: { field: "active", in: ["Inactive"] }, hint: "Shown to its users when they try to log in." }] : []),
       ],
     },
     {
