@@ -4,6 +4,7 @@ import { FilterBar, queryString } from "@/components/FilterBar";
 import { SectionTabs } from "@/components/SectionTabs";
 import { ButtonLink, Card, Notice, PageHeader } from "@/components/ui";
 import { GroupTable, Kpis, MonthTable, ReportCharts, SourceStatus } from "@/components/wpr/ReportView";
+import { ServiceReportView } from "@/components/wpr/ServiceReportView";
 import { todayIST } from "@/lib/dates";
 import { formatDate } from "@/lib/dates";
 import { fyLabel, fyOptions, monthLabel, monthOf, MONTH_FILTER_OPTIONS } from "@/lib/wpr";
@@ -11,6 +12,7 @@ import { requireModule } from "@/server/auth/dal";
 import { formScope, readSP } from "@/server/common";
 import { nameMaps } from "@/server/scope";
 import { buildReport, readWprFilters } from "@/server/wpr/report";
+import { buildServiceReport, serviceReportMonth } from "@/server/wpr/serviceReport";
 
 export const metadata: Metadata = { title: "Workshop Performance Report" };
 
@@ -18,7 +20,8 @@ export default async function WorkshopReportPage({ searchParams }: { searchParam
   const user = await requireModule("workshopReport");
   const sp = await readSP(searchParams);
   const filters = readWprFilters(sp);
-  const [report, scope, names] = await Promise.all([buildReport(user, filters), formScope(user), nameMaps()]);
+  const serviceMonth = serviceReportMonth(filters.fy, filters.month);
+  const [report, scope, names, service] = await Promise.all([buildReport(user, filters), formScope(user), nameMaps(), buildServiceReport(user, { dealer: sp.dealer, branch: sp.branch }, serviceMonth)]);
   const scopeQuery = { dealer: sp.dealer, branch: sp.branch, fy: filters.fy };
   const printMonth = filters.month ?? (report.months.includes(monthOf(todayIST())) ? monthOf(todayIST()) : report.months[0]);
   const periodLabel = filters.month ? monthLabel(filters.month, true) : fyLabel(filters.fy);
@@ -90,6 +93,19 @@ export default async function WorkshopReportPage({ searchParams }: { searchParam
               >
                 <MonthTable report={report} />
               </Card>
+                    </div>
+                  ),
+                },
+                {
+                  key: "service",
+                  label: `Service report (${monthLabel(serviceMonth)})`,
+                  content: (
+                    <div className="stack">
+                      <Notice kind="info">
+                        Monthly service report in the style of the TVS DMS report S401, for {monthLabel(serviceMonth, true)}
+                        {filters.month ? "" : " (choose a month in the filter to see another one)"}. Built from this DMS: vehicles, job cards, Service Tracker, invoice imports, claims and PSF.
+                      </Notice>
+                      <ServiceReportView r={service} />
                     </div>
                   ),
                 },

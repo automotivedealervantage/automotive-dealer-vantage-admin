@@ -2,12 +2,14 @@ import type { Metadata } from "next";
 import { queryString } from "@/components/FilterBar";
 import { GroupTable, Kpis, MonthTable, ReportCharts, SourceStatus } from "@/components/wpr/ReportView";
 import { PrintToolbar } from "@/components/wpr/PrintToolbar";
+import { ServiceReportView } from "@/components/wpr/ServiceReportView";
 import { formatTimestamp } from "@/lib/dates";
 import { fyLabel, monthLabel } from "@/lib/wpr";
 import { requireModule } from "@/server/auth/dal";
 import { readSP } from "@/server/common";
 import { nameMaps } from "@/server/scope";
 import { buildReport, readWprFilters } from "@/server/wpr/report";
+import { buildServiceReport } from "@/server/wpr/serviceReport";
 
 export const metadata: Metadata = { title: "Workshop Performance Report (PDF)" };
 
@@ -20,7 +22,8 @@ export default async function WorkshopReportPrint({ searchParams }: { searchPara
   const user = await requireModule("workshopReport");
   const sp = await readSP(searchParams);
   const filters = readWprFilters(sp);
-  const [report, names] = await Promise.all([buildReport(user, filters), nameMaps()]);
+  // the monthly PDF also carries the S401-style service report of that month
+  const [report, names, service] = await Promise.all([buildReport(user, filters), nameMaps(), filters.month ? buildServiceReport(user, { dealer: sp.dealer, branch: sp.branch }, filters.month) : Promise.resolve(null)]);
   const dealer = report.scope.dealerId ? names.dealer.get(report.scope.dealerId) : "All dealers";
   const branch = report.scope.branchId ? names.branch.get(report.scope.branchId) : "All branches";
   const period = filters.month ? `${monthLabel(filters.month, true)} (${fyLabel(filters.fy)})` : `${fyLabel(filters.fy)} (April–March)`;
@@ -61,6 +64,14 @@ export default async function WorkshopReportPrint({ searchParams }: { searchPara
         <h2>Charts</h2>
         <ReportCharts report={report} />
       </section>
+      {service && filters.month && (
+        <>
+          <section className="print-section print-break">
+            <h2>Monthly service report, {monthLabel(filters.month, true)} (S401 style)</h2>
+          </section>
+          <ServiceReportView r={service} print />
+        </>
+      )}
       <section className="print-section">
         <h2>Source status</h2>
         <SourceStatus report={report} />

@@ -3151,3 +3151,9 @@ table.table {
 .email-frame-tall {
   max-height: none;
 }
+
+/* total row of a report table */
+.table tr.row-total td {
+  font-weight: 600;
+  background: #f4f6f9;
+}
