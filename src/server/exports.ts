@@ -8,6 +8,7 @@ import { auditColumns, branchColumns, dealerColumns, listAudit, listBranches, li
 import { alertColumns, listAlerts } from "./modules/alerts";
 import { CLAIM_KINDS, claimColumns, listClaims } from "./modules/claims";
 import { emailLogColumns, listEmailLogs } from "./modules/email";
+import { listPsf, psfColumns } from "./modules/psf";
 import { jobCardColumns, listJobCards } from "./modules/jobCards";
 import { buildInflowReport, inflowDetailColumns, inflowSummaryColumns, inflowSummaryExportRows } from "./modules/serviceInflow";
 import { creditBillColumns, listCreditBills, listMotorChassis, motorChassisColumns } from "./modules/finance";
@@ -58,4 +59,5 @@ export const EXPORTS: Record<string, ExportDef> = {
   support: { module: "support", title: "Support tickets", columns: ticketColumns, rows: async (u, sp) => (await listTickets(u, sp)).rows },
   alerts: { module: "alerts", title: "Follow-ups", columns: alertColumns, rows: async (u, sp) => (await listAlerts(u, sp)).rows },
   "email-logs": { module: "emailFollowups", title: "Follow-up emails", columns: emailLogColumns, rows: (u, sp) => listEmailLogs(u, sp) },
+  psf: { module: "psf", title: "PSF NPS", columns: psfColumns, rows: async (u, sp) => (await listPsf(u, sp)).rows },
 };

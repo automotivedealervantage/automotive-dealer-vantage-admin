@@ -78,6 +78,7 @@ export type ModuleKey =
   | "reports"
   | "reportOtherClaims"
   | "jobCards"
+  | "psf"
   | "employees"
   | "workshopReport"
   | "attendance"
@@ -101,6 +102,7 @@ const SALES_MODULES: ModuleKey[] = [
 const SERVICE_MODULES: ModuleKey[] = [
   "dashboard",
   "jobCards",
+  "psf",
   "employees",
   "workshopReport",
   "warranty",
@@ -250,6 +252,7 @@ export const NAV: NavGroup[] = [
     items: [
       { href: "/job-cards", label: "Job Cards / Inflow", module: "jobCards", icon: "clipboard" },
       { href: "/service-inflow", label: "Inflow vs Delivered", module: "jobCards", icon: "chart" },
+      { href: "/psf", label: "PSF / NPS", module: "psf", icon: "phone" },
       { href: "/tat", label: "TAT Management", module: "tat", icon: "clock" },
       { href: "/service-tracker", label: "Service Tracker", module: "serviceTracker", icon: "wrench" },
       { href: "/motor-chassis", label: "Motor & Chassis", module: "motorChassis", icon: "gear" },
@@ -371,6 +374,7 @@ const AUDIT_ENTITY_MODULES: Record<string, ModuleKey[]> = {
   "accident claim": ["accident"],
   tat: ["tat"],
   "job card": ["jobCards"],
+  psf: ["psf"],
   employee: ["employees"],
   "employee login": ["attendanceManage"],
   attendance: ["attendance"],

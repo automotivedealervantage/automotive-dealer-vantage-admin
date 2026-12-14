@@ -7,6 +7,7 @@ import type { Branch, CounterInvoice, ImportBatch, ImportSource, InvoiceRevision
 import { fyOf, JOB_CARD_STATUSES, monthOf, normalizeJobType, PARTS_MARGIN } from "@/lib/wpr";
 import { IMPORT_SPECS, TAX_HEADING, type ImportIssue, type ImportPreviewLine, type ImportState } from "@/lib/wpr-import";
 import { audit } from "@/server/audit";
+import { syncPsf } from "@/server/modules/psf";
 import { userCanSee } from "@/server/scope";
 import { getStore } from "@/server/store";
 import { branchRecordId } from "@/server/store/paths";
@@ -664,6 +665,10 @@ function parseJobCards(table: SourceTable, branch: Branch, today: string): Parse
       const statusText = text(value(r, "status"), 30);
       const status = statusText ? JOB_CARD_STATUSES.find((s) => s.toLowerCase() === statusText.toLowerCase()) : "Open";
       if (!status) throw new RowError(`Status "${statusText}" is not one of: ${JOB_CARD_STATUSES.join(", ")}.`);
+      // closed date (used for PSF): only for a Closed job card
+      const closedDate = status === "Closed" ? parseDate(value(r, "closedDate"), "Closed Date", { required: false }) : "";
+      if (closedDate && closedDate > today) throw new RowError("Closed Date cannot be in the future.");
+      if (closedDate && closedDate < jobCardDate) throw new RowError("Closed Date cannot be before the Job Card Date.");
       let mobile = digits(text(value(r, "customerMobile"), 20));
       if (mobile.length === 12 && mobile.startsWith("91")) mobile = mobile.slice(2);
       if (mobile && !/^\d{10}$/.test(mobile)) {
@@ -688,7 +693,9 @@ function parseJobCards(table: SourceTable, branch: Branch, today: string): Parse
         serviceAdvisor: text(value(r, "serviceAdvisor"), 80),
         remarks: text(value(r, "remarks"), 500),
         source: "Upload",
+        ...(closedDate ? { closedDate } : {}),
       };
+      if (status === "Closed" && !closedDate && /Service$/.test(jobType)) issue(issues, r.row, jobCardNo, "warning", "Closed job card without a Closed Date: no PSF is made until the closed date is known.");
       byNo.set(jobCardNo, {
         collection: "jobCards",
         id: branchRecordId(branch.id, "jc", jobCardNo),
@@ -700,7 +707,7 @@ function parseJobCards(table: SourceTable, branch: Branch, today: string): Parse
         rows: [...(prev?.rows ?? []), r.row],
         lines: 1,
         flags: [],
-        compare: { jobCardDate, jobType, status, registrationNo: data.registrationNo, frameNo: data.frameNo, customerName: data.customerName, customerMobile: mobile, serviceAdvisor: data.serviceAdvisor, remarks: data.remarks },
+        compare: { jobCardDate, jobType, status, closedDate: closedDate || "", registrationNo: data.registrationNo, frameNo: data.frameNo, customerName: data.customerName, customerMobile: mobile, serviceAdvisor: data.serviceAdvisor, remarks: data.remarks },
         data,
         preview: [0, 0, 0],
       });
@@ -869,6 +876,7 @@ export async function commitImport(plan: Plan, user: SessionUser, fileName: stri
           if (!e) {
             const base = { ...p.data, id: p.id, batchId: batch.id };
             await tx.create(p.collection, (p.collection === "jobCards" ? base : { ...base, revisions: [] }) as never);
+            if (p.collection === "jobCards") await syncPsf(tx, base as unknown as JobCard, user.username);
             ins++;
           } else if (!comparable(p, e)) {
             const patch: Record<string, unknown> = { ...p.data, batchId: batch.id };
@@ -885,6 +893,7 @@ export async function commitImport(plan: Plan, user: SessionUser, fileName: stri
               patch.revisions = [...(inv.revisions ?? []), revision].slice(-20);
             }
             await tx.update(p.collection, p.id, patch as never);
+            if (p.collection === "jobCards") await syncPsf(tx, { ...(e as JobCard), ...patch } as JobCard, user.username);
             upd++;
           }
         }

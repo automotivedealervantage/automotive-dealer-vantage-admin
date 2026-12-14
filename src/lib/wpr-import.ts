@@ -161,6 +161,7 @@ export const IMPORT_SPECS: Record<ImportSource, ImportSpec> = {
       { key: "jobCardDate", label: "Job Card Date", required: true, aliases: ["JC Date", "Job Card Dt", "Date"] },
       { key: "jobType", label: "Job Type", required: true, aliases: ["Service Type", "Type of Service", "Job Card Type"] },
       { key: "status", label: "Status", aliases: ["Job Card Status", "JC Status"], note: "Blank = Open" },
+      { key: "closedDate", label: "Closed Date", aliases: ["Close Date", "JC Close Date", "Job Card Closed Date", "Closing Date"], note: "Closed job cards: the PSF month" },
       { key: "registrationNo", label: "Registration No", aliases: ["Reg No", "Vehicle No", "Registration Number"] },
       { key: "frameNo", label: "Frame No", aliases: ["Chassis No", "Frame Number", "VIN"] },
       { key: "customerName", label: "Customer Name", aliases: ["Customer", "Cust Name"] },

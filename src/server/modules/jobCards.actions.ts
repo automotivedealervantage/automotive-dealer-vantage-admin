@@ -15,6 +15,7 @@ import { getStore, type DataStore } from "@/server/store";
 import { branchRecordId } from "@/server/store/paths";
 import { pickEmployee } from "./employees";
 import { jobCardEditable, jobCardSections, jobCardSeriesId } from "./jobCards";
+import { psfIdFor, syncPsf } from "./psf";
 import { freeServiceError, freeServicesDone, jobCardsAnywhere, openJobCardPopup } from "./vehicleChecks";
 
 /**
@@ -203,6 +204,7 @@ export async function createJobCardAction(_prev: ActionState, formData: FormData
       if (!n.ok) return n;
       const record = await tx.create("jobCards", { id: n.id, dealerId: dealer.id, branchId: branch.id, jobCardNo: n.jobCardNo, ...d, ...people.data, status, source: "Manual", batchId: "" });
       if (makeClaim) await tx.update("jobCards", record.id, { accidentClaimId: await createAccidentClaim(tx, user, record) });
+      await syncPsf(tx, record, user.username);
       const seriesId = jobCardSeriesId(branch.id);
       if (await tx.get("settings", seriesId)) await tx.update("settings", seriesId, { lastJobCardNo: n.jobCardNo, updatedBy: user.username });
       else await tx.create("settings", { id: seriesId, lastJobCardNo: n.jobCardNo, updatedBy: user.username });
@@ -246,6 +248,8 @@ export async function updateJobCardAction(id: string, _prev: ActionState, formDa
     await getStore().transaction(async (tx) => {
       const updated = await tx.update("jobCards", id, patch);
       if (makeClaim) await tx.update("jobCards", id, { accidentClaimId: await createAccidentClaim(tx, user, updated) });
+      // finally Closed Free / Paid Service job card: its one PSF is created (or kept in step) in the same save
+      await syncPsf(tx, updated, user.username);
       await audit(user, status !== j.status ? "status" : "update", "job card", id, `${j.jobCardNo}: ${changedFields(j, patch)}`, { dealerId: j.dealerId, branchId: j.branchId }, tx);
     });
     saved = makeClaim ? "acc" : "1";
@@ -270,7 +274,9 @@ export async function reopenJobCardAction(id: string, _prev: ActionState, formDa
     if (blocked) throw new RuleError(`Cannot reopen: ${blocked.error}`);
     const entry = { at: new Date().toISOString(), by: user.username, reason, closedDate: j.closedDate ?? "", invoiceNo: j.invoiceNo ?? "", invoiceDate: j.invoiceDate ?? "" };
     await getStore().transaction(async (tx) => {
-      await tx.update("jobCards", id, { status: "Job Complete", closedDate: "", invoiceNo: "", invoiceDate: "", reopenHistory: [...(j.reopenHistory ?? []), entry] });
+      const reopened = await tx.update("jobCards", id, { status: "Job Complete", closedDate: "", invoiceNo: "", invoiceDate: "", reopenHistory: [...(j.reopenHistory ?? []), entry] });
+      // its PSF (if any) is kept with the feedback, set aside until the job card is closed again
+      await syncPsf(tx, reopened, user.username);
       await audit(
         user,
         "status",
@@ -286,5 +292,9 @@ export async function reopenJobCardAction(id: string, _prev: ActionState, formDa
 }
 
 export async function deleteJobCardsAction(ids: string[]): Promise<ActionState> {
-  return deleteRecords("jobCards", ids, "job card", (j) => `${j.jobCardNo} (${j.jobType}, ${j.jobCardDate})`);
+  return deleteRecords("jobCards", ids, "job card", (j) => `${j.jobCardNo} (${j.jobType}, ${j.jobCardDate})`, async (j, tx) => {
+    // the PSF and its feedback are kept, set aside
+    const p = await tx.get("psf", psfIdFor(j));
+    if (p?.active) await tx.update("psf", p.id, { active: false, inactiveReason: "Job card deleted", history: [...p.history, { at: new Date().toISOString(), by: "system", changes: ["PSF set aside: job card deleted. Feedback is kept."] }].slice(-100) });
+  });
 }

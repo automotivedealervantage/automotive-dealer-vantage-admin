@@ -499,6 +499,42 @@ export interface EmailLog extends BaseRecord {
   resentFrom?: string;
 }
 
+/**
+ * PSF: Post Service Follow-up of a finally Closed Free / Paid Service job card.
+ * One per job card (its id is made from the job card id). The job card details
+ * are a snapshot for display; the job card itself is never changed.
+ */
+export interface PsfRecord extends ScopedRecord {
+  psfNo: string;
+  jobCardId: string;
+  jobCardNo: string;
+  jobCardDate: string;
+  /** job card Closed date (YYYY-MM-DD): decides the PSF month */
+  closedDate: string;
+  closedMonth: string;
+  customerName: string;
+  customerMobile: string;
+  registrationNo: string;
+  frameNo: string;
+  model: string;
+  jobType: string;
+  technician: string;
+  serviceAdvisor: string;
+  /** 0-10; null = not rated yet */
+  rating: number | null;
+  /** worked out on the server from the rating */
+  npsCategory: "Promoters" | "Passives" | "Detractors" | "";
+  complaint: string;
+  dealerVoice: string;
+  status: "Open" | "Closed";
+  /** false while the job card is reopened / no longer an eligible closed job card (the feedback is kept) */
+  active: boolean;
+  inactiveReason: string;
+  createdBy: string;
+  updatedBy: string;
+  history: { at: string; by: string; changes: string[] }[];
+}
+
 export interface AuditLog extends BaseRecord {
   actor: string;
   role: string;
@@ -966,6 +1002,7 @@ export interface CollectionMap {
   emailSettings: EmailSettings;
   emailLogs: EmailLog;
   mailSenders: MailSender;
+  psf: PsfRecord;
   auditLogs: AuditLog;
   jobCards: JobCard;
   employees: Employee;
