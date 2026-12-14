@@ -1,15 +1,16 @@
 import type { Metadata } from "next";
+import { ActionButton } from "@/components/ActionButton";
 import { Attachments } from "@/components/Attachments";
 import { EntityForm } from "@/components/EntityForm";
 import { SectionTabs } from "@/components/SectionTabs";
-import { Badge, Card, Details, PageHeader, SavedNotice } from "@/components/ui";
+import { Badge, Card, Details, Notice, PageHeader, SavedNotice } from "@/components/ui";
 import { formatTimestamp } from "@/lib/dates";
 import { valuesFrom } from "@/lib/forms";
-import { canRespondTicket } from "@/lib/permissions";
+import { canRaiseTicket, canRespondTicket } from "@/lib/permissions";
 import { requireModule } from "@/server/auth/dal";
 import { readSP } from "@/server/common";
-import { commentSections, responseSections } from "@/server/modules/support";
-import { commentTicketAction, respondTicketAction } from "@/server/modules/support.actions";
+import { commentSections, responseSections, ticketHours } from "@/server/modules/support";
+import { closeTicketAction, commentTicketAction, reopenTicketAction, respondTicketAction } from "@/server/modules/support.actions";
 import { ensureVisible, nameMaps } from "@/server/scope";
 import { cloudinaryReady } from "@/server/cloudinary";
 import { getStore } from "@/server/store";
@@ -25,6 +26,14 @@ export default async function TicketPage({ params, searchParams }: { params: Pro
   const [activity, names] = await Promise.all([store.list("ticketActivity", { ticketId: t.id }), nameMaps()]);
   const timeline = activity.sort((a, b) => a.createdAt.localeCompare(b.createdAt));
   const respond = canRespondTicket(user);
+  // closing is for the dealer / branch side only; anyone who sees the ticket can reopen a closed one
+  const closed = t.status === "Closed";
+  const time = ticketHours(t);
+  const statusAction = closed ? (
+    <ActionButton action={reopenTicketAction.bind(null, t.id)} label="Reopen ticket" icon="refresh" variant="primary" confirm="Reopen this ticket? It goes back to Open." />
+  ) : canRaiseTicket(user) ? (
+    <ActionButton action={closeTicketAction.bind(null, t.id)} label="Close ticket" icon="check" variant="success" confirm="Close this ticket? Do this when the issue is fixed. You can reopen it later." />
+  ) : null;
   return (
     <>
       <PageHeader
@@ -35,7 +44,9 @@ export default async function TicketPage({ params, searchParams }: { params: Pro
           </>
         }
         back={{ href: "/support", label: "Support" }}
+        actions={statusAction}
       />
+      {closed && <Notice kind="info">This ticket is closed. Reopen it to respond or add a message.</Notice>}
       <SavedNotice sp={sp} text="Ticket raised. Super Admin will respond here." />
       <SectionTabs
         tabs={[
@@ -52,6 +63,8 @@ export default async function TicketPage({ params, searchParams }: { params: Pro
                       { label: "Contact", value: `${t.contactPersonName} · ${t.contactMobile}` },
                       { label: "CC", value: t.ccEmails },
                       { label: "Resolved on", value: t.resolvedAt, type: "timestamp" },
+                      { label: "Closed on", value: t.closedAt, type: "timestamp" },
+                      { label: time.closed ? "Time taken (created to closed)" : "Open for", value: `${time.hours} hours` },
                       { label: "Email", value: t.emailStatus },
                     ]}
                   />
@@ -91,7 +104,7 @@ export default async function TicketPage({ params, searchParams }: { params: Pro
                     </ul>
                   </Card>
                   <div className="stack">
-                    {respond && (
+                    {respond && !closed && (
                       <Card title="Respond">
                         <EntityForm sections={responseSections} defaults={valuesFrom(responseSections, t)} action={respondTicketAction.bind(null, t.id)} submitLabel="Save response" />
                       </Card>

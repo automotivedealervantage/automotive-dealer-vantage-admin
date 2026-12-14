@@ -2,7 +2,7 @@
 
 import { redirect } from "next/navigation";
 import type { ActionState } from "@/lib/action-state";
-import { canRaiseTicket, roleLabel } from "@/lib/permissions";
+import { canRaiseTicket, roleLabel, type SessionUser } from "@/lib/permissions";
 import { nextTicketNumber } from "@/lib/rules";
 import type { TicketStatus } from "@/lib/types";
 import { assertModule, assertSuperAdmin } from "@/server/auth/dal";
@@ -60,8 +60,10 @@ export async function respondTicketAction(id: string, _prev: ActionState, formDa
     const v = parsed.values;
     await getStore().transaction(async (tx) => {
       const t = await getOwned(user, "supportTickets", id, tx);
+      if (t.status === "Closed") throw new RuleError("This ticket is closed by the dealer / branch. Reopen it to respond.");
       const status = v.status as TicketStatus;
-      const done = status === "Resolved" || status === "Closed";
+      if (status === "Closed") throw new RuleError("Only the dealer / branch that raised the ticket can close it.");
+      const done = status === "Resolved";
       await tx.update("supportTickets", id, {
         status,
         superAdminResponse: v.superAdminResponse,
@@ -87,7 +89,7 @@ export async function commentTicketAction(id: string, _prev: ActionState, formDa
     let reopened = false;
     await getStore().transaction(async (tx) => {
       const t = await getOwned(user, "supportTickets", id, tx);
-      if (t.status === "Closed") throw new RuleError("This ticket is closed. Raise a new ticket if the issue continues.");
+      if (t.status === "Closed") throw new RuleError("This ticket is closed. Reopen it to add a message.");
       const base = { ticketId: id, dealerId: t.dealerId, branchId: t.branchId, actorUsername: user.username, actorRole: roleLabel(user) };
       await tx.create("ticketActivity", { ...base, actionType: "comment", message: parsed.values.message, oldValue: "", newValue: "" });
       if (t.status === "Resolved" && user.role !== "SUPER_ADMIN") {
@@ -98,6 +100,48 @@ export async function commentTicketAction(id: string, _prev: ActionState, formDa
       await audit(user, "update", "support ticket", id, `${t.ticketNo}: message added${reopened ? " (reopened)" : ""}`, { dealerId: t.dealerId, branchId: t.branchId }, tx);
     });
     return { ok: true, message: reopened ? "Message added and the ticket was reopened." : "Message added." };
+  });
+}
+
+/** Dealer / branch only: close the ticket once the issue is confirmed fixed. */
+export async function closeTicketAction(id: string): Promise<ActionState> {
+  return guarded(async () => {
+    const user = await assertModule("support");
+    if (!canRaiseTicket(user)) throw new RuleError("Only the dealer / branch that raised the ticket can close it.");
+    await setTicketStatus(user, id, "Closed");
+    return { ok: true, message: "Ticket closed. You can reopen it if the issue comes back." };
+  });
+}
+
+/** Reopen a closed ticket (dealer / branch, or Super Admin). */
+export async function reopenTicketAction(id: string): Promise<ActionState> {
+  return guarded(async () => {
+    const user = await assertModule("support");
+    await setTicketStatus(user, id, "Open");
+    return { ok: true, message: "Ticket reopened." };
+  });
+}
+
+async function setTicketStatus(user: SessionUser, id: string, status: "Open" | "Closed") {
+  await getStore().transaction(async (tx) => {
+    const t = await getOwned(user, "supportTickets", id, tx);
+    if (status === "Closed" && t.status === "Closed") throw new RuleError("This ticket is already closed.");
+    if (status === "Open" && t.status !== "Closed") throw new RuleError("Only a closed ticket can be reopened.");
+    const role = user.role === "SUPER_ADMIN" ? "Super Admin" : roleLabel(user);
+    const now = new Date().toISOString();
+    await tx.update("supportTickets", id, status === "Closed" ? { status, closedAt: now, resolvedAt: t.resolvedAt || now } : { status, closedAt: "", resolvedAt: "" });
+    await tx.create("ticketActivity", {
+      ticketId: id,
+      dealerId: t.dealerId,
+      branchId: t.branchId,
+      actorUsername: user.username,
+      actorRole: role,
+      actionType: "status",
+      message: status === "Closed" ? `Closed by ${role}` : `Reopened by ${role}`,
+      oldValue: t.status,
+      newValue: status,
+    });
+    await audit(user, "status", "support ticket", id, `${t.ticketNo}: ${t.status} → ${status}`, { dealerId: t.dealerId, branchId: t.branchId }, tx);
   });
 }
 

@@ -383,6 +383,8 @@ export interface SupportTicket extends ScopedRecord {
   resolutionDetails: string;
   resolvedAt: string;
   emailStatus: string;
+  /** when the dealer / branch closed it (cleared on reopen) */
+  closedAt?: string;
 }
 
 export interface TicketActivity extends BaseRecord {

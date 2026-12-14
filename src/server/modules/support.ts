@@ -1,7 +1,7 @@
 import "server-only";
 import type { FormSection } from "@/lib/forms";
 import type { SessionUser } from "@/lib/permissions";
-import { TICKET_CATEGORIES, TICKET_PRIORITIES, TICKET_STATUSES } from "@/lib/rules";
+import { TICKET_CATEGORIES, TICKET_PRIORITIES } from "@/lib/rules";
 import type { Column, Row, Stat } from "@/lib/table";
 import { dateFilter, loadScoped, matches, type SP } from "@/server/common";
 import { nameMaps } from "@/server/scope";
@@ -30,9 +30,10 @@ export const responseSections: FormSection[] = [
   {
     title: "Super Admin response",
     fields: [
-      { name: "status", label: "Status", type: "select", options: TICKET_STATUSES, required: true },
+      // only the dealer / branch that raised the ticket closes it
+      { name: "status", label: "Status", type: "select", options: ["Open", "In Progress", "Resolved"], required: true, hint: "Closing is done by the dealer / branch once they confirm the fix." },
       { name: "superAdminResponse", label: "Response to dealer / branch", type: "textarea", maxLength: 3000 },
-      { name: "resolutionDetails", label: "Resolution details", type: "textarea", maxLength: 3000, requiredIf: { field: "status", in: ["Resolved", "Closed"] } },
+      { name: "resolutionDetails", label: "Resolution details", type: "textarea", maxLength: 3000, requiredIf: { field: "status", in: ["Resolved"] } },
     ],
   },
 ];
@@ -46,6 +47,7 @@ export const ticketColumns: Column[] = [
   { key: "issueCategory", label: "Category" },
   { key: "priority", label: "Priority", type: "badge" },
   { key: "status", label: "Status", type: "badge" },
+  { key: "hours", label: "Time taken (hrs)", type: "number" },
   { key: "raisedBy", label: "Raised by" },
   { key: "branch", label: "Branch" },
   { key: "dealer", label: "Dealer", exportOnly: true },
@@ -56,7 +58,19 @@ export const ticketColumns: Column[] = [
   { key: "superAdminResponse", label: "Response", exportOnly: true },
   { key: "resolutionDetails", label: "Resolution", exportOnly: true },
   { key: "resolvedAt", label: "Resolved at", type: "timestamp", exportOnly: true },
+  { key: "closedAt", label: "Closed at", type: "timestamp", exportOnly: true },
+  { key: "hoursNote", label: "Time note", exportOnly: true },
 ];
+
+/**
+ * Hours from creation to closing (closed tickets), or open so far (others).
+ * Older tickets closed before closedAt was kept use their resolved time.
+ */
+export function ticketHours(t: { createdAt: string; status: string; closedAt?: string; resolvedAt: string }, now = Date.now()): { hours: number; closed: boolean } {
+  const closed = t.status === "Closed";
+  const end = closed ? Date.parse(t.closedAt || t.resolvedAt || "") || now : now;
+  return { hours: Math.max(0, Math.round(((end - Date.parse(t.createdAt)) / 3_600_000) * 10) / 10), closed };
+}
 
 export async function listTickets(user: SessionUser, sp: SP): Promise<{ rows: Row[]; stats: Stat[] }> {
   const [{ rows: all }, names] = await Promise.all([loadScoped(user, "supportTickets", sp), nameMaps()]);
@@ -84,6 +98,9 @@ export async function listTickets(user: SessionUser, sp: SP): Promise<{ rows: Ro
     superAdminResponse: t.superAdminResponse,
     resolutionDetails: t.resolutionDetails,
     resolvedAt: t.resolvedAt,
+    closedAt: t.closedAt ?? "",
+    hours: ticketHours(t).hours,
+    hoursNote: ticketHours(t).closed ? "Created to closed" : "Open so far",
     branch: names.branch.get(t.branchId) ?? "—",
     dealer: names.dealer.get(t.dealerId) ?? "—",
   }));
