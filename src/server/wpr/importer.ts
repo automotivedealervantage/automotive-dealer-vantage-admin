@@ -8,6 +8,7 @@ import { fyOf, JOB_CARD_STATUSES, monthOf, normalizeJobType, PARTS_MARGIN } from
 import { IMPORT_SPECS, TAX_HEADING, type ImportIssue, type ImportPreviewLine, type ImportState } from "@/lib/wpr-import";
 import { audit } from "@/server/audit";
 import { syncPsf } from "@/server/modules/psf";
+import { syncServiceTracker } from "@/server/modules/serviceSync";
 import { userCanSee } from "@/server/scope";
 import { getStore } from "@/server/store";
 import { branchRecordId } from "@/server/store/paths";
@@ -876,7 +877,11 @@ export async function commitImport(plan: Plan, user: SessionUser, fileName: stri
           if (!e) {
             const base = { ...p.data, id: p.id, batchId: batch.id };
             await tx.create(p.collection, (p.collection === "jobCards" ? base : { ...base, revisions: [] }) as never);
-            if (p.collection === "jobCards") await syncPsf(tx, base as unknown as JobCard, user.username);
+            if (p.collection === "jobCards") {
+              await syncPsf(tx, base as unknown as JobCard, user.username);
+              // imported Closed job cards: this dealer's own trackers only (keeps the import fast)
+              await syncServiceTracker(tx, base as unknown as JobCard, user.username, { global: false });
+            }
             ins++;
           } else if (!comparable(p, e)) {
             const patch: Record<string, unknown> = { ...p.data, batchId: batch.id };
@@ -893,7 +898,10 @@ export async function commitImport(plan: Plan, user: SessionUser, fileName: stri
               patch.revisions = [...(inv.revisions ?? []), revision].slice(-20);
             }
             await tx.update(p.collection, p.id, patch as never);
-            if (p.collection === "jobCards") await syncPsf(tx, { ...(e as JobCard), ...patch } as JobCard, user.username);
+            if (p.collection === "jobCards") {
+              await syncPsf(tx, { ...(e as JobCard), ...patch } as JobCard, user.username);
+              await syncServiceTracker(tx, { ...(e as JobCard), ...patch } as JobCard, user.username, { global: false });
+            }
             upd++;
           }
         }

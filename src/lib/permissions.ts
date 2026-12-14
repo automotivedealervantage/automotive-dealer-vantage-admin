@@ -406,6 +406,7 @@ const AUDIT_ENTITY_MODULES: Record<string, ModuleKey[]> = {
   "vehicle lookup": ["adminSetup"],
   "vehicle lookup conflict": ["adminSetup"],
   "sales model": ["adminSetup"],
+  "service tracker sync": ["adminSetup"],
 };
 
 /** Whether a user may see an audit entry in an activity feed (scope is checked separately). */

@@ -128,6 +128,8 @@ export async function updateServiceEntryAction(entryId: string, _prev: ActionSta
     if (!v.completedDate && (num(v.billAmount) > 0 || v.serviceInvoiceNo)) e.completedDate = "Enter the completed date for a billed service.";
     if (v.completedDate && entry.serviceType === "Paid" && num(v.billAmount) <= 0) e.billAmount = "Enter the bill amount for a paid service.";
     if (v.completedDate && !v.serviceInvoiceNo) e.serviceInvoiceNo = "Enter the service invoice / job card number.";
+    const correcting = !!entry.completedDate && (v.completedDate !== entry.completedDate || v.serviceInvoiceNo !== entry.serviceInvoiceNo);
+    if (correcting && !v.updateReason?.trim()) e.updateReason = "Give the reason for correcting a completed service.";
     if (Object.keys(e).length) return fail(e);
     const patch = {
       appointmentDate: v.appointmentDate,
@@ -139,7 +141,36 @@ export async function updateServiceEntryAction(entryId: string, _prev: ActionSta
       paymentStatus: v.paymentStatus,
       remarks: v.remarks,
     };
-    await getStore().update("serviceEntries", entryId, patch);
+    const completionChanged = v.completedDate !== entry.completedDate;
+    await getStore().transaction(async (tx) => {
+      await tx.update("serviceEntries", entryId, { ...patch, ...(completionChanged ? { updateSource: "Manual Update" as const, completedByJobCardId: v.completedDate ? entry.completedByJobCardId ?? "" : "" } : {}) });
+      if (completionChanged || correcting) {
+        // Service Update History: a manual completion / correction never removes the earlier events
+        const entries = await tx.list("serviceEntries", { vehicleId: sv.id });
+        const next = entries.filter((x) => x.id !== entryId && !x.completedDate).sort((a, b) => a.serviceNo - b.serviceNo)[0];
+        await tx.create("serviceUpdates", {
+          dealerId: sv.dealerId,
+          branchId: sv.branchId,
+          vehicleId: sv.id,
+          serviceId: entryId,
+          serviceNo: entry.serviceNo,
+          serviceName: serviceLabel(entry.serviceNo),
+          status: entry.completedDate ? "Corrected" : "Completed",
+          serviceDate: v.completedDate,
+          sourceJobCardId: "",
+          sourceJobCardNo: v.serviceInvoiceNo,
+          updateSource: "Manual Update",
+          servicingDealerId: "",
+          servicingDealerCode: "",
+          servicingDealerName: "",
+          servicingBranchId: "",
+          servicingBranchName: v.serviceCenter,
+          updatedBy: user.username,
+          nextDueService: v.completedDate ? (next ? serviceLabel(next.serviceNo) : "No further service scheduled") : serviceLabel(entry.serviceNo),
+          remarks: [`Completed date: ${entry.completedDate || "—"} → ${v.completedDate || "—"}`, entry.serviceInvoiceNo !== v.serviceInvoiceNo ? `Invoice / job card: ${entry.serviceInvoiceNo || "—"} → ${v.serviceInvoiceNo || "—"}` : "", v.updateReason ? `Reason: ${v.updateReason}` : ""].filter(Boolean).join("; "),
+        });
+      }
+    });
     await audit(user, "update", "service", entryId, `${sv.frameNo} ${serviceLabel(entry.serviceNo)}: ${changedFields(entry, patch)}`, { dealerId: sv.dealerId, branchId: sv.branchId });
     return { ok: true };
   });

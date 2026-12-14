@@ -4,7 +4,7 @@ import { ActionButton } from "@/components/ActionButton";
 import { EntityForm } from "@/components/EntityForm";
 import { SectionTabs } from "@/components/SectionTabs";
 import { Badge, Card, Details, Notice, PageHeader } from "@/components/ui";
-import { formatDate, todayIST } from "@/lib/dates";
+import { formatDate, formatTimestamp, todayIST } from "@/lib/dates";
 import { money } from "@/lib/format";
 import { valuesFrom, type FormSection } from "@/lib/forms";
 import { canAccess } from "@/lib/permissions";
@@ -26,12 +26,14 @@ export default async function ServiceVehiclePage({ params, searchParams }: { par
   const sp = await readSP(searchParams);
   const store = getStore();
   const sv = ensureVisible(user, await store.get("serviceVehicles", id));
-  const [entries, calls, names, customerTypes] = await Promise.all([
+  const [entries, calls, names, customerTypes, updates] = await Promise.all([
     store.list("serviceEntries", { vehicleId: sv.id }),
     store.list("serviceCalls", { vehicleId: sv.id }),
     nameMaps(),
     customerTypeOptions(user),
+    store.list("serviceUpdates", { vehicleId: sv.id }),
   ]);
+  const history = updates.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
   const today = todayIST();
   const services = entries.sort((a, b) => a.serviceNo - b.serviceNo);
   const labelOf = new Map(services.map((s) => [s.id, serviceLabel(s.serviceNo)]));
@@ -121,6 +123,57 @@ export default async function ServiceVehiclePage({ params, searchParams }: { par
                                 Update
                               </Link>
                             </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </Card>
+                <Card
+                  title={`Service Update History (${history.length})`}
+                  description="How each service was completed. A service done at another dealer's workshop shows that dealer and branch here, on that service only. Earlier entries are never removed."
+                  flush
+                >
+                  <div className="table-wrap">
+                    <table className="table">
+                      <thead>
+                        <tr>
+                          <th>Service</th>
+                          <th>Status</th>
+                          <th>Service date</th>
+                          <th>Job card / invoice</th>
+                          <th>Update source</th>
+                          <th>Servicing dealer</th>
+                          <th>Servicing branch</th>
+                          <th>Updated</th>
+                          <th>By</th>
+                          <th>Next due</th>
+                          <th>Remarks</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {history.length === 0 && (
+                          <tr>
+                            <td colSpan={11} className="text-mute">
+                              No updates yet. A service is added here when a matching Free / Paid Service job card is Closed (at any dealer) or a service is updated by hand.
+                            </td>
+                          </tr>
+                        )}
+                        {history.map((h) => (
+                          <tr key={h.id}>
+                            <td className="fw-bold">{h.serviceName}</td>
+                            <td>
+                              <Badge value={h.status} />
+                            </td>
+                            <td>{formatDate(h.serviceDate)}</td>
+                            <td className="mono">{h.sourceJobCardNo || "—"}</td>
+                            <td>{h.updateSource}</td>
+                            <td>{h.servicingDealerCode ? `${h.servicingDealerName} (${h.servicingDealerCode})` : "—"}</td>
+                            <td>{h.servicingBranchName || "—"}</td>
+                            <td>{formatTimestamp(h.createdAt)}</td>
+                            <td>{h.updatedBy}</td>
+                            <td>{h.nextDueService}</td>
+                            <td>{h.remarks || "—"}</td>
                           </tr>
                         ))}
                       </tbody>

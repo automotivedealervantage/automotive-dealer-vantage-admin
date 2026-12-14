@@ -16,6 +16,7 @@ import { branchRecordId } from "@/server/store/paths";
 import { pickEmployee } from "./employees";
 import { jobCardEditable, jobCardSections, jobCardSeriesId } from "./jobCards";
 import { psfIdFor, syncPsf } from "./psf";
+import { syncServiceTracker } from "./serviceSync";
 import { freeServiceError, freeServicesDone, jobCardsAnywhere, masterVehicleId, openJobCardPopup } from "./vehicleChecks";
 
 /**
@@ -251,6 +252,9 @@ export async function updateJobCardAction(id: string, _prev: ActionState, formDa
       if (makeClaim) await tx.update("jobCards", id, { accidentClaimId: await createAccidentClaim(tx, user, updated) });
       // finally Closed Free / Paid Service job card: its one PSF is created (or kept in step) in the same save
       await syncPsf(tx, updated, user.username);
+      // matching scheduled service of the vehicle's original Service Tracker (any dealer)
+      const st = await syncServiceTracker(tx, updated, user.username);
+      if (st.result === "conflict" || st.result === "no-tracker") await audit(user, "status", "service tracker sync", id, st.detail, { dealerId: j.dealerId, branchId: j.branchId }, tx);
       await audit(user, status !== j.status ? "status" : "update", "job card", id, `${j.jobCardNo}: ${changedFields(j, patch)}`, { dealerId: j.dealerId, branchId: j.branchId }, tx);
     });
     saved = makeClaim ? "acc" : "1";

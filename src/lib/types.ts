@@ -318,6 +318,10 @@ export interface ServiceEntry extends ScopedRecord {
   serviceCenter: string;
   advisorName: string;
   remarks: string;
+  /** job card that completed this service automatically (idempotency key) */
+  completedByJobCardId?: string;
+  /** how the completion was recorded */
+  updateSource?: "Job Card - Auto Update" | "Manual Update" | "Data Import / Migration";
 }
 
 export interface ServiceCall extends ScopedRecord {
@@ -555,6 +559,31 @@ export interface PsfRecord extends ScopedRecord {
   createdBy: string;
   updatedBy: string;
   history: { at: string; by: string; changes: string[] }[];
+}
+
+/**
+ * Service Update History of the Original Service Tracker (append-only). Kept in
+ * the tracker owner's branch; the servicing dealer / branch appear only here, on
+ * the service they completed. One event per source job card (id made from it).
+ */
+export interface ServiceUpdate extends ScopedRecord {
+  vehicleId: string;
+  serviceId: string;
+  serviceNo: number;
+  serviceName: string;
+  status: "Completed" | "Corrected";
+  serviceDate: string;
+  sourceJobCardId: string;
+  sourceJobCardNo: string;
+  updateSource: "Job Card - Auto Update" | "Manual Update" | "Data Import / Migration";
+  servicingDealerId: string;
+  servicingDealerCode: string;
+  servicingDealerName: string;
+  servicingBranchId: string;
+  servicingBranchName: string;
+  updatedBy: string;
+  nextDueService: string;
+  remarks: string;
 }
 
 export interface AuditLog extends BaseRecord {
@@ -1027,6 +1056,7 @@ export interface CollectionMap {
   emailLogs: EmailLog;
   mailSenders: MailSender;
   psf: PsfRecord;
+  serviceUpdates: ServiceUpdate;
   auditLogs: AuditLog;
   jobCards: JobCard;
   employees: Employee;

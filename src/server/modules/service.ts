@@ -48,6 +48,7 @@ export const serviceEntrySections: FormSection[] = [
       { name: "billAmount", label: "Bill amount (₹)", type: "money" },
       { name: "paymentStatus", label: "Payment status", type: "select", options: SERVICE_PAYMENT_STATUSES, required: true },
       { name: "remarks", label: "Remarks", type: "textarea", maxLength: 1000 },
+      { name: "updateReason", label: "Reason for the change", type: "textarea", maxLength: 500, hint: "Needed when you change a service that is already completed (kept in the Service Update History)." },
     ],
   },
 ];
