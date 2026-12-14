@@ -12,7 +12,7 @@ import { getStore } from "@/server/store";
 import { isQuotaError, QUOTA_MESSAGE } from "@/server/store/quota";
 import { APP_ROLES } from "@/lib/app";
 import { findAccount, findInactiveAccount, mobileFor, passwordHashFor, sessionUserFor, setPasswordFor, type Account, type LoginType } from "./accounts";
-import { getSessionUser } from "./dal";
+import { getSessionUser, isServiceOnlyBranch } from "./dal";
 import { findManager, managerSessionUser } from "./manager";
 import { hashPassword, passwordProblem, verifyPassword } from "./password";
 import { createSession, deleteSession } from "./session";
@@ -118,6 +118,10 @@ async function login(_prev: ActionState, formData: FormData): Promise<ActionStat
   } catch (err) {
     if (err instanceof SuperAdminSetupError) return { error: err.message };
     throw err;
+  }
+  const serviceOnly = account?.kind === "BRANCH" && isServiceOnlyBranch(account.dealer, account.branch.id);
+  if (account?.kind === "BRANCH" && account.branch.serviceEnabled === false && (department === "SERVICE" || (serviceOnly && department === "SALES"))) {
+    return { error: "Service is not enabled for this branch (no workshop). Please contact the ADV-DMS Super Admin." };
   }
   const hash = account ? passwordHashFor(account, department) : null;
   if (account && !hash && loginType !== "SUPER_ADMIN") {

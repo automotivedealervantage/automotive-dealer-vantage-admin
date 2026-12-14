@@ -48,6 +48,14 @@ export interface Dealer extends BaseRecord {
   active: boolean;
   /** why Super Admin switched it off (shown on the login pop-up) */
   inactiveReason?: string;
+  /**
+   * Central Sales model (multi-branch dealer): only this branch has Sales / PDI / RTO /
+   * Vehicle Master; every other branch login is Service-only. Empty = not used.
+   */
+  centralSalesBranchId?: string;
+  salesModelActive?: boolean;
+  salesModelChangedBy?: string;
+  salesModelChangedAt?: string;
 }
 
 /** Branch profile (stored under its dealer). Its login passwords live in `credentials/{code}`. */
@@ -59,6 +67,8 @@ export interface Branch extends BaseRecord {
   active: boolean;
   /** why Super Admin switched it off (shown on the login pop-up) */
   inactiveReason?: string;
+  /** false = no workshop here: its Service login cannot sign in (default: enabled) */
+  serviceEnabled?: boolean;
   /** weekly off, GPS / QR verification and branch permissions for employee attendance */
   attendance?: BranchAttendanceSettings;
   /**

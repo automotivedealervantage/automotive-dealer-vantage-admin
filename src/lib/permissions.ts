@@ -53,6 +53,11 @@ export interface SessionUser {
    * fresh from the branch record on every request (never from the cookie).
    */
   grants?: { manageAttendance: boolean; salary: boolean };
+  /**
+   * Branch login of a multi-branch dealer that is not its central Sales branch:
+   * Sales / PDI / RTO / Vehicle Master are closed (read fresh on every request).
+   */
+  serviceOnly?: boolean;
   /** EMPLOYEE MANAGER logins: the manager's own employee record */
   managerEmployeeId?: string;
   /** EMPLOYEE MANAGER logins: employee login version when the session was issued (password change ends it) */
@@ -143,6 +148,8 @@ export function canAccess(user: SessionUser | null, module: ModuleKey): boolean 
     if (module === "payroll") return !!user.grants?.salary;
     return false;
   }
+  // central Sales model: Vehicle Master (PDI, sales, RTO, other dealer sale) only at the central branch
+  if (user.serviceOnly && module === "vehicles") return false;
   switch (user.department) {
     case "SALES":
       return SALES_MODULES.includes(module);
@@ -398,6 +405,7 @@ const AUDIT_ENTITY_MODULES: Record<string, ModuleKey[]> = {
   "email sender": ["adminSetup"],
   "vehicle lookup": ["adminSetup"],
   "vehicle lookup conflict": ["adminSetup"],
+  "sales model": ["adminSetup"],
 };
 
 /** Whether a user may see an audit entry in an activity feed (scope is checked separately). */

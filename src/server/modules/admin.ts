@@ -194,3 +194,47 @@ export async function listAudit(sp: SP): Promise<Row[]> {
       branch: names.branch.get(l.branchId) ?? "",
     }));
 }
+
+/**
+ * Central Sales & branch-wise Service model of one dealer (Super Admin).
+ * Built from the dealer's active branches; the same definition validates the save.
+ */
+export function salesModelSections(branches: { id: string; name: string; code: string }[]): FormSection[] {
+  return [
+    {
+      title: "Sales",
+      fields: [
+        {
+          name: "salesModel",
+          label: "Login model",
+          type: "select",
+          required: true,
+          options: [
+            { value: "branch", label: "Each branch keeps its own Sales and Service logins (current)" },
+            { value: "central", label: "Central Sales branch + Service-only workshop branches" },
+          ],
+          hint: "Central model: PDI, Sales, RTO, Vehicle Master and Other Dealer Sale only at the central branch. Logins are not deleted.",
+        },
+        {
+          name: "centralSalesBranchId",
+          label: "Central / primary Sales branch",
+          type: "select",
+          options: branches.map((b) => ({ value: b.id, label: `${b.name} (${b.code})` })),
+          showIf: { field: "salesModel", in: ["central"] },
+          requiredIf: { field: "salesModel", in: ["central"] },
+        },
+      ],
+    },
+    {
+      title: "Service (workshops)",
+      fields: branches.map((b) => ({
+        name: `svc_${b.id}`,
+        label: `${b.name} (${b.code}): Service login`,
+        type: "select" as const,
+        required: true,
+        options: ["Enabled", "Disabled"],
+        hint: "Disabled = no workshop at this branch; its Service login cannot sign in.",
+      })),
+    },
+  ];
+}

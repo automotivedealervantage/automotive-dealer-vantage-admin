@@ -47,6 +47,9 @@ export async function createVehicleAction(_prev: ActionState, formData: FormData
     const parsed = parseForm(pdiSections, formData);
     if ("state" in parsed) return parsed.state;
     const { dealer, branch } = await writeScope(user, formData);
+    // central Sales model: new vehicles (PDI) only at the dealer's central Sales branch
+    if (dealer.salesModelActive && dealer.centralSalesBranchId && branch.id !== dealer.centralSalesBranchId)
+      throw new RuleError("PDI entry is done at this dealer's central Sales branch. Select that branch.");
     const dup = await duplicateCheck(dealer.id, parsed.values);
     if (Object.keys(dup).length) return fail(dup);
     const popup = await otherDealerVehiclePopup(dealer.id, parsed.values.chassisNo, parsed.values.engineNo);

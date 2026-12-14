@@ -9,7 +9,7 @@ import { hashPassword, passwordProblem } from "@/server/auth/password";
 import { audit, changedFields } from "@/server/audit";
 import { deleteRecords, guarded, parseForm, RuleError, writeScope } from "@/server/common";
 import { getStore } from "@/server/store";
-import { branchSections, customerTypeSections, dealerSections } from "./admin";
+import { branchSections, customerTypeSections, dealerSections, salesModelSections } from "./admin";
 
 const CODE_RE = /^[A-Z0-9][A-Z0-9-]{1,29}$/;
 
@@ -350,4 +350,40 @@ async function clearLoginLock(loginType: "DEALER" | "BRANCH", code: string) {
   const store = getStore();
   const key = `${loginType}:${code.trim().toUpperCase()}`;
   if (await store.get("loginGuards", key)) await store.update("loginGuards", key, { failedAttempts: 0, lockedUntil: null });
+}
+
+/**
+ * Super Admin: central Sales / branch-wise Service model of a dealer. Changes
+ * permissions from the next request on; no login, vehicle, job card or history is
+ * moved or deleted. Every change is audited with the old and new value.
+ */
+export async function saveSalesModelAction(dealerId: string, _prev: ActionState, formData: FormData): Promise<ActionState> {
+  return guarded(async () => {
+    const user = await assertSuperAdmin();
+    const store = getStore();
+    const dealer = await store.get("dealers", dealerId);
+    if (!dealer) return { error: "Dealer not found." };
+    const branches = (await store.list("branches", { dealerId })).filter((b) => b.active).sort((a, b) => a.name.localeCompare(b.name));
+    const parsed = parseForm(salesModelSections(branches), formData);
+    if ("state" in parsed) return parsed.state;
+    const v = parsed.values;
+    const central = v.salesModel === "central";
+    if (central && branches.length < 2) return { error: "The central Sales model is for dealers with two or more active branches. A single-branch dealer keeps its Sales and Service logins." };
+    const centralId = central ? v.centralSalesBranchId : "";
+    if (central && !branches.some((b) => b.id === centralId)) return { error: "Please correct the highlighted fields.", fieldErrors: { centralSalesBranchId: "Select one of this dealer's active branches." } };
+    const name = (id: string) => branches.find((b) => b.id === id)?.name ?? (id ? "(other)" : "none");
+    const changes: string[] = [];
+    if (!!dealer.salesModelActive !== central) changes.push(`Model: ${dealer.salesModelActive ? "central" : "per branch"} → ${central ? "central" : "per branch"}`);
+    if ((dealer.salesModelActive ? dealer.centralSalesBranchId ?? "" : "") !== centralId) changes.push(`Central Sales branch: ${name(dealer.salesModelActive ? dealer.centralSalesBranchId ?? "" : "")} → ${name(centralId)}`);
+    const serviceChanges = branches.filter((b) => (b.serviceEnabled !== false) !== (v[`svc_${b.id}`] === "Enabled"));
+    for (const b of serviceChanges) changes.push(`${b.name} Service: ${b.serviceEnabled !== false ? "Enabled" : "Disabled"} → ${v[`svc_${b.id}`]}`);
+    if (!changes.length) return { ok: true, message: "No changes." };
+    const now = new Date().toISOString();
+    await store.transaction(async (tx) => {
+      await tx.update("dealers", dealerId, { salesModelActive: central, centralSalesBranchId: centralId, salesModelChangedBy: user.username, salesModelChangedAt: now });
+      for (const b of serviceChanges) await tx.update("branches", b.id, { serviceEnabled: v[`svc_${b.id}`] === "Enabled" });
+      await audit(user, "update", "sales model", dealerId, `${dealer.code}: ${changes.join("; ")}`, { dealerId, branchId: "" }, tx);
+    });
+    return { ok: true, message: central ? `Saved. Sales, PDI, RTO and Vehicle Master are now only at ${name(centralId)}; other branches are Service-only.` : "Saved. Each branch keeps its own Sales and Service logins." };
+  });
 }

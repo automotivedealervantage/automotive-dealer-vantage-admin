@@ -3,12 +3,12 @@ import { notFound } from "next/navigation";
 import { DataTable } from "@/components/DataTable";
 import { EntityForm } from "@/components/EntityForm";
 import { SectionTabs } from "@/components/SectionTabs";
-import { ButtonLink, Card, Details, PageHeader, SavedNotice } from "@/components/ui";
+import { ButtonLink, Card, Details, Notice, PageHeader, SavedNotice } from "@/components/ui";
 import { valuesFrom } from "@/lib/forms";
 import { requireModule } from "@/server/auth/dal";
 import { readSP } from "@/server/common";
-import { branchColumns, dealerSections, listBranches } from "@/server/modules/admin";
-import { deleteBranchesAction, setBranchesActiveAction, updateDealerAction } from "@/server/modules/admin.actions";
+import { branchColumns, dealerSections, listBranches, salesModelSections } from "@/server/modules/admin";
+import { deleteBranchesAction, saveSalesModelAction, setBranchesActiveAction, updateDealerAction } from "@/server/modules/admin.actions";
 import { getStore } from "@/server/store";
 
 export const metadata: Metadata = { title: "Dealer" };
@@ -22,6 +22,11 @@ export default async function DealerPage({ params, searchParams }: { params: Pro
   const branches = await listBranches({ dealer: dealer.id });
   const sections = dealerSections(true);
   const defaults = { ...valuesFrom(sections, dealer), active: dealer.active ? "Active" : "Inactive" };
+  // central Sales / branch-wise Service model
+  const activeBranches = (await getStore().list("branches", { dealerId: dealer.id })).filter((b) => b.active).sort((a, b) => a.name.localeCompare(b.name));
+  const modelOn = !!dealer.salesModelActive && !!dealer.centralSalesBranchId;
+  const modelDefaults: Record<string, string> = { salesModel: modelOn ? "central" : "branch", centralSalesBranchId: modelOn ? dealer.centralSalesBranchId ?? "" : "" };
+  for (const b of activeBranches) modelDefaults[`svc_${b.id}`] = b.serviceEnabled === false ? "Disabled" : "Enabled";
   return (
     <>
       <PageHeader title={dealer.name} description={`Dealer ID ${dealer.code}`} back={{ href: "/admin/dealers", label: "Dealers" }} />
@@ -57,6 +62,45 @@ export default async function DealerPage({ params, searchParams }: { params: Pro
                   <EntityForm sections={sections} defaults={defaults} action={updateDealerAction.bind(null, dealer.id)} submitLabel="Save changes" />
                 </Card>
               </>
+            ),
+          },
+          {
+            key: "model",
+            label: "Sales & service model",
+            content: (
+              <div className="stack">
+                <Card title="Current access by branch" description={dealer.salesModelChangedAt ? `Last changed by ${dealer.salesModelChangedBy} on ${new Date(dealer.salesModelChangedAt).toLocaleString("en-IN", { timeZone: "Asia/Kolkata" })}.` : "Not changed yet: every branch has its own Sales and Service logins."} flush>
+                  <div className="table-wrap">
+                    <table className="table">
+                      <thead>
+                        <tr>
+                          <th>Branch</th>
+                          <th>Sales login (PDI, Sales, RTO, Vehicle Master)</th>
+                          <th>Service login</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {activeBranches.map((b) => (
+                          <tr key={b.id}>
+                            <td>
+                              {b.name} ({b.code})
+                            </td>
+                            <td>{!modelOn ? "Sales" : b.id === dealer.centralSalesBranchId ? "Sales (central branch)" : "Service-only: the Sales password still signs in, with Service access"}</td>
+                            <td>{b.serviceEnabled === false ? "Disabled (no workshop)" : "Enabled"}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </Card>
+                {activeBranches.length < 2 ? (
+                  <Notice kind="info">This dealer has one active branch: it keeps its Sales and Service logins. The central Sales model is set up when a second branch is added.</Notice>
+                ) : (
+                  <Card title="Change the model" description="Applies from the next page the users open. No login, vehicle, job card, Service Tracker row or history is moved or deleted. Dealer-level logins can enter new vehicles (PDI) only for the central branch.">
+                    <EntityForm sections={salesModelSections(activeBranches)} defaults={modelDefaults} action={saveSalesModelAction.bind(null, dealer.id)} submitLabel="Save model" />
+                  </Card>
+                )}
+              </div>
             ),
           },
           {

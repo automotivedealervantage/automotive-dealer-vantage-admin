@@ -11,6 +11,11 @@ import { readSessionToken, SESSION_COOKIE } from "./session";
  * must be valid AND the account (and its dealer) must still be active.
  * Deactivating a dealer/branch therefore logs its users out immediately.
  */
+/** Central Sales model in use and this is not the central branch (Sales / PDI / RTO / Vehicle Master closed). */
+export function isServiceOnlyBranch(dealer: { salesModelActive?: boolean; centralSalesBranchId?: string }, branchId: string): boolean {
+  return !!dealer.salesModelActive && !!dealer.centralSalesBranchId && dealer.centralSalesBranchId !== branchId;
+}
+
 export const getSessionUser = cache(async (): Promise<SessionUser | null> => {
   const token = (await cookies()).get(SESSION_COOKIE)?.value;
   const session = await readSessionToken(token);
@@ -19,6 +24,7 @@ export const getSessionUser = cache(async (): Promise<SessionUser | null> => {
   const store = getStore();
   let grants: SessionUser["grants"] = undefined;
   let mustChange = false;
+  let serviceOnly = false;
   if (session.role === "SUPER_ADMIN") {
     const admin = await store.get("superAdmins", session.uid);
     if (!admin?.active) return null;
@@ -40,14 +46,20 @@ export const getSessionUser = cache(async (): Promise<SessionUser | null> => {
       } else {
         // what the dealer allows this branch login (attendance settings), always read fresh
         grants = { manageAttendance: !!branch.attendance?.branchCanManage, salary: !!branch.attendance?.branchCanSeeSalary };
+        serviceOnly = isServiceOnlyBranch(dealer, branch.id);
+        // no workshop at this branch: its Service login (and a Sales login turned Service-only) is closed
+        if (branch.serviceEnabled === false && (session.department === "SERVICE" || (serviceOnly && session.department === "SALES"))) return null;
       }
     }
   }
-  const { iat: _iat, grants: _cookieGrants, mustChange: _cookieMustChange, ...user } = session;
+  const { iat: _iat, grants: _cookieGrants, mustChange: _cookieMustChange, serviceOnly: _cookieServiceOnly, ...user } = session as typeof session & { serviceOnly?: boolean };
   void _iat;
   void _cookieGrants;
   void _cookieMustChange;
-  return { ...user, ...(grants ? { grants } : {}), ...(mustChange ? { mustChange } : {}) };
+  void _cookieServiceOnly;
+  // the Sales login of a Service-only branch keeps working, with Service permissions only
+  const department = serviceOnly && user.department === "SALES" ? "SERVICE" : user.department;
+  return { ...user, department, ...(grants ? { grants } : {}), ...(mustChange ? { mustChange } : {}), ...(serviceOnly ? { serviceOnly } : {}) };
 });
 
 /** Pages: must be logged in. */
