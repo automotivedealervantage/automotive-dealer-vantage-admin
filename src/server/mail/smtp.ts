@@ -1,5 +1,6 @@
 import "server-only";
 import nodemailer from "nodemailer";
+import { emailDocument } from "@/lib/email-style";
 import type { MailSender } from "@/lib/types";
 import { decryptSecret, MailKeyError } from "./secret";
 
@@ -52,7 +53,7 @@ const fromOf = (s: MailSender) => ({ name: s.senderName || s.senderEmail, addres
 export async function sendMail(sender: MailSender, mail: OutgoingMail): Promise<SendResult> {
   try {
     const t = transport(sender);
-    const info = await t.sendMail({ from: fromOf(sender), to: mail.to, cc: mail.cc || undefined, bcc: mail.bcc || undefined, subject: mail.subject, html: mail.html, text: mail.text });
+    const info = await t.sendMail({ from: fromOf(sender), to: mail.to, cc: mail.cc || undefined, bcc: mail.bcc || undefined, subject: mail.subject, html: emailDocument(mail.html), text: mail.text });
     t.close();
     const addr = (a: unknown) => (typeof a === "string" ? a : ((a as { address?: string })?.address ?? "")).toLowerCase();
     const rejected = (info.rejected ?? []).map(addr);

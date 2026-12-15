@@ -1,13 +1,14 @@
 import "server-only";
 import { formatDate } from "@/lib/dates";
 import type { ComposeInput, DraftEdit, EmailDraft } from "@/lib/email-draft";
+import { EMAIL_FONT } from "@/lib/email-style";
 import { EMAIL_RE, splitEmails } from "@/lib/forms";
 import type { SessionUser } from "@/lib/permissions";
 import { todayIST } from "@/lib/dates";
 import type { Dealer, EmailSection, EmailSettings, MailSender } from "@/lib/types";
 import { RuleError } from "@/server/common";
 import { getStore } from "@/server/store";
-import { emailClosing, emailIntro, emailTotals } from "./email";
+import { emailClosing, emailIntro, emailTotals, signatureNames, withoutRepeatedLines } from "./email";
 import { buildSection, EMAIL_MODULE, EMAIL_MODULE_DEFS, isEmailModule, loadEmailRecords, type EmailModuleKey, type EmailRecord } from "./emailModules";
 
 export const MAX_EMAILS_PER_SEND = 15;
@@ -43,31 +44,51 @@ export interface EmailContent {
 }
 
 const esc = (v: string) => v.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
-const FONT = "font-family:Arial,Helvetica,sans-serif;";
+const FONT = EMAIL_FONT;
+/** "₹ 1,000.00" never breaks after the symbol. */
+const rupee = (v: string) => v.replace(/₹ /g, "₹\u00a0");
 
 function paragraphs(text: string): string {
   return text
     .split(/\n\s*\n/)
     .map((p) => p.trim())
     .filter(Boolean)
-    .map((p) => `<p style="${FONT}font-size:14px;margin:0 0 10px">${esc(p).replace(/\n/g, "<br>")}</p>`)
+    .map((p) => `<p style="${FONT}font-size:14px;line-height:1.55;margin:0 0 12px">${esc(rupee(p)).replace(/\n/g, "<br>")}</p>`)
     .join("\n");
 }
 
 /** The HTML email (every value escaped). The preview shows exactly this. */
 export function renderEmailHtml(c: EmailContent): string {
-  const cell = `${FONT}border:1px solid #9aa4b2;padding:6px 8px;font-size:13px;vertical-align:top;`;
-  const th = `${cell}background:#eef2f7;font-weight:600;text-align:left;white-space:nowrap;`;
+  // every cell is centred both ways (client rule, same as the Excel sheets)
+  const cell = `${FONT}border:1px solid #b8c2ce;padding:7px 8px;font-size:13px;line-height:1.35;text-align:center;vertical-align:middle;`;
+  const th = `${cell}background:#e6edf6;color:#14304f;font-weight:600;`;
   const sections = c.sections
     .map((s) => {
-      const head = `<tr>${s.columns.map((col) => `<th style="${th}">${esc(col.label)}</th>`).join("")}</tr>`;
-      // short values stay on one line; long text wraps
-      const rows = s.rows.map((r) => `<tr${r.highlight ? ' style="background:#fff7e6"' : ""}>${r.cells.map((v, i) => `<td style="${cell}${s.columns[i]?.num ? "text-align:right;" : ""}${s.columns[i]?.num || v.length <= 24 ? "white-space:nowrap;" : ""}">${esc(v)}</td>`).join("")}</tr>`).join("");
-      const total = s.total ? `<tr>${s.total.map((v, i) => `<td style="${cell}font-weight:600;${s.columns[i]?.num ? "text-align:right;white-space:nowrap;" : ""}">${esc(v)}</td>`).join("")}</tr>` : "";
-      return `<h3 style="${FONT}font-size:15px;margin:16px 0 4px">${esc(s.title)}</h3><p style="${FONT}font-size:13px;margin:0 0 6px;color:#3b4552">${esc(s.lead)}</p><table style="border-collapse:collapse;margin:0 0 14px">${`<thead>${head}</thead><tbody>${rows}${total}</tbody>`}</table>`;
+      const td = (v: string, i: number, style = "", cls = "", span = 1) => {
+        // the label is hidden here and shown only by the phone layout
+        const label = i > 1 && s.columns[i] ? `<span class="em-l" style="display:none;mso-hide:all">${esc(s.columns[i].label)}</span>` : "";
+        const name = cls || (i === 0 ? "em-no" : i === 1 ? "em-key" : "");
+        return `<td${span > 1 ? ` colspan="${span}"` : ""}${name ? ` class="${name}"` : ""} align="center" valign="middle" style="${cell}${s.columns[i]?.num ? "white-space:nowrap;" : ""}${style}">${label}${esc(rupee(v))}</td>`;
+      };
+      const head = `<tr>${s.columns.map((col) => `<th align="center" valign="middle" style="${th}">${esc(col.label)}</th>`).join("")}</tr>`;
+      const rows = s.rows
+        .map((r) => {
+          const bg = r.highlight ? "background:#fff7e6;" : "";
+          return `<tr${bg ? ` style="${bg}"` : ""}>${r.cells.map((v, i) => td(v, i, bg)).join("")}</tr>`;
+        })
+        .join("");
+      let total = "";
+      if (s.total) {
+        // "Total (n)" runs across the empty cells up to the first amount
+        const next = s.total.findIndex((v, i) => i > 0 && v);
+        const lead = next < 0 ? s.total.length : next;
+        const bold = "background:#f3f6fa;font-weight:600;";
+        total = `<tr style="background:#f3f6fa">${td(s.total[0], 0, bold, "em-key", lead)}${s.total.slice(lead).map((v, k) => td(v, k + lead, bold, v ? "em-sum" : "em-empty")).join("")}</tr>`;
+      }
+      return `<h3 style="${FONT}font-size:16px;line-height:1.4;color:#14304f;margin:20px 0 4px">${esc(s.title)}</h3><p style="${FONT}font-size:13px;line-height:1.5;margin:0 0 8px;color:#3b4552">${esc(rupee(s.lead))}</p><div style="max-width:100%;overflow-x:auto;margin:0 0 16px"><table class="em-t" cellpadding="0" cellspacing="0" style="border-collapse:collapse">${`<thead>${head}</thead><tbody>${rows}${total}</tbody>`}</table></div>`;
     })
     .join("\n");
-  return `<div style="${FONT}color:#1f2933">\n${paragraphs(c.intro)}\n${sections}\n${paragraphs(c.closing)}\n</div>`;
+  return `<div class="em" style="${FONT}color:#1f2933;max-width:1200px">\n${paragraphs(c.intro)}\n${sections}\n${paragraphs(withoutRepeatedLines(c.closing))}\n</div>`;
 }
 
 /** Plain-text version of the same email. */
@@ -79,7 +100,7 @@ export function renderEmailText(c: EmailContent): string {
     if (s.total) lines.push(s.total.filter(Boolean).join(" | "));
     lines.push("");
   }
-  lines.push(c.closing.trim());
+  lines.push(withoutRepeatedLines(c.closing.trim()));
   return lines.join("\n");
 }
 
@@ -104,7 +125,7 @@ export function defaultTexts(dealer: Dealer, modules: EmailModuleKey[], records:
   return {
     subject: `Follow-up: ${listLabel(modules.map((m) => EMAIL_MODULE[m].label))} - ${dealer.name}`,
     intro: `Dear Sir / Madam,\n\nPlease find below the selected follow-up details from ${dealer.name}.`,
-    closing: `Kindly review the above items and share an update.\n\nThanks & Regards,\n${senderName}\n${dealer.name}`,
+    closing: `Kindly review the above items and share an update.\n\nThanks & Regards,\n${signatureNames(senderName, dealer.name).join("\n")}`,
   };
 }
 

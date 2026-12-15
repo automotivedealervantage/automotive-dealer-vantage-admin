@@ -218,8 +218,24 @@ export function emailIntro(dealerName: string, totals: EmailTotals): string[] {
   ];
 }
 
+const plainName = (v: string) => v.toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
+const sameName = (a: string, b: string) => plainName(a) !== "" && plainName(a) === plainName(b);
+
+/** Names under "Thanks & Regards": one line when the sender name is the dealer name. */
+export function signatureNames(sender: string, dealerName: string): string[] {
+  return !sender.trim() || sameName(sender, dealerName) ? [dealerName] : [sender, dealerName];
+}
+
+/** Drops a line that only repeats the line above it (older emails had the dealer name twice). */
+export function withoutRepeatedLines(text: string): string {
+  return text
+    .split("\n")
+    .filter((l, i, all) => i === 0 || !l.trim() || !sameName(l, all[i - 1]))
+    .join("\n");
+}
+
 export function emailClosing(dealerName: string, sender: string): string[] {
-  return ["Kindly confirm and share the credit note details once processed. For any clarification, please contact us.", "Thanks & Regards,", sender, dealerName];
+  return ["Kindly confirm and share the credit note details once processed. For any clarification, please contact us.", "Thanks & Regards,", ...signatureNames(sender, dealerName)];
 }
 
 const esc = (v: string) => v.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
