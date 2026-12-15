@@ -101,13 +101,13 @@ export function AttendanceSettingsForm({ action, defaults }: { action: (prev: Ac
         </div>
       </div>
       <div className="form-section">
-        <div className="form-section-title">GPS verification at punch in / out</div>
+        <div className="form-section-title">Location at punch in / out</div>
         <div className="form-grid">
           <Check
             name="geofenceEnabled"
-            label="Check the employee's location at each punch"
+            label="Check that the employee is at the branch when punching"
             defaultChecked={defaults.geofenceEnabled}
-            hint="Location is read only at the moment of punching, never tracked during the day."
+            hint="The location is saved at every punch, with or without this check. It is read only at that moment, never tracked during the day."
           />
           <div className={`field${errors.latitude ? " field-error" : ""}`}>
             <label htmlFor="as-lat">Branch latitude</label>
@@ -124,6 +124,11 @@ export function AttendanceSettingsForm({ action, defaults }: { action: (prev: Ac
             <button type="button" className="btn btn-secondary" onClick={useHere}>
               Use my current location
             </button>
+            {Number(lat) !== 0 && Number(lng) !== 0 && Number.isFinite(Number(lat)) && Number.isFinite(Number(lng)) && (
+              <a className="field-hint" href={`https://www.google.com/maps?q=${Number(lat)},${Number(lng)}`} target="_blank" rel="noopener noreferrer">
+                Check this point in Google Maps
+              </a>
+            )}
             {geoNote && <span className="field-hint">{geoNote}</span>}
           </div>
           <div className={`field${errors.radiusM ? " field-error" : ""}`}>

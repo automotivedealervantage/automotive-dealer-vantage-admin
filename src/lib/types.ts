@@ -722,7 +722,8 @@ export type AttendanceStatus = (typeof ATTENDANCE_STATUSES)[number];
 export type AttendanceSource = "EMPLOYEE_PWA" | "MANUAL";
 export type AttendanceApproval = "Approved" | "Pending" | "Rejected";
 
-export type GpsResult = "Verified" | "Outside radius" | "Low accuracy" | "Location denied" | "Not required";
+/** "Captured" = location saved, but this branch does not check the distance. */
+export type GpsResult = "Verified" | "Captured" | "Outside radius" | "Low accuracy" | "Location denied" | "Not required";
 
 /** Location captured once, at the moment of a punch (never tracked in between). */
 export interface GpsEvidence {

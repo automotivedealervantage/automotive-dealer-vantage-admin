@@ -171,16 +171,89 @@ export function distanceM(lat1: number, lng1: number, lat2: number, lng2: number
   return 2 * R * Math.asin(Math.min(1, Math.sqrt(a)));
 }
 
+/**
+ * The location is saved at every punch. Its distance is checked against the
+ * branch radius only when the branch has switched that check on.
+ */
 export function checkGps(settings: BranchAttendanceSettings, reading: GpsReading | null): GpsEvidence {
-  if (!settings.geofenceEnabled) return { lat: null, lng: null, accuracyM: null, capturedAt: "", distanceM: null, result: "Not required" };
-  if (!reading || settings.latitude === null || settings.longitude === null) {
-    return { lat: reading?.lat ?? null, lng: reading?.lng ?? null, accuracyM: reading?.accuracyM ?? null, capturedAt: reading?.capturedAt ?? "", distanceM: null, result: "Location denied" };
-  }
-  const dist = Math.round(distanceM(settings.latitude, settings.longitude, reading.lat, reading.lng));
+  if (!reading) return { lat: null, lng: null, accuracyM: null, capturedAt: "", distanceM: null, result: "Location denied" };
+  const dist = settings.latitude === null || settings.longitude === null ? null : Math.round(distanceM(settings.latitude, settings.longitude, reading.lat, reading.lng));
   const base = { lat: reading.lat, lng: reading.lng, accuracyM: Math.round(reading.accuracyM), capturedAt: reading.capturedAt, distanceM: dist };
+  if (!settings.geofenceEnabled || dist === null) return { ...base, result: "Captured" };
   if (reading.accuracyM > settings.maxAccuracyM) return { ...base, result: "Low accuracy" };
   if (dist > settings.radiusM) return { ...base, result: "Outside radius" };
   return { ...base, result: "Verified" };
+}
+
+/** A punch a manager must look at: only when the branch checks the radius. */
+export function gpsNeedsReview(settings: Pick<BranchAttendanceSettings, "geofenceEnabled">, g: GpsEvidence): boolean {
+  return settings.geofenceEnabled && g.result !== "Verified" && g.result !== "Captured" && g.result !== "Not required";
+}
+
+/** 85 -> "85 m", 2340 -> "2.3 km" */
+export function formatDistance(m: number): string {
+  return m < 1000 ? `${m} m` : `${(m / 1000).toFixed(m < 10_000 ? 1 : 0)} km`;
+}
+
+/** Google Maps link of a punch ("" when no location was saved). */
+export function mapUrl(g: Pick<GpsEvidence, "lat" | "lng"> | null | undefined): string {
+  return g && g.lat !== null && g.lng !== null ? `https://www.google.com/maps?q=${g.lat.toFixed(6)},${g.lng.toFixed(6)}` : "";
+}
+
+/** Short text of a punch location; "" when there was no punch or the record is older than location saving. */
+export function locationText(g: GpsEvidence | null | undefined): string {
+  if (!g) return "";
+  const away = g.distanceM !== null ? formatDistance(g.distanceM) : "";
+  switch (g.result) {
+    case "Verified":
+      return `At branch${away ? ` (${away})` : ""}`;
+    case "Captured":
+      return away ? `Saved, ${away} from branch` : "Location saved";
+    case "Outside radius":
+      return `Outside branch${away ? `, ${away} away` : ""}`;
+    case "Low accuracy":
+      return `Weak GPS${g.accuracyM !== null ? ` (±${formatDistance(g.accuracyM)})` : ""}`;
+    case "Location denied":
+      return "Not shared";
+    default:
+      return "";
+  }
+}
+
+export function locationTone(g: GpsEvidence | null | undefined): "green" | "blue" | "orange" | "red" | "gray" {
+  if (!g || g.result === "Not required") return "gray";
+  if (g.result === "Verified") return "green";
+  if (g.result === "Captured") return "blue";
+  return g.result === "Low accuracy" ? "orange" : "red";
+}
+
+export const LOCATION_FILTERS = [
+  { value: "saved", label: "Location saved" },
+  { value: "missing", label: "Location not shared" },
+  { value: "outside", label: "Outside branch radius" },
+  { value: "weak", label: "Weak GPS" },
+] as const;
+
+export function matchesLocation(r: Pick<EmployeeAttendance, "gpsIn" | "gpsOut"> | null | undefined, filter: string | undefined): boolean {
+  if (!filter) return true;
+  const gps = [r?.gpsIn, r?.gpsOut].filter((g): g is GpsEvidence => !!g);
+  if (filter === "saved") return gps.some((g) => g.lat !== null);
+  if (filter === "missing") return gps.some((g) => g.result === "Location denied");
+  if (filter === "outside") return gps.some((g) => g.result === "Outside radius");
+  if (filter === "weak") return gps.some((g) => g.result === "Low accuracy");
+  return true;
+}
+
+export const TIMING_FILTERS = [
+  { value: "late", label: "Late punch in" },
+  { value: "early", label: "Early punch out" },
+  { value: "missing", label: "Missing punch" },
+] as const;
+
+/** `flags` come from timingFlags(). */
+export function matchesTiming(flags: string[], filter: string | undefined): boolean {
+  const start = { late: "Late", early: "Early", missing: "Missing" }[filter ?? ""];
+  return !start || flags.some((f) => f.startsWith(start));
 }
 
 // ---------------------------------------------------------------------------
@@ -229,15 +302,72 @@ export function sourceLabel(r: Pick<EmployeeAttendance, "source" | "approval">):
 
 export function verificationLabel(r: Pick<EmployeeAttendance, "gpsIn" | "gpsOut" | "qrIn" | "qrOut" | "source">): string {
   if (r.source === "MANUAL" && !r.gpsIn) return "Manual entry";
-  const gps = [r.gpsIn, r.gpsOut].filter((g): g is GpsEvidence => !!g);
+  const gps = [r.gpsIn, r.gpsOut].filter((g): g is GpsEvidence => !!g && g.result !== "Not required");
   const qr = [r.qrIn, r.qrOut].filter((q): q is boolean => q !== null && q !== undefined);
-  const gpsNeeded = gps.some((g) => g.result !== "Not required");
-  const gpsOk = gpsNeeded && gps.every((g) => g.result === "Verified" || g.result === "Not required");
-  const qrOk = qr.length > 0 && qr.every(Boolean);
-  if (!gpsNeeded && !qr.length) return "Not required";
-  const bad = gps.find((g) => g.result !== "Verified" && g.result !== "Not required");
-  if ((gpsNeeded && !gpsOk) || (qr.length && !qrOk)) return `Not verified${bad ? ` (${bad.result.toLowerCase()})` : ""}`;
-  return `Verified (${[gpsNeeded ? "GPS" : "", qr.length ? "QR" : ""].filter(Boolean).join(" + ")})`;
+  if (!gps.length && !qr.length) return "Not required";
+  const bad = gps.find((g) => g.result !== "Verified" && g.result !== "Captured");
+  if (bad) return `Not verified (${bad.result.toLowerCase()})`;
+  if (qr.length && !qr.every(Boolean)) return "Not verified";
+  const verified = [gps.length && gps.every((g) => g.result === "Verified") ? "GPS" : "", qr.length ? "QR" : ""].filter(Boolean);
+  return verified.length ? `Verified (${verified.join(" + ")})` : "Location saved";
+}
+
+// ---------------------------------------------------------------------------
+// Calendar marks: one letter + colour per day, the same on every screen
+// ---------------------------------------------------------------------------
+
+export type MarkTone = "green" | "red" | "orange" | "purple" | "blue" | "teal" | "gray" | "none";
+
+export interface DayMark {
+  code: string;
+  tone: MarkTone;
+}
+
+/** Letter and colour for what attendanceState() returned. */
+export function dayMark(state: string): DayMark {
+  if (state.endsWith("(pending)")) return { code: "PA", tone: "teal" };
+  switch (state) {
+    case "Present":
+      return { code: "P", tone: "green" };
+    case "Half Day":
+      return { code: "HD", tone: "orange" };
+    case "Leave":
+      return { code: "L", tone: "purple" };
+    case "Absent":
+      return { code: "A", tone: "red" };
+    case "Weekly Off":
+      return { code: "WO", tone: "blue" };
+    case "Punched in":
+      return { code: "IN", tone: "green" };
+    case "Missing punch out":
+      return { code: "MP", tone: "red" };
+    case "Rejected":
+      return { code: "R", tone: "red" };
+    case "Not marked":
+      return { code: "?", tone: "gray" };
+    default:
+      return { code: "", tone: "none" };
+  }
+}
+
+export const MARK_LEGEND: { state: string; label: string }[] = [
+  { state: "Present", label: "Present" },
+  { state: "Half Day", label: "Half day" },
+  { state: "Leave", label: "Leave" },
+  { state: "Absent", label: "Absent" },
+  { state: "Weekly Off", label: "Weekly off" },
+  { state: "Present (pending)", label: "Pending approval" },
+  { state: "Missing punch out", label: "Missing punch out" },
+  { state: "Not marked", label: "Not marked" },
+];
+
+/** Status filter of the register ("Pending approval" also covers corrections waiting). */
+export function matchesState(state: string, filter: string | undefined, pending = false): boolean {
+  return !filter || state === filter || (filter === "Pending approval" && (pending || state.endsWith("(pending)")));
+}
+
+export function nextMonth(month: string): string {
+  return addDays(`${month}-28`, 7).slice(0, 7);
 }
 
 // ---------------------------------------------------------------------------

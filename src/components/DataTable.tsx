@@ -38,6 +38,12 @@ function display(col: Column, value: CellValue | undefined) {
       return formatTimestamp(String(value));
     case "badge":
       return <span className={`badge tone-${toneFor(String(value))}`}>{String(value)}</span>;
+    case "map":
+      return (
+        <a href={String(value)} target="_blank" rel="noopener noreferrer" className="map-link">
+          <Icon name="pin" size={14} /> Map
+        </a>
+      );
     case "mono":
       return <code style={{ fontSize: 12.5 }}>{String(value)}</code>;
     default:

@@ -18,7 +18,7 @@ import { listTickets, ticketColumns } from "./modules/support";
 import { listTat, tatColumns } from "./modules/tat";
 import { employeeColumnsFor, listEmployees } from "./modules/employees";
 import { payrollColumns, payrollView } from "./modules/payroll";
-import { dayRegister, employeeMonth, employeeMonthColumns, monthColumns, monthParam, monthRegister, registerColumns } from "./modules/attendance";
+import { dayRegister, employeeMonth, employeeMonthColumns, monthColumns, monthParam, monthRegister, registerColumns, sheetColumns, sheetExportRows } from "./modules/attendance";
 import { insuranceColumns, listVehicles, soldColumns, stockColumns, transferColumns, vehicleColumns } from "./modules/vehicles";
 
 export interface ExportDef {
@@ -49,7 +49,8 @@ export const EXPORTS: Record<string, ExportDef> = {
   "service-inflow-summary": { module: "jobCards", title: "Service inflow summary", columns: inflowSummaryColumns, rows: async (u, sp) => inflowSummaryExportRows(await buildInflowReport(u, sp)) },
   "attendance-day": { module: "attendance", title: "Attendance register", columns: registerColumns, rows: async (u, sp) => (await dayRegister(u, sp)).rows },
   "attendance-month": { module: "attendance", title: "Attendance month summary", columns: monthColumns, rows: async (u, sp) => (await monthRegister(u, sp)).rows },
-  "attendance-employee": { module: "attendance", title: "Employee attendance", columns: employeeMonthColumns, rows: async (u, sp) => (await employeeMonth(u, sp.employee ?? "", monthParam(sp)))?.rows ?? [] },
+  "attendance-employee": { module: "attendance", title: "Employee attendance", columns: employeeMonthColumns, rows: async (u, sp) => (await employeeMonth(u, sp.employee ?? "", monthParam(sp), sp))?.rows ?? [] },
+  "attendance-sheet": { module: "attendance", title: "Attendance month sheet", columns: sheetColumns, rows: sheetExportRows },
   payroll: { module: "payroll", title: "Payroll", columns: payrollColumns, rows: async (u, sp) => (await payrollView(u, sp)).rows },
   tat: { module: "tat", title: "TAT", columns: tatColumns, rows: async (u, sp) => (await listTat(u, sp)).rows },
   "service-due": { module: "serviceTracker", title: "Service due list", columns: dueColumns, rows: async (u, sp) => (await listDue(u, sp)).rows },

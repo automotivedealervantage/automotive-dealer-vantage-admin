@@ -1,13 +1,13 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { ActionButton } from "@/components/ActionButton";
+import { PunchLocations } from "@/components/attendance/PunchLocations";
 import { RejectForm } from "@/components/attendance/RejectForm";
 import { DataTable } from "@/components/DataTable";
 import { ButtonLink, Card, Details, Notice, PageHeader } from "@/components/ui";
 import { attendanceState, formatMinutes, istTime, sourceLabel, verificationLabel } from "@/lib/attendance";
 import { formatDate, todayIST } from "@/lib/dates";
 import { canAccess } from "@/lib/permissions";
-import type { GpsEvidence } from "@/lib/types";
 import { requireModule } from "@/server/auth/dal";
 import { readSP } from "@/server/common";
 import { approveAttendanceAction, rejectAttendanceAction } from "@/server/modules/attendance.actions";
@@ -48,16 +48,6 @@ function changes(before: Record<string, unknown> | null, after: Record<string, u
   return out.join(" · ");
 }
 
-function gpsItems(label: string, g: GpsEvidence | null) {
-  if (!g) return [{ label, value: "—" }];
-  return [
-    { label, value: g.result },
-    { label: `${label} – distance`, value: g.distanceM !== null ? `${g.distanceM} m` : "—" },
-    { label: `${label} – accuracy`, value: g.accuracyM !== null ? `${g.accuracyM} m` : "—" },
-    { label: `${label} – location`, value: g.lat !== null && g.lng !== null ? `${g.lat.toFixed(6)}, ${g.lng.toFixed(6)}` : "—" },
-  ];
-}
-
 export default async function AttendanceRecordPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const user = await requireModule("attendance");
   const { id } = await params;
@@ -75,7 +65,7 @@ export default async function AttendanceRecordPage({ params, searchParams }: { p
       <PageHeader
         title={`${rec.employeeName} (${rec.employeeCode}) – ${formatDate(rec.date)}`}
         description={`${sourceLabel(rec)} · ${attendanceState(rec, { today, date: rec.date })}`}
-        back={{ href: `/attendance/register?view=employee&employee=${rec.employeeId}&month=${rec.month}`, label: "Employee month" }}
+        back={{ href: `/attendance/register?view=employee&employee=${rec.employeeId}&month=${rec.month}`, label: "Employee calendar" }}
         actions={
           manage && !c ? (
             <ButtonLink href={`/attendance/new?employee=${rec.employeeId}&date=${rec.date}`} icon="edit">
@@ -145,16 +135,9 @@ export default async function AttendanceRecordPage({ params, searchParams }: { p
           ]}
         />
       </Card>
-      {(rec.gpsIn || rec.gpsOut || rec.qrIn !== null) && (
-        <Card title="Punch verification" description="Location is read only at the moment of each punch.">
-          <Details
-            items={[
-              ...gpsItems("GPS at punch in", rec.gpsIn),
-              ...gpsItems("GPS at punch out", rec.gpsOut),
-              { label: "Branch QR at punch in", value: rec.qrIn === null ? "Not required" : rec.qrIn ? "Scanned" : "No" },
-              { label: "Branch QR at punch out", value: rec.qrOut === null || rec.qrOut === undefined ? (rec.punchOutAt ? "Not required" : "—") : rec.qrOut ? "Scanned" : "No" },
-            ]}
-          />
+      {(rec.gpsIn || rec.gpsOut) && (
+        <Card title="Punch location" description="Read once at each punch. The employee is never tracked in between.">
+          <PunchLocations rec={rec} />
         </Card>
       )}
       <Card title="History" description="Every punch, entry, correction, approval and rejection, with the values before and after." flush>

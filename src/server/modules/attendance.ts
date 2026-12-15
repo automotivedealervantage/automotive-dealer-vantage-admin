@@ -3,10 +3,16 @@ import { createHmac } from "node:crypto";
 import {
   attendanceSettingsOf,
   attendanceState,
+  dayMark,
   formatMinutes,
   isMonth,
   istTime,
   isWeeklyOff,
+  locationText,
+  mapUrl,
+  matchesLocation,
+  matchesState,
+  matchesTiming,
   monthDates,
   sourceLabel,
   timingFlags,
@@ -17,7 +23,7 @@ import {
   weeklyOffRuleOn,
 } from "@/lib/attendance";
 import { todayIST } from "@/lib/dates";
-import type { SessionUser } from "@/lib/permissions";
+import { canAccess, type SessionUser } from "@/lib/permissions";
 import type { Column, Row, Stat } from "@/lib/table";
 import type { AttendanceAudit, BranchAttendanceSettings, Employee, EmployeeAttendance } from "@/lib/types";
 import { loadScoped, matches, type SP } from "@/server/common";
@@ -128,7 +134,7 @@ export function actorName(user: SessionUser): string {
 // ---------------------------------------------------------------------------
 
 export const registerColumns: Column[] = [
-  { key: "date", label: "Date", type: "date" },
+  { key: "date", label: "Date", type: "date", exportOnly: true },
   { key: "employeeCode", label: "Employee ID", type: "mono", link: true },
   { key: "employeeName", label: "Employee name" },
   { key: "department", label: "Department" },
@@ -137,6 +143,10 @@ export const registerColumns: Column[] = [
   { key: "hours", label: "Working hours" },
   { key: "state", label: "Attendance status", type: "badge" },
   { key: "timing", label: "Late / early / missing", wrap: true },
+  { key: "locationIn", label: "Location at punch in" },
+  { key: "mapIn", label: "Map (in)", type: "map" },
+  { key: "locationOut", label: "Location at punch out" },
+  { key: "mapOut", label: "Map (out)", type: "map" },
   { key: "verification", label: "Verification" },
   { key: "source", label: "Source" },
   { key: "branch", label: "Branch" },
@@ -146,11 +156,9 @@ export const registerColumns: Column[] = [
   { key: "dealer", label: "Dealer", exportOnly: true },
 ];
 
-export interface RegisterFilters {
-  date: string;
-  department?: string;
-  state?: string;
-  q?: string;
+/** Location columns of a record (both registers). */
+function locationCells(r: EmployeeAttendance | undefined) {
+  return { locationIn: locationText(r?.gpsIn), mapIn: mapUrl(r?.gpsIn), locationOut: locationText(r?.gpsOut), mapOut: mapUrl(r?.gpsOut) };
 }
 
 /**
@@ -165,15 +173,19 @@ export async function dayRegister(user: SessionUser, sp: SP): Promise<{ rows: Ro
   const branches = await getStore().getMany("branches", [...new Set(employees.map((e) => e.branchId))]);
   const offToday = (branchId: string) => isWeeklyOff(attendanceSettingsOf(branches.get(branchId)).weeklyOff, date);
   const list: { e: Employee; r: EmployeeAttendance | undefined }[] = employees.filter((e) => (e.active && (!e.joiningDate || e.joiningDate <= date)) || byEmployee.has(e.id)).map((e) => ({ e, r: byEmployee.get(e.id) }));
+  const manage = canAccess(user, "attendanceManage");
+  const flags = (x: (typeof list)[number]) => timingFlags(attendanceSettingsOf(branches.get(x.e.branchId)), x.r, { date, today });
   const state = (x: (typeof list)[number]) => (!x.r && offToday(x.e.branchId) ? "Weekly Off" : attendanceState(x.r, { today, date }));
   const rows: Row[] = list
     .filter((x) => !sp.department || x.e.department === sp.department)
-    .filter((x) => !sp.state || state(x) === sp.state || (sp.state === "Pending approval" && (x.r?.approval === "Pending" || !!x.r?.pendingChange)))
+    .filter((x) => matchesState(state(x), sp.state, x.r?.approval === "Pending" || !!x.r?.pendingChange))
+    .filter((x) => matchesLocation(x.r, sp.gps))
+    .filter((x) => matchesTiming(flags(x), sp.timing))
     .filter((x) => matches(sp.q, x.e.name, x.e.employeeCode, x.e.mobile))
     .sort((a, b) => a.e.employeeCode.localeCompare(b.e.employeeCode, "en-IN", { numeric: true }))
     .map(({ e, r }) => ({
       id: r?.id ?? `new-${e.id}`,
-      href: r ? `/attendance/${r.id}` : `/attendance/new?employee=${e.id}&date=${date}`,
+      href: r ? `/attendance/${r.id}` : manage && date <= today ? `/attendance/new?employee=${e.id}&date=${date}` : undefined,
       date,
       employeeCode: e.employeeCode,
       employeeName: e.name,
@@ -182,7 +194,8 @@ export async function dayRegister(user: SessionUser, sp: SP): Promise<{ rows: Ro
       punchOut: r?.punchOutAt ? istTime(r.punchOutAt) : "—",
       hours: formatMinutes(r?.durationMin),
       state: !r && offToday(e.branchId) ? "Weekly Off" : attendanceState(r, { today, date }),
-      timing: timingFlags(attendanceSettingsOf(branches.get(e.branchId)), r, { date, today }).join(" · "),
+      timing: flags({ e, r }).join(" · "),
+      ...locationCells(r),
       verification: r ? verificationLabel(r) : "—",
       source: r ? sourceLabel(r) + (r.pendingChange ? " · correction pending" : "") : "—",
       note: r ? [r.reviewNote, r.reason, r.rejectReason].filter(Boolean).join(" · ") : "",
@@ -203,8 +216,10 @@ export async function dayRegister(user: SessionUser, sp: SP): Promise<{ rows: Ro
     { label: "Not marked", value: String(n("Not marked") + n("Missing punch out")), tone: "gray", sub: n("Missing punch out") ? `${n("Missing punch out")} missing punch out` : "needs manager entry" },
     { label: "Pending approval", value: String(pending), tone: "teal", href: "/attendance/approvals" },
   ];
-  const late = list.filter((x) => timingFlags(attendanceSettingsOf(branches.get(x.e.branchId)), x.r, { date, today }).some((f) => f.startsWith("Late") || f.startsWith("Early"))).length;
+  const late = list.filter((x) => flags(x).some((f) => f.startsWith("Late") || f.startsWith("Early"))).length;
   if (late) stats.push({ label: "Late in / early out", value: String(late), tone: "orange", sub: "against the shift timing" });
+  const noLocation = list.filter((x) => matchesLocation(x.r, "missing")).length;
+  if (noLocation) stats.push({ label: "Location not shared", value: String(noLocation), tone: "red", sub: "punched without location" });
   return { rows, stats, date };
 }
 
@@ -333,6 +348,118 @@ export async function monthRegister(user: SessionUser, sp: SP): Promise<{ rows: 
   return { rows, month };
 }
 
+// ---------------------------------------------------------------------------
+// Calendar and month sheet: one cell per employee + date
+// ---------------------------------------------------------------------------
+
+export interface DayCell {
+  date: string;
+  /** "—" for a future date with nothing on it */
+  state: string;
+  punchIn: string;
+  punchOut: string;
+  hours: string;
+  flags: string[];
+  /** an approval is waiting (punch, manual entry or correction) */
+  pending: boolean;
+  /** location saved at a punch / a punch without location / neither */
+  location: "saved" | "missing" | "";
+  href?: string;
+}
+
+function dayCell(e: Employee, settings: BranchAttendanceSettings, r: EmployeeAttendance | undefined, date: string, today: string, manage: boolean): DayCell {
+  const before = !!e.joiningDate && date < e.joiningDate;
+  return {
+    date,
+    state: before && !r ? "Not joined" : !r && isWeeklyOff(settings.weeklyOff, date) ? "Weekly Off" : attendanceState(r, { today, date }),
+    punchIn: r?.punchInAt ? istTime(r.punchInAt) : "",
+    punchOut: r?.punchOutAt ? istTime(r.punchOutAt) : "",
+    hours: r?.durationMin != null ? formatMinutes(r.durationMin) : "",
+    flags: timingFlags(settings, r, { date, today }),
+    pending: !!r && (r.approval === "Pending" || !!r.pendingChange),
+    location: matchesLocation(r, "missing") ? "missing" : matchesLocation(r, "saved") ? "saved" : "",
+    href: r ? `/attendance/${r.id}` : before || date > today || !manage ? undefined : `/attendance/new?employee=${e.id}&date=${date}`,
+  };
+}
+
+export interface SheetRow {
+  id: string;
+  code: string;
+  name: string;
+  department: string;
+  branch: string;
+  href: string;
+  days: DayCell[];
+}
+
+/** Every employee in scope with every date of the month (calendar counts and month sheet). */
+export async function monthSheet(user: SessionUser, sp: SP): Promise<{ rows: SheetRow[]; month: string }> {
+  const month = monthParam(sp);
+  const today = todayIST();
+  const manage = canAccess(user, "attendanceManage");
+  const [{ rows: employees }, { rows: records }, names] = await Promise.all([loadScoped(user, "employees", sp), loadScoped(user, "attendance", sp, { month }), nameMaps()]);
+  const branches = await getStore().getMany("branches", [...new Set(employees.map((e) => e.branchId))]);
+  const byKey = new Map(records.map((r) => [`${r.employeeId}|${r.date}`, r]));
+  const marked = new Set(records.map((r) => r.employeeId));
+  const dates = monthDates(month);
+  const rows = employees
+    .filter((e) => marked.has(e.id) || (e.active && (!e.joiningDate || e.joiningDate <= `${month}-31`)))
+    .filter((e) => !sp.department || e.department === sp.department)
+    .filter((e) => matches(sp.q, e.name, e.employeeCode, e.mobile))
+    .sort((a, b) => a.employeeCode.localeCompare(b.employeeCode, "en-IN", { numeric: true }))
+    .map((e) => {
+      const settings = attendanceSettingsOf(branches.get(e.branchId));
+      return {
+        id: e.id,
+        code: e.employeeCode,
+        name: e.name,
+        department: e.department ?? "",
+        branch: names.branch.get(e.branchId) ?? "—",
+        href: `/attendance/register?view=employee&employee=${e.id}&month=${month}`,
+        days: dates.map((d) => dayCell(e, settings, byKey.get(`${e.id}|${d}`), d, today, manage)),
+      };
+    });
+  return { rows, month };
+}
+
+/** Days of one status in a sheet row; "Not marked" includes a missing punch out and a rejected day. */
+export function sheetTotal(row: Pick<SheetRow, "days">, state: "Present" | "Half Day" | "Leave" | "Absent" | "Weekly Off" | "Not marked"): number {
+  return row.days.filter((d) => d.state === state || (state === "Not marked" && (d.state === "Missing punch out" || d.state === "Rejected"))).length;
+}
+
+export const sheetColumns: Column[] = [
+  { key: "employeeCode", label: "Employee ID" },
+  { key: "employeeName", label: "Employee name" },
+  { key: "department", label: "Department" },
+  ...Array.from({ length: 31 }, (_, i): Column => ({ key: `d${i + 1}`, label: String(i + 1) })),
+  { key: "present", label: "Present", type: "number" },
+  { key: "halfDay", label: "Half day", type: "number" },
+  { key: "leave", label: "Leave", type: "number" },
+  { key: "absent", label: "Absent", type: "number" },
+  { key: "weeklyOff", label: "Weekly off", type: "number" },
+  { key: "notMarked", label: "Not marked", type: "number" },
+  { key: "branch", label: "Branch" },
+];
+
+/** Month sheet for Excel: the same letters as on screen. */
+export async function sheetExportRows(user: SessionUser, sp: SP): Promise<Row[]> {
+  const { rows } = await monthSheet(user, sp);
+  return rows.map((r) => ({
+    id: r.id,
+    employeeCode: r.code,
+    employeeName: r.name,
+    department: r.department,
+    ...Object.fromEntries(r.days.map((d, i) => [`d${i + 1}`, dayMark(d.state).code])),
+    present: sheetTotal(r, "Present"),
+    halfDay: sheetTotal(r, "Half Day"),
+    leave: sheetTotal(r, "Leave"),
+    absent: sheetTotal(r, "Absent"),
+    weeklyOff: sheetTotal(r, "Weekly Off"),
+    notMarked: sheetTotal(r, "Not marked"),
+    branch: r.branch,
+  }));
+}
+
 export const employeeMonthColumns: Column[] = [
   { key: "date", label: "Date", type: "date", link: true },
   { key: "day", label: "Day" },
@@ -341,13 +468,17 @@ export const employeeMonthColumns: Column[] = [
   { key: "hours", label: "Working hours" },
   { key: "state", label: "Attendance status", type: "badge" },
   { key: "timing", label: "Late / early / missing", wrap: true },
+  { key: "locationIn", label: "Location at punch in" },
+  { key: "mapIn", label: "Map (in)", type: "map" },
+  { key: "locationOut", label: "Location at punch out" },
+  { key: "mapOut", label: "Map (out)", type: "map" },
   { key: "verification", label: "Verification" },
   { key: "source", label: "Source" },
   { key: "note", label: "Note", wrap: true },
 ];
 
 /** One employee's month, every date up to today (marked or not). */
-export async function employeeMonth(user: SessionUser, employeeId: string, month: string): Promise<{ employee: Employee; rows: Row[] } | null> {
+export async function employeeMonth(user: SessionUser, employeeId: string, month: string, sp: SP = {}): Promise<{ employee: Employee; rows: Row[]; days: DayCell[] } | null> {
   const store = getStore();
   const e = await store.get("employees", employeeId);
   if (!e || !userCanSee(user, e)) return null;
@@ -355,27 +486,27 @@ export async function employeeMonth(user: SessionUser, employeeId: string, month
   const [records, branch] = await Promise.all([store.list("attendance", { branchId: e.branchId, employeeId: e.id, month }), store.get("branches", e.branchId)]);
   const byDate = new Map(records.map((r) => [r.date, r]));
   const settings = attendanceSettingsOf(branch);
-  const rules = settings.weeklyOff;
-  const rows: Row[] = monthDates(month)
-    .filter((d) => d <= today)
-    .map((date) => {
+  const days = monthDates(month).map((date) => dayCell(e, settings, byDate.get(date), date, today, canAccess(user, "attendanceManage")));
+  const rows: Row[] = days
+    .filter((d) => d.date <= today)
+    .filter((d) => matchesState(d.state, sp.state, d.pending) && matchesLocation(byDate.get(d.date), sp.gps) && matchesTiming(d.flags, sp.timing))
+    .map(({ date, state, href, flags }) => {
       const r = byDate.get(date);
-      const before = !!e.joiningDate && date < e.joiningDate;
-      const state = before && !r ? "Not joined" : !r && isWeeklyOff(rules, date) ? "Weekly Off" : attendanceState(r, { today, date });
       return {
         id: r?.id ?? `d-${date}`,
-        href: r ? `/attendance/${r.id}` : before ? undefined : `/attendance/new?employee=${e.id}&date=${date}`,
+        href,
         date,
         day: WEEKDAYS_SHORT[weekdayOf(date)],
         punchIn: r?.punchInAt ? istTime(r.punchInAt) : "—",
         punchOut: r?.punchOutAt ? istTime(r.punchOutAt) : "—",
         hours: formatMinutes(r?.durationMin),
         state,
-        timing: timingFlags(settings, r, { date, today }).join(" · "),
+        timing: flags.join(" · "),
+        ...locationCells(r),
         verification: r ? verificationLabel(r) : "—",
         source: r ? sourceLabel(r) + (r.pendingChange ? " · correction pending" : "") : "—",
         note: r ? [r.reviewNote, r.reason, r.rejectReason ? `Rejected: ${r.rejectReason}` : ""].filter(Boolean).join(" · ") : "",
       };
     });
-  return { employee: e, rows };
+  return { employee: e, rows, days };
 }

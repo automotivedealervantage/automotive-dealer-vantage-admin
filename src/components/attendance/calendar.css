@@ -1,0 +1,75 @@
+/* Attendance calendars and month sheet (DMS and employee app). */
+.t-green { --m: #157347; --ms: #e3f4ea; }
+.t-red { --m: #b3232a; --ms: #fde8e8; }
+.t-orange { --m: #94500a; --ms: #fdeed6; }
+.t-purple { --m: #5b3bb5; --ms: #ede7fb; }
+.t-blue { --m: #1c5fd4; --ms: #e6eefc; }
+.t-teal { --m: #0b6873; --ms: #dcf1f3; }
+.t-gray { --m: #5a6575; --ms: #eceff3; }
+.t-none { --m: #8a94a3; --ms: transparent; }
+
+.cal-nav { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin-bottom: 14px; }
+.cal-nav h2 { margin: 0; font-size: 18px; min-width: 150px; text-align: center; }
+.cal-nav > div { display: flex; align-items: center; gap: 8px; }
+.cal-step { display: inline-grid; place-items: center; width: 40px; height: 40px; border: 1px solid var(--line); border-radius: 8px; color: var(--ink); background: #fff; text-decoration: none; }
+.cal-step:hover { background: var(--bg); }
+.cal-step[aria-disabled="true"] { opacity: 0.35; pointer-events: none; }
+
+.cal { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 6px; }
+.cal-head { font-size: 12px; font-weight: 600; color: var(--ink-mute); text-align: center; padding: 2px 0 4px; }
+.cal-day { display: flex; flex-direction: column; gap: 4px; min-height: 92px; padding: 7px 8px; border: 1px solid var(--line); border-radius: 8px; background: #fff; color: var(--ink); text-decoration: none; text-align: left; font: inherit; min-width: 0; }
+a.cal-day:hover, button.cal-day:hover { border-color: var(--accent); }
+a.cal-day:focus-visible, button.cal-day:focus-visible, .sheet a:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.cal-day.is-marked { background: var(--ms); border-color: transparent; }
+.cal-day.is-today { box-shadow: inset 0 0 0 2px var(--accent); }
+.cal-day.is-future { background: transparent; color: var(--ink-mute); }
+.cal-day.is-dim { opacity: 0.3; }
+.cal-top { display: flex; align-items: center; justify-content: space-between; gap: 4px; font-size: 13px; font-weight: 600; }
+.cal-top .pin-saved { color: #157347; }
+.cal-top .pin-missing { color: #b3232a; }
+.cal-state { font-size: 12.5px; font-weight: 600; color: var(--m); line-height: 1.25; }
+.cal-sub { font-size: 11.5px; color: var(--ink-soft); line-height: 1.35; }
+.cal-flag { font-size: 11.5px; color: #94500a; line-height: 1.3; }
+.cal-counts { display: flex; flex-wrap: wrap; gap: 4px; }
+
+.mark { display: inline-flex; align-items: center; justify-content: center; gap: 4px; min-width: 26px; padding: 2px 6px; border-radius: 5px; font-size: 12px; font-weight: 600; color: var(--m); background: var(--ms); font-variant-numeric: tabular-nums; }
+.cal-day .mark { background: var(--ms); }
+.cal-legend { display: flex; flex-wrap: wrap; gap: 8px 14px; margin-top: 14px; font-size: 12.5px; color: var(--ink-soft); }
+.cal-legend span { display: inline-flex; align-items: center; gap: 6px; }
+
+.sheet-wrap { overflow: auto; max-height: 72vh; }
+.sheet { border-collapse: separate; border-spacing: 0; font-size: 12.5px; width: max-content; min-width: 100%; }
+.sheet th, .sheet td { padding: 5px 3px; border-bottom: 1px solid var(--line); text-align: center; background: #fff; }
+.sheet thead th:not(.who) { min-width: 34px; }
+.sheet thead th { position: sticky; top: 0; z-index: 2; font-weight: 600; color: var(--ink-soft); background: #f8f9fb; }
+.sheet thead th small { display: block; font-weight: 500; color: var(--ink-mute); font-size: 11px; }
+.sheet .who { position: sticky; left: 0; z-index: 1; text-align: left; padding: 6px 14px; min-width: 190px; border-right: 1px solid var(--line); }
+.sheet thead .who { z-index: 3; }
+.sheet .who small { display: block; color: var(--ink-mute); font-weight: 400; }
+.sheet .is-today { background: #eef4fe; }
+.sheet .total { font-weight: 600; min-width: 34px; font-variant-numeric: tabular-nums; }
+.sheet a { text-decoration: none; }
+.sheet .is-dim { opacity: 0.2; }
+
+.loc-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 14px; }
+.loc { border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; }
+.loc-top { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 8px; }
+.loc-time { font-size: 22px; font-weight: 600; }
+.loc dl { display: grid; grid-template-columns: auto 1fr; gap: 4px 14px; margin: 10px 0 12px; font-size: 13.5px; }
+.loc dt { color: var(--ink-mute); }
+.loc dd { margin: 0; }
+.map-link { display: inline-flex; align-items: center; gap: 4px; font-weight: 600; white-space: nowrap; }
+
+@media (max-width: 720px) {
+  .cal { gap: 4px; }
+  .cal-day { min-height: 58px; padding: 5px; align-items: center; text-align: center; border-radius: 7px; }
+  .cal-top { justify-content: center; }
+  .cal-team .cal-counts { justify-content: center; gap: 2px; }
+  .cal-team .cal-day { padding: 5px 2px; }
+  .cal-team .mark { font-size: 10.5px; padding: 1px 3px; min-width: 0; gap: 2px; white-space: nowrap; }
+  .cal-sub, .cal-flag, .cal-long { display: none; }
+  .sheet .who { min-width: 130px; padding: 6px 8px; }
+}
+@media (min-width: 721px) {
+  .cal-short { display: none; }
+}

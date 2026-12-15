@@ -13,7 +13,8 @@ export interface Row {
   [key: string]: CellValue | undefined;
 }
 
-export type ColumnType = "text" | "mono" | "money" | "number" | "date" | "datetime" | "timestamp" | "badge" | "days" | "actions";
+/** map = a Google Maps address, shown as a "Map" link */
+export type ColumnType = "text" | "mono" | "money" | "number" | "date" | "datetime" | "timestamp" | "badge" | "map" | "days" | "actions";
 
 export interface Column {
   key: string;
@@ -71,10 +72,12 @@ export function toneFor(value: string | null | undefined): Tone {
       "free",
       "invoiced",
       "promoters",
+      "present",
+      "punched in",
     ].includes(v)
   )
     return "green";
-  if (["rejected", "expired", "breached", "overdue", "critical", "failed", "inactive", "high", "wrong number", "cancelled", "detractors"].includes(v) || v.startsWith("appointment missed"))
+  if (["rejected", "expired", "breached", "overdue", "critical", "failed", "inactive", "high", "wrong number", "cancelled", "detractors", "absent", "missing punch out"].includes(v) || v.startsWith("appointment missed"))
     return "red";
   if (
     [
@@ -97,12 +100,13 @@ export function toneFor(value: string | null | undefined): Tone {
       "repair/pending",
       "unallocated",
       "passives",
+      "half day",
     ].includes(v)
   )
     return "orange";
-  if (["hold", "in progress", "processing", "parts on the way", "appointment booked", "on the way", "stock", "float motor fitted", "allocated"].includes(v)) return "blue";
-  if (["sold", "paid service", "paid", "job complete"].includes(v)) return "teal";
-  if (["other dealer sold", "super admin"].includes(v)) return "purple";
+  if (["hold", "in progress", "processing", "parts on the way", "appointment booked", "on the way", "stock", "float motor fitted", "allocated", "weekly off"].includes(v)) return "blue";
+  if (["sold", "paid service", "paid", "job complete"].includes(v) || v.endsWith("(pending)")) return "teal";
+  if (["other dealer sold", "super admin", "leave"].includes(v)) return "purple";
   return "gray";
 }
 

@@ -2658,6 +2658,10 @@ table.table {
   }
   .filters .field {
     flex: 1 1 140px;
+    min-width: 0;
+  }
+  .filters .field .input {
+    min-width: 0;
   }
   .filter-actions {
     width: 100%;

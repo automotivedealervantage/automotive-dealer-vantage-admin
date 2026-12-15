@@ -24,7 +24,9 @@ const securityHeaders = [
   { key: "X-Content-Type-Options", value: "nosniff" },
   { key: "X-Frame-Options", value: "DENY" },
   { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
-  { key: "Permissions-Policy", value: "camera=(), microphone=(), geolocation=()" },
+  // Location may be asked for on our own pages only (attendance punch, branch location). It must be allowed on every
+  // page: the browser keeps the policy of the first page opened while the user moves around inside the app.
+  { key: "Permissions-Policy", value: "camera=(), microphone=(), geolocation=(self)" },
   { key: "Strict-Transport-Security", value: "max-age=63072000; includeSubDomains; preload" },
   { key: "X-Robots-Tag", value: "noindex, nofollow" },
 ];
@@ -44,8 +46,6 @@ const nextConfig: NextConfig = {
     // A later entry overrides the same header of an earlier one.
     return [
       { source: "/:path*", headers: securityHeaders },
-      // branch location ("Use my current location") in attendance settings
-      { source: "/attendance/settings/:path*", headers: [{ key: "Permissions-Policy", value: "camera=(), microphone=(), geolocation=(self)" }] },
     ];
   },
 };
