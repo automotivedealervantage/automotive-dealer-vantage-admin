@@ -4,6 +4,7 @@ import { notFound } from "next/navigation";
 import { EntityForm } from "@/components/EntityForm";
 import { SectionTabs } from "@/components/SectionTabs";
 import { Card, Details, PageHeader, SavedNotice } from "@/components/ui";
+import { attendanceSettingsOf } from "@/lib/attendance";
 import { valuesFrom } from "@/lib/forms";
 import { requireModule } from "@/server/auth/dal";
 import { readSP } from "@/server/common";
@@ -42,6 +43,7 @@ export default async function BranchPage({ params, searchParams }: { params: Pro
                       { label: "Status", value: branch.active ? "Active" : "Inactive", type: "badge" },
                       ...(branch.active ? [] : [{ label: "Inactive reason", value: branch.inactiveReason }]),
                       { label: "Dealer status", value: dealer?.active ? "Active" : "Inactive", type: "badge" },
+                      { label: "Attendance location", value: <Link href={`/attendance/settings/${branch.id}`}>{attendanceSettingsOf(branch).latitude === null ? "Not set (set it)" : "Set (view or change)"}</Link> },
                       { label: "Created", value: branch.createdAt, type: "timestamp" },
                     ]}
                   />

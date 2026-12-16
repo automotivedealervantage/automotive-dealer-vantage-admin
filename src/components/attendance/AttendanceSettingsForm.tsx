@@ -1,8 +1,9 @@
 "use client";
 
-import { useActionState, useState } from "react";
+import { useActionState } from "react";
 import { initialActionState, type ActionState } from "@/lib/action-state";
 import { WEEKDAYS } from "@/lib/attendance";
+import { LocationFields } from "./LocationFields";
 
 export interface SettingsDefaults {
   weeklyOff: number[];
@@ -35,25 +36,8 @@ function Check({ name, label, defaultChecked, hint }: { name: string; label: str
 /** Weekly off, GPS radius, branch QR and branch permissions of one branch. */
 export function AttendanceSettingsForm({ action, defaults }: { action: (prev: ActionState, formData: FormData) => Promise<ActionState>; defaults: SettingsDefaults }) {
   const [state, formAction, pending] = useActionState(action, initialActionState);
-  const [lat, setLat] = useState(defaults.latitude);
-  const [lng, setLng] = useState(defaults.longitude);
-  const [geoNote, setGeoNote] = useState("");
   const errors = state.fieldErrors ?? {};
   const err = (k: string) => (errors[k] ? <span className="field-msg">{errors[k]}</span> : null);
-
-  function useHere() {
-    if (!navigator.geolocation) return setGeoNote("This browser cannot read the location.");
-    setGeoNote("Reading location…");
-    navigator.geolocation.getCurrentPosition(
-      (p) => {
-        setLat(p.coords.latitude.toFixed(6));
-        setLng(p.coords.longitude.toFixed(6));
-        setGeoNote(`Location filled (accuracy about ${Math.round(p.coords.accuracy)} m). Save to keep it.`);
-      },
-      () => setGeoNote("Location permission was refused or the location is not available."),
-      { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 },
-    );
-  }
 
   return (
     <form action={formAction}>
@@ -109,32 +93,11 @@ export function AttendanceSettingsForm({ action, defaults }: { action: (prev: Ac
             defaultChecked={defaults.geofenceEnabled}
             hint="The location is saved at every punch, with or without this check. It is read only at that moment, never tracked during the day."
           />
-          <div className={`field${errors.latitude ? " field-error" : ""}`}>
-            <label htmlFor="as-lat">Branch latitude</label>
-            <input id="as-lat" name="latitude" className="input" inputMode="decimal" value={lat} onChange={(e) => setLat(e.target.value)} placeholder="e.g. 28.613939" />
-            {err("latitude")}
-          </div>
-          <div className={`field${errors.longitude ? " field-error" : ""}`}>
-            <label htmlFor="as-lng">Branch longitude</label>
-            <input id="as-lng" name="longitude" className="input" inputMode="decimal" value={lng} onChange={(e) => setLng(e.target.value)} placeholder="e.g. 77.209023" />
-            {err("longitude")}
-          </div>
-          <div className="field">
-            <label>&nbsp;</label>
-            <button type="button" className="btn btn-secondary" onClick={useHere}>
-              Use my current location
-            </button>
-            {Number(lat) !== 0 && Number(lng) !== 0 && Number.isFinite(Number(lat)) && Number.isFinite(Number(lng)) && (
-              <a className="field-hint" href={`https://www.google.com/maps?q=${Number(lat)},${Number(lng)}`} target="_blank" rel="noopener noreferrer">
-                Check this point in Google Maps
-              </a>
-            )}
-            {geoNote && <span className="field-hint">{geoNote}</span>}
-          </div>
+          <LocationFields latitude={defaults.latitude} longitude={defaults.longitude} errors={errors} />
           <div className={`field${errors.radiusM ? " field-error" : ""}`}>
             <label htmlFor="as-rad">Allowed radius (metres)</label>
             <input id="as-rad" name="radiusM" className="input" inputMode="numeric" defaultValue={defaults.radiusM} />
-            <span className="field-hint">150 m is a starting suggestion; set what suits the branch.</span>
+            <span className="field-hint">100 m is the standard; set what suits the branch.</span>
             {err("radiusM")}
           </div>
           <div className={`field${errors.maxAccuracyM ? " field-error" : ""}`}>

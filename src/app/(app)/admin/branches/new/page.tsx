@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { LocationFields } from "@/components/attendance/LocationFields";
 import { EntityForm } from "@/components/EntityForm";
 import { Card, PageHeader } from "@/components/ui";
 import type { FormSection } from "@/lib/forms";
@@ -29,7 +30,14 @@ export default async function NewBranchPage({ searchParams }: { searchParams: Pr
           action={createBranchAction}
           submitLabel="Create branch"
           cancelHref="/admin/branches"
-        />
+        >
+          <div className="form-section">
+            <div className="form-section-title">Branch location for attendance (optional, can be set later from the dashboard)</div>
+            <div className="form-grid">
+              <LocationFields />
+            </div>
+          </div>
+        </EntityForm>
       </Card>
     </>
   );

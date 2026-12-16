@@ -165,6 +165,15 @@ export function canAccess(user: SessionUser | null, module: ModuleKey): boolean 
   }
 }
 
+/**
+ * Who may set the location of a branch: Super Admin and the dealer's Admin
+ * login. The branch's own Admin login may set it once, while it is missing;
+ * moving it later would let a branch move its own attendance check.
+ */
+export function canSetBranchLocation(user: SessionUser, alreadySet: boolean): boolean {
+  return canAccess(user, "attendanceSettings") || (!alreadySet && canAccess(user, "attendance") && user.role === "BRANCH" && user.department === "ADMIN");
+}
+
 export const isSuperAdmin = (u: SessionUser | null) => u?.role === "SUPER_ADMIN";
 
 /** Bulk/record deletion is Super Admin only (client rule). */

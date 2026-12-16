@@ -24,11 +24,11 @@ import {
   weeklyOffRuleOn,
 } from "@/lib/attendance";
 import { todayIST } from "@/lib/dates";
-import { canAccess, type SessionUser } from "@/lib/permissions";
+import { canAccess, canSetBranchLocation, type SessionUser } from "@/lib/permissions";
 import type { Column, Row, Stat } from "@/lib/table";
 import type { AttendanceAudit, BranchAttendanceSettings, Employee, EmployeeAttendance } from "@/lib/types";
 import { loadScoped, matches, type SP } from "@/server/common";
-import { nameMaps, userCanSee } from "@/server/scope";
+import { nameMaps, scopeOptions, userCanSee } from "@/server/scope";
 import { getStore, type DataStore } from "@/server/store";
 import { branchRecordId } from "@/server/store/paths";
 
@@ -41,6 +41,23 @@ export const salarySlipId = (branchId: string, employeeId: string, month: string
 
 export async function branchAttendance(branchId: string, store: DataStore = getStore()): Promise<BranchAttendanceSettings> {
   return attendanceSettingsOf(await store.get("branches", branchId));
+}
+
+/** Active branches whose location is missing and can be set by this user (dashboard notice). */
+export async function branchesWithoutLocation(user: SessionUser): Promise<{ id: string; label: string }[]> {
+  if (!canSetBranchLocation(user, false)) return [];
+  const { dealers, branches } = await scopeOptions(user);
+  const full = await getStore().getMany(
+    "branches",
+    branches.map((b) => b.id),
+  );
+  const dealer = new Map(dealers.map((d) => [d.id, d.name]));
+  return branches
+    .filter((b) => {
+      const s = attendanceSettingsOf(full.get(b.id));
+      return s.latitude === null || s.longitude === null;
+    })
+    .map((b) => ({ id: b.id, label: `${b.name} (${b.code})${user.role === "SUPER_ADMIN" ? ` · ${dealer.get(b.dealerId) ?? ""}` : ""}` }));
 }
 
 // ---------------------------------------------------------------------------

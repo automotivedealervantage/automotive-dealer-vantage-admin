@@ -2,6 +2,7 @@
 
 import { redirect } from "next/navigation";
 import type { ActionState } from "@/lib/action-state";
+import { defaultAttendanceSettings, parseLocation, withBranchLocation } from "@/lib/attendance";
 import { normalizeCode } from "@/lib/format";
 import type { DepartmentPasswords } from "@/lib/types";
 import { assertSuperAdmin } from "@/server/auth/dal";
@@ -9,6 +10,7 @@ import { hashPassword, passwordProblem } from "@/server/auth/password";
 import { audit, changedFields } from "@/server/audit";
 import { deleteRecords, guarded, parseForm, RuleError, writeScope } from "@/server/common";
 import { getStore } from "@/server/store";
+import { actorName } from "./attendance";
 import { branchSections, customerTypeSections, dealerSections, salesModelSections } from "./admin";
 
 const CODE_RE = /^[A-Z0-9][A-Z0-9-]{1,29}$/;
@@ -130,6 +132,8 @@ export async function createBranchAction(_prev: ActionState, formData: FormData)
     if (!dealer) return { error: "Please correct the highlighted fields.", fieldErrors: { dealerId: "Select a dealer." } };
     if (!CODE_RE.test(v.code)) return { error: "Please correct the highlighted fields.", fieldErrors: { code: "Use 2-30 letters, numbers or -." } };
     if (await codeTaken(v.code)) return CODE_TAKEN;
+    const at = parseLocation(formData.get("latitude"), formData.get("longitude"));
+    if (at && "error" in at) return at;
     const codes = await sourceCodes(v, null);
     if ("state" in codes) return codes.state;
     const pw = await passwordsFrom(v);
@@ -138,12 +142,12 @@ export async function createBranchAction(_prev: ActionState, formData: FormData)
     const loginId = normalizeCode(v.code);
     const branch = await store.transaction(async (tx) => {
       if (await tx.get("credentials", loginId)) throw new RuleError("This ID is already used by another login.");
-      const created = await tx.create("branches", { dealerId: dealer.id, code: loginId, name: v.name, mobile: v.mobile, active: true, ...codes });
+      const created = await tx.create("branches", { dealerId: dealer.id, code: loginId, name: v.name, mobile: v.mobile, active: true, ...codes, ...(at ? { attendance: withBranchLocation(defaultAttendanceSettings(), at, actorName(user)) } : {}) });
       await tx.create("credentials", { id: loginId, role: "BRANCH", accountId: created.id, dealerId: dealer.id, branchId: created.id, passwords: pw.passwords, passwordHash: null });
       return created;
     });
     id = branch.id;
-    await audit(user, "create", "branch", branch.id, `Created branch ${v.code} (${v.name}) under ${dealer.code}`, { dealerId: dealer.id, branchId: branch.id });
+    await audit(user, "create", "branch", branch.id, `Created branch ${v.code} (${v.name}) under ${dealer.code}${at ? `; location ${at.latitude}, ${at.longitude}` : ""}`, { dealerId: dealer.id, branchId: branch.id });
     return { ok: true };
   });
   if (result.ok && id) redirect(`/admin/branches/${id}?saved=1`);

@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import Link from "@/components/AppLink";
+import { BranchLocationNotice } from "@/components/attendance/BranchLocationNotice";
 import { ManagerDashboard } from "@/components/attendance/ManagerDashboard";
 import { FilterBar } from "@/components/FilterBar";
 import { ServiceOverviewPanel } from "@/components/ServiceOverviewPanel";
@@ -11,6 +12,7 @@ import { requireUser } from "@/server/auth/dal";
 import { latestAudit } from "@/server/audit";
 import { formScope, readSP } from "@/server/common";
 import { resolveViewScope } from "@/server/scope";
+import { branchesWithoutLocation } from "@/server/modules/attendance";
 import { dashboardData } from "@/server/modules/dashboard";
 import { serviceOverview } from "@/server/modules/service";
 
@@ -24,7 +26,7 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
     return <ManagerDashboard user={user} />;
   }
   const sp = await readSP(searchParams);
-  const [data, scope, overview] = await Promise.all([dashboardData(user, sp), formScope(user), canAccess(user, "serviceTracker") ? serviceOverview(user, sp, sp.svcMonth) : null]);
+  const [data, scope, overview, noLocation] = await Promise.all([dashboardData(user, sp), formScope(user), canAccess(user, "serviceTracker") ? serviceOverview(user, sp, sp.svcMonth) : null, branchesWithoutLocation(user)]);
   const activityScope = await resolveViewScope(user, { dealer: sp.dealer, branch: sp.branch });
   const activity = (activityScope.empty ? [] : await latestAudit(activityScope, { limit: user.role === "SUPER_ADMIN" ? 12 : 25 }))
     .filter((l) => l.action !== "login" && l.action !== "logout" && canSeeAuditEntry(user, l))
@@ -36,6 +38,7 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
         title={`Welcome, ${user.displayName}`}
         description={`${roleLabel(user)} · ${formatDate(todayIST())}`}
       />
+      <BranchLocationNotice branches={noLocation} />
       {user.role === "SUPER_ADMIN" && (
         <div style={{ marginBottom: 18 }}>
           <Card title="Admin setup" description="Manage dealer and branch accounts, their department passwords and status, and employee logins of any dealer.">

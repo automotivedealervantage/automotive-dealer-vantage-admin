@@ -1,8 +1,9 @@
 "use server";
 
 import type { ActionState } from "@/lib/action-state";
-import { attendanceSettingsOf, HHMM_RE, weekdayNames, weeklyOffRuleOn } from "@/lib/attendance";
+import { attendanceSettingsOf, HHMM_RE, parseLocation, weekdayNames, weeklyOffRuleOn, withBranchLocation } from "@/lib/attendance";
 import { isValidDate, todayIST } from "@/lib/dates";
+import { canSetBranchLocation } from "@/lib/permissions";
 import type { BranchAttendanceSettings } from "@/lib/types";
 import { assertModule } from "@/server/auth/dal";
 import { audit } from "@/server/audit";
@@ -116,5 +117,25 @@ export async function saveAttendanceSettingsAction(branchId: string, _prev: Acti
     await store.update("branches", branch.id, { attendance: next });
     await audit(user, "update", "attendance settings", branch.id, `${branch.name}: ${changes.join("; ")}`, { dealerId: branch.dealerId, branchId: branch.id });
     return { ok: true, message: "Attendance settings saved." };
+  });
+}
+
+/** Sets the location of a branch from the dashboard notice and turns on the 100 m check. */
+export async function setBranchLocationAction(_prev: ActionState, formData: FormData): Promise<ActionState> {
+  return guarded(async (): Promise<ActionState> => {
+    const user = await assertModule("dashboard");
+    const at = parseLocation(formData.get("latitude"), formData.get("longitude"));
+    if (!at) return { error: "Capture the branch location, or enter its latitude and longitude." };
+    if ("error" in at) return at;
+    const branch = await getStore().transaction(async (tx) => {
+      const b = await tx.get("branches", String(formData.get("branchId") ?? ""));
+      if (!b || !b.active || !userCanSee(user, { dealerId: b.dealerId, branchId: b.id })) throw new RuleError("Branch not found, or you do not have access to it.");
+      const current = attendanceSettingsOf(b);
+      const isSet = current.latitude !== null && current.longitude !== null;
+      if (!canSetBranchLocation(user, isSet)) throw new RuleError(isSet ? "The location of this branch is already set. Ask your dealer's Admin login to change it." : "You do not have access to set the branch location.");
+      return tx.update("branches", b.id, { attendance: withBranchLocation(current, at, actorName(user)) });
+    });
+    await audit(user, "update", "attendance settings", branch.id, `${branch.name}: location set to ${at.latitude}, ${at.longitude} (100 m check on)`, { dealerId: branch.dealerId, branchId: branch.id });
+    return { ok: true, message: `Location of ${branch.name} saved. Punches within 100 m are accepted; punches from outside go to the manager for review.` };
   });
 }

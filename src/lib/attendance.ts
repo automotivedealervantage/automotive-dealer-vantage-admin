@@ -21,7 +21,7 @@ export const WEEKDAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday",
 export const WEEKDAYS_SHORT = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"] as const;
 
 /** Suggested starting values; every branch sets its own. */
-export const DEFAULT_RADIUS_M = 150;
+export const DEFAULT_RADIUS_M = 100;
 export const DEFAULT_MAX_ACCURACY_M = 100;
 
 export function defaultAttendanceSettings(): BranchAttendanceSettings {
@@ -47,6 +47,35 @@ export function defaultAttendanceSettings(): BranchAttendanceSettings {
 
 export function attendanceSettingsOf(branch: { attendance?: BranchAttendanceSettings } | null | undefined): BranchAttendanceSettings {
   return { ...defaultAttendanceSettings(), ...(branch?.attendance ?? {}) };
+}
+
+/** Latitude / longitude as typed: null = both empty, or what is wrong with them. */
+export function parseLocation(latitude: unknown, longitude: unknown): { latitude: number; longitude: number } | { error: string } | null {
+  const a = String(latitude ?? "").trim();
+  const b = String(longitude ?? "").trim();
+  if (!a && !b) return null;
+  if (!a || !b) return { error: "Enter both the latitude and the longitude of the branch." };
+  const lat = Number(a);
+  const lng = Number(b);
+  if (!Number.isFinite(lat) || Math.abs(lat) > 90) return { error: "Branch latitude must be a number between -90 and 90, e.g. 28.613939." };
+  if (!Number.isFinite(lng) || Math.abs(lng) > 180) return { error: "Branch longitude must be a number between -180 and 180, e.g. 77.209023." };
+  return { latitude: lat, longitude: lng };
+}
+
+/** Settings with the branch location set: punches are checked within 100 m, the others go to the manager for review. */
+export function withBranchLocation(current: BranchAttendanceSettings, at: { latitude: number; longitude: number }, by: string): BranchAttendanceSettings {
+  const now = new Date().toISOString();
+  const summary = `Branch location set: ${at.latitude}, ${at.longitude}; GPS verification on, radius ${DEFAULT_RADIUS_M} m, outside punches to manager review`;
+  return {
+    ...current,
+    ...at,
+    geofenceEnabled: true,
+    radiusM: DEFAULT_RADIUS_M,
+    outsidePolicy: "review",
+    history: [...current.history, { at: now, by, summary }].slice(-200),
+    updatedAt: now,
+    updatedBy: by,
+  };
 }
 
 // ---------------------------------------------------------------------------
