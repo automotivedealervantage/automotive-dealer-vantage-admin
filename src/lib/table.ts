@@ -67,6 +67,7 @@ export function toneFor(value: string | null | undefined): Tone {
       "connected",
       "added",
       "updated",
+      "will update",
       "within tat",
       "yes",
       "free",

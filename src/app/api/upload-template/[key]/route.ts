@@ -1,5 +1,6 @@
 import ExcelJS from "exceljs";
 import { NextResponse, type NextRequest } from "next/server";
+import { DUE_SERVICE_SPEC } from "@/lib/dueServiceUpload";
 import { uploadSpec } from "@/lib/uploads";
 import { getSessionUser } from "@/server/auth/dal";
 import { canUpload } from "@/server/uploads/access";
@@ -11,7 +12,7 @@ export async function GET(_request: NextRequest, { params }: { params: Promise<{
   const { key } = await params;
   const user = await getSessionUser();
   if (!user) return NextResponse.json({ error: "Not logged in" }, { status: 401 });
-  const spec = uploadSpec(key);
+  const spec = key === DUE_SERVICE_SPEC.key ? DUE_SERVICE_SPEC : uploadSpec(key);
   if (!spec) return NextResponse.json({ error: "Not found" }, { status: 404 });
   if (!canUpload(user, spec)) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
 

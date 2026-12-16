@@ -4,7 +4,14 @@ import { todayIST } from "@/lib/dates";
 import { digits, round2 } from "@/lib/format";
 import { headerKey, MAX_UPLOAD_ROWS, type UploadSpec } from "@/lib/uploads";
 
-export class UploadFileError extends Error {}
+export class UploadFileError extends Error {
+  /** labels of the required columns that the sheet does not have */
+  readonly missing?: string[];
+  constructor(message: string, missing?: string[]) {
+    super(message);
+    this.missing = missing;
+  }
+}
 
 export type Cell = string | number | Date | null;
 
@@ -34,7 +41,7 @@ function plain(value: ExcelJS.CellValue): Cell {
  * spec's columns and returns the non-empty data rows. Missing required
  * columns and too many rows stop the upload, as in the client's app.
  */
-export async function readUploadSheet(buffer: ArrayBuffer, spec: UploadSpec): Promise<SheetRow[]> {
+export async function readUploadSheet(buffer: ArrayBuffer, spec: Pick<UploadSpec, "sheetName" | "columns">): Promise<SheetRow[]> {
   const workbook = new ExcelJS.Workbook();
   try {
     await workbook.xlsx.load(buffer);
@@ -60,7 +67,7 @@ export async function readUploadSheet(buffer: ArrayBuffer, spec: UploadSpec): Pr
     if (found !== undefined) columnIndex.set(c.key, found);
     else if (c.required) missing.push(c.label);
   }
-  if (missing.length) throw new UploadFileError(`Required column(s) missing: ${missing.join(", ")}. Keep the headings of the downloaded template.`);
+  if (missing.length) throw new UploadFileError(`Required column(s) missing: ${missing.join(", ")}. Keep the headings of the downloaded template.`, missing);
 
   const rows: SheetRow[] = [];
   for (let r = 2; r <= sheet.rowCount; r++) {
@@ -104,6 +111,8 @@ function isoDate(d: Date): string {
   return d.toISOString().slice(0, 10);
 }
 
+const MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
+
 function validYmd(y: number, m: number, d: number): string | null {
   const dt = new Date(Date.UTC(y, m - 1, d));
   if (dt.getUTCFullYear() !== y || dt.getUTCMonth() !== m - 1 || dt.getUTCDate() !== d) return null;
@@ -111,7 +120,7 @@ function validYmd(y: number, m: number, d: number): string | null {
   return `${y}-${String(m).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
 }
 
-/** Parses an Excel date, serial number, YYYY-MM-DD or DD-MM-YYYY / DD/MM/YYYY / DD.MM.YYYY. "" when blank. */
+/** Parses an Excel date, serial number, YYYY-MM-DD or DD-MM-YYYY / DD/MM/YYYY / DD.MM.YYYY / DD-MMM-YYYY. "" when blank. */
 export function date(value: Cell, label: string, opts: { required?: boolean; notFuture?: boolean } = {}): string {
   let out: string | null = null;
   if (value === null || String(value).trim() === "") {
@@ -128,6 +137,10 @@ export function date(value: Cell, label: string, opts: { required?: boolean; not
     if (m) out = validYmd(+m[1], +m[2], +m[3]);
     m = /^(\d{1,2})[-/.](\d{1,2})[-/.](\d{4})$/.exec(s);
     if (!out && m) out = validYmd(+m[3], +m[2], +m[1]);
+    // month name: 09-Sep-2026, 9 September 2026
+    const named = /^(\d{1,2})[-/. ]([a-z]{3})[a-z]*[-/. ](\d{4})(?:\s|$)/i.exec(value.trim());
+    const month = named ? MONTHS.indexOf(named[2].toLowerCase()) + 1 : 0;
+    if (!out && named && month) out = validYmd(+named[3], month, +named[1]);
   }
   if (!out) throw new RowError(`${label} "${text(value, 30)}" is not a valid date (use DD-MM-YYYY).`);
   if (opts.notFuture && out > todayIST()) throw new RowError(`${label} cannot be in the future.`);

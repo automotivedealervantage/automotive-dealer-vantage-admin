@@ -37,9 +37,14 @@ export default async function ServiceTrackerPage({ searchParams }: { searchParam
   return (
     <ListLayout
       extraActions={
-        <ButtonLink href="/uploads/service" icon="upload">
-          Import Excel
-        </ButtonLink>
+        <>
+          <ButtonLink href="/service-tracker/bulk-update" icon="upload">
+            Bulk Due Service Update
+          </ButtonLink>
+          <ButtonLink href="/uploads/service" icon="upload">
+            Import Excel
+          </ButtonLink>
+        </>
       }
       title="Service Tracker"
       description="Free services 1-3 and paid services 4+ for every sold vehicle. Windows: 35-40 days after sale, then every 65 days. Due list shows services that need action unless you pick a status."

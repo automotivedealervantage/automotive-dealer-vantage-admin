@@ -38,7 +38,8 @@ async function findTracker(tx: DataStore, j: JobCard, global: boolean): Promise<
   return all;
 }
 
-function nextDue(entries: ServiceEntry[], doneId: string): string {
+/** The next open service after `doneId` is completed, as text for the history entry. */
+export function nextDue(entries: ServiceEntry[], doneId: string): string {
   const next = entries.filter((e) => e.id !== doneId && !e.completedDate).sort((a, b) => a.serviceNo - b.serviceNo)[0];
   return next ? `${serviceLabel(next.serviceNo)} (due ${formatDate(next.dueStartDate)} to ${formatDate(next.dueEndDate)})` : "No further service scheduled";
 }
