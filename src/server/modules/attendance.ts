@@ -1,5 +1,5 @@
 import "server-only";
-import { createHmac } from "node:crypto";
+import { createHmac, randomBytes } from "node:crypto";
 import {
   attendanceSettingsOf,
   attendanceState,
@@ -14,6 +14,7 @@ import {
   matchesState,
   matchesTiming,
   monthDates,
+  readQrCode,
   sourceLabel,
   timingFlags,
   verificationLabel,
@@ -43,42 +44,61 @@ export async function branchAttendance(branchId: string, store: DataStore = getS
 }
 
 // ---------------------------------------------------------------------------
-// Branch QR (short-lived, server-signed): a new code every 30 seconds; a
-// code is accepted for its own and the next window (up to ~60 s old).
+// Branch QR (short-lived, server-signed): a new code every 30 seconds. A code
+// works for about two minutes, so there is time to scan, find the location
+// and confirm, or to type the code.
 // ---------------------------------------------------------------------------
 
 export const QR_WINDOW_SECONDS = 30;
+/** earlier codes that are still accepted */
+const QR_OLDER_WINDOWS = 3;
 const QR_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
+const QR_KEY_ID = "attendanceQr";
 
-function qrSecret(): string {
-  const secret = process.env.SESSION_SECRET ?? "";
-  if (secret.length < 32) throw new Error("SESSION_SECRET must be set.");
-  return `attendance-qr|${secret}`;
+/**
+ * Signing key of the codes. It is kept in the database, not in an environment
+ * variable: the QR screen can be open in the admin app while the punch is
+ * checked by the website, and both must get the same code.
+ */
+async function qrKey(): Promise<string> {
+  const store = getStore();
+  const saved = (await store.get("settings", QR_KEY_ID))?.qrKey;
+  if (saved) return saved;
+  return store.transaction(async (tx) => {
+    const now = await tx.get("settings", QR_KEY_ID); // another screen may have created it meanwhile
+    if (now?.qrKey) return now.qrKey;
+    const key = randomBytes(32).toString("hex");
+    if (now) await tx.update("settings", QR_KEY_ID, { qrKey: key });
+    else await tx.create("settings", { id: QR_KEY_ID, qrKey: key });
+    return key;
+  });
 }
 
-export function qrCodeFor(branchId: string, window: number): string {
-  const mac = createHmac("sha256", qrSecret()).update(`${branchId}|${window}`).digest();
+function signCode(key: string, branchId: string, window: number): string {
+  const mac = createHmac("sha256", key).update(`${branchId}|${window}`).digest();
   let out = "";
   for (let i = 0; i < 6; i++) out += QR_ALPHABET[mac[i] % QR_ALPHABET.length];
   return out;
+}
+
+export async function qrCodeFor(branchId: string, window: number): Promise<string> {
+  return signCode(await qrKey(), branchId, window);
 }
 
 export function currentQrWindow(now = Date.now()): number {
   return Math.floor(now / (QR_WINDOW_SECONDS * 1000));
 }
 
-/** Text inside the QR image (the employee app reads the code from it). */
-export const qrPayload = (code: string) => `ADV-ATT:${code}`;
-
-/** Code typed or scanned by the employee -> valid for the branch right now? */
-export function qrValid(branchId: string, raw: string, now = Date.now()): string | null {
-  const code = raw
-    .trim()
-    .toUpperCase()
-    .replace(/^ADV-ATT:/, "");
-  if (!/^[A-Z0-9]{6}$/.test(code)) return null;
+/** Checks a scanned or typed code against the employee's branch. */
+export async function checkQr(branch: { id: string; dealerId: string; name: string }, raw: string, now = Date.now()): Promise<{ code: string } | { error: string }> {
+  const code = readQrCode(raw);
+  if (!code) return { error: "This is not a branch attendance QR. Scan the QR on the Branch QR Screen, or type the 6 characters under it." };
+  const key = await qrKey();
   const w = currentQrWindow(now);
-  return code === qrCodeFor(branchId, w) || code === qrCodeFor(branchId, w - 1) ? code : null;
+  const current = (branchId: string) => Array.from({ length: QR_OLDER_WINDOWS + 1 }, (_, i) => signCode(key, branchId, w - i)).includes(code);
+  if (current(branch.id)) return { code };
+  const other = (await getStore().list("branches", { dealerId: branch.dealerId })).find((b) => b.id !== branch.id && current(b.id));
+  return { error: other ? `This QR belongs to ${other.name}. You work at ${branch.name}: scan the QR of your own branch.` : "This QR code is wrong or has expired. Scan the code that is on the branch screen now." };
 }
 
 // ---------------------------------------------------------------------------

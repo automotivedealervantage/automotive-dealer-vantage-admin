@@ -1034,6 +1034,8 @@ export interface AppSetting extends BaseRecord {
   lastAlertSerial?: number;
   /** reminder schedule of one dealer (id "alertReminders_<dealerId>") */
   alertReminders?: AlertReminderConfig;
+  /** key that signs the branch QR codes, shared by the website and the admin app (id "attendanceQr") */
+  qrKey?: string;
   /** day the reminders of one dealer were last worked out (id "alertRun_<dealerId>") */
   lastAlertRun?: string;
   updatedBy?: string;

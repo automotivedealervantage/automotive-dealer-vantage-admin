@@ -159,7 +159,7 @@ export function AttendanceSettingsForm({ action, defaults }: { action: (prev: Ac
             name="qrEnabled"
             label="Employees must scan the branch QR to punch"
             defaultChecked={defaults.qrEnabled}
-            hint="Open “Branch QR Screen” on a screen at the branch. The code changes every 30 seconds and expires within a minute, so a photo of it cannot be reused later."
+            hint="Open “Branch QR Screen” on a screen at the branch. The code changes every 30 seconds and expires in about two minutes, so a photo of it cannot be reused later."
           />
         </div>
       </div>

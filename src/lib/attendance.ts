@@ -257,6 +257,48 @@ export function matchesTiming(flags: string[], filter: string | undefined): bool
 }
 
 // ---------------------------------------------------------------------------
+// Branch QR text
+// ---------------------------------------------------------------------------
+
+/**
+ * Text inside the branch QR. With the website address it is a link, so the
+ * phone's own camera opens the employee app with the code filled in.
+ */
+export const qrPayload = (code: string, site = "") => (site ? `${site}/staff?qr=${code}` : `ADV-ATT:${code}`);
+
+/** The 6-character code in a scanned or typed text, or "". */
+export function readQrCode(raw: string): string {
+  const t = raw.trim();
+  const code = (/[?&]qr=([^&#]+)/i.exec(t)?.[1] ?? t.replace(/^ADV-ATT:/i, "")).toUpperCase();
+  return /^[A-Z0-9]{6}$/.test(code) ? code : "";
+}
+
+// ---------------------------------------------------------------------------
+// Punch reminders of the employee app
+// ---------------------------------------------------------------------------
+
+/** Minutes before the last punch-in time / the end of the shift at which the employee is reminded. */
+export const PUNCH_ALERT_MIN = 5;
+
+/**
+ * Today's punch-in and punch-out deadlines (UTC ISO) that still need a reminder.
+ * In: shift start + grace minutes. Out: shift end. None on a weekly off, when the
+ * shift is not set, or when the punch is already done.
+ */
+export function punchDeadlines(
+  settings: Pick<BranchAttendanceSettings, "shiftStart" | "shiftEnd" | "graceMin" | "weeklyOff">,
+  rec: Pick<EmployeeAttendance, "punchInAt" | "punchOutAt" | "source" | "approval"> | null | undefined,
+  date: string,
+): { in: string | null; out: string | null } {
+  if (!rec) {
+    const start = isWeeklyOff(settings.weeklyOff, date) ? null : isoFromIST(date, settings.shiftStart ?? "");
+    return { in: start && new Date(Date.parse(start) + (settings.graceMin ?? 0) * 60_000).toISOString(), out: null };
+  }
+  const open = rec.punchInAt && !rec.punchOutAt && rec.source === "EMPLOYEE_PWA" && rec.approval !== "Rejected";
+  return { in: null, out: open ? isoFromIST(date, settings.shiftEnd ?? "") : null };
+}
+
+// ---------------------------------------------------------------------------
 // Labels
 // ---------------------------------------------------------------------------
 

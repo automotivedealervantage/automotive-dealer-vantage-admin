@@ -17,7 +17,7 @@ export default async function BranchQrPage({ searchParams }: { searchParams: Pro
     <>
       <PageHeader
         title="Branch QR Screen"
-        description="Keep this page open on a screen at the branch when Branch QR is switched on. The code changes every 30 seconds and expires within a minute, so a photo of it cannot be used later."
+        description="Keep this page open on a screen at the branch when Branch QR is switched on. The code changes every 30 seconds and expires in about two minutes, so a photo of it cannot be used later."
       />
       {scope.mode !== "branch" && <FilterBar action="/attendance/qr" sp={sp} scopeMode={scope.mode} scope={scope.options} />}
       <Card>{branchId ? <BranchQrScreen load={branchQrAction.bind(null, branchId)} /> : <Notice>Select the dealer and branch above, then Apply.</Notice>}</Card>
