@@ -6,6 +6,7 @@ import { todayIST } from "@/lib/dates";
 import { isRegNo, normalizeFrame, normalizeRegNo } from "@/lib/format";
 import type { FormValues } from "@/lib/forms";
 import type { Vehicle } from "@/lib/types";
+import { alertGate } from "@/server/alertGate";
 import { assertModule, assertSuperAdmin } from "@/server/auth/dal";
 import { audit, changedFields } from "@/server/audit";
 import { assertCustomerType, deleteRecords, fail, getOwned, guarded, parseForm, RuleError, writeScope } from "@/server/common";
@@ -54,7 +55,9 @@ export async function createVehicleAction(_prev: ActionState, formData: FormData
     if (Object.keys(dup).length) return fail(dup);
     const popup = await otherDealerVehiclePopup(dealer.id, parsed.values.chassisNo, parsed.values.engineNo);
     if (popup) return { error: popup.message, popup };
-    const vehicle = await getStore().create("vehicles", {
+    const gate = await alertGate(user, formData, { dealerId: dealer.id, refs: [{ frameNo: parsed.values.chassisNo }], module: "Vehicle Master (PDI)", action: "New Entry" });
+    if (gate.block) return { alertGate: gate.block };
+    const vehicle = await gate.commit(() => getStore().create("vehicles", {
       dealerId: dealer.id,
       branchId: branch.id,
       ...pdiData(parsed.values),
@@ -73,7 +76,7 @@ export async function createVehicleAction(_prev: ActionState, formData: FormData
       receivingDealerName: "",
       receivingDealerLocation: "",
       dealerSaleDate: "",
-    });
+    }), (r) => ({ id: r.id, href: `/vehicles/${r.id}` }));
     id = vehicle.id;
     await audit(user, "create", "vehicle", vehicle.id, `PDI entry ${vehicle.chassisNo} (${vehicle.modelDescription})`, { dealerId: dealer.id, branchId: branch.id });
     return { ok: true };
@@ -95,11 +98,13 @@ export async function updateVehicleAction(id: string, _prev: ActionState, formDa
     if (popup) return { error: popup.message, popup };
     const data = pdiData(parsed.values);
     if (vehicle.registrationDate && data.billingDate > vehicle.registrationDate) return fail({ billingDate: "Billing date cannot be after the registration date." });
-    await getStore().transaction(async (tx) => {
+    const gate = await alertGate(user, formData, { dealerId: vehicle.dealerId, refs: [{ frameNo: vehicle.chassisNo }, { frameNo: data.chassisNo }], module: "Vehicle Master", action: "Edit" });
+    if (gate.block) return { alertGate: gate.block };
+    await gate.commit(() => getStore().transaction(async (tx) => {
       const updated = await tx.update("vehicles", id, data);
       if (updated.status === "SOLD") await syncServiceTracker(tx, updated);
       await audit(user, "update", "vehicle", id, `${vehicle.chassisNo}: ${changedFields(vehicle, data)}`, { dealerId: vehicle.dealerId, branchId: vehicle.branchId }, tx);
-    });
+    }), () => ({ id, href: `/vehicles/${id}` }));
     return { ok: true, message: "Vehicle details saved." };
   });
 }
@@ -127,8 +132,10 @@ export async function rtoUpdateAction(id: string, _prev: ActionState, formData: 
     if (Object.keys(errors).length) return fail(errors);
     await assertCustomerType(vehicle.branchId, v.customerType);
 
+    const gate = await alertGate(user, formData, { dealerId: vehicle.dealerId, refs: [{ frameNo: vehicle.chassisNo }], module: "RTO update", action: vehicle.status === "SOLD" ? "Edit" : "New Entry" });
+    if (gate.block) return { alertGate: gate.block };
     let link: "created" | "updated" = "created";
-    await getStore().transaction(async (tx) => {
+    await gate.commit(() => getStore().transaction(async (tx) => {
       const updated = await tx.update("vehicles", id, {
         status: "SOLD",
         customerName: v.customerName,
@@ -151,7 +158,7 @@ export async function rtoUpdateAction(id: string, _prev: ActionState, formData: 
         { dealerId: vehicle.dealerId, branchId: vehicle.branchId },
         tx,
       );
-    });
+    }), () => ({ id, href: `/vehicles/${id}` }));
     return { ok: true };
   });
   if (result.ok) redirect(`/vehicles/${id}?saved=rto`);
@@ -167,14 +174,16 @@ export async function transferAction(id: string, _prev: ActionState, formData: F
     if ("state" in parsed) return parsed.state;
     const v = parsed.values;
     if (vehicle.billingDate && v.dealerSaleDate < vehicle.billingDate) return fail({ dealerSaleDate: "Dealer sale date cannot be before the TVSM billing date." });
-    await getStore().update("vehicles", id, {
+    const gate = await alertGate(user, formData, { dealerId: vehicle.dealerId, refs: [{ frameNo: vehicle.chassisNo }], module: "Other Dealer Sale", action: "New Entry" });
+    if (gate.block) return { alertGate: gate.block };
+    await gate.commit(() => getStore().update("vehicles", id, {
       status: "OTHER DEALER SOLD",
       receivingDealerCode: v.receivingDealerCode,
       receivingDealerName: v.receivingDealerName,
       receivingDealerLocation: v.receivingDealerLocation,
       dealerSaleDate: v.dealerSaleDate,
       remark: v.remark || vehicle.remark,
-    });
+    }), () => ({ id, href: `/vehicles/${id}` }));
     await audit(user, "update", "other dealer sale", id, `${vehicle.chassisNo} sold to ${v.receivingDealerName} [${v.receivingDealerCode}] (${v.receivingDealerLocation}) on ${v.dealerSaleDate}`, { dealerId: vehicle.dealerId, branchId: vehicle.branchId });
     return { ok: true };
   });
@@ -214,7 +223,12 @@ export async function renewInsuranceAction(id: string, _prev: ActionState, formD
     const history = vehicle.insuranceCompany || vehicle.insuranceExpiryDate
       ? [...vehicle.insuranceHistory, { company: vehicle.insuranceCompany, policyNo: vehicle.insurancePolicyNo ?? "", expiryDate: vehicle.insuranceExpiryDate, savedAt: new Date().toISOString(), savedBy: user.username }]
       : vehicle.insuranceHistory;
-    await getStore().update("vehicles", id, { insuranceCompany: v.insuranceCompany, insurancePolicyNo: v.insurancePolicyNo, insuranceExpiryDate: v.insuranceExpiryDate, insuranceHistory: history });
+    const gate = await alertGate(user, formData, { dealerId: vehicle.dealerId, refs: [{ frameNo: vehicle.chassisNo }], module: "Vehicle Insurance", action: "Edit" });
+    if (gate.block) return { alertGate: gate.block };
+    await gate.commit(
+      () => getStore().update("vehicles", id, { insuranceCompany: v.insuranceCompany, insurancePolicyNo: v.insurancePolicyNo, insuranceExpiryDate: v.insuranceExpiryDate, insuranceHistory: history }),
+      () => ({ id, href: `/vehicles/${id}` }),
+    );
     await audit(user, "update", "vehicle insurance", id, `${vehicle.chassisNo}: ${vehicle.insuranceCompany || "—"} ${vehicle.insuranceExpiryDate || ""} → ${v.insuranceCompany} ${v.insuranceExpiryDate} (renewed ${todayIST()})`, { dealerId: vehicle.dealerId, branchId: vehicle.branchId });
     return { ok: true };
   });

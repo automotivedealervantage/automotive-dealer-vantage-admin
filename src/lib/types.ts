@@ -1030,7 +1030,105 @@ export interface AppSetting extends BaseRecord {
   knownJobCardStatuses?: string[];
   /** job card number series of one branch (id "jobCardSeries_<branchId>") */
   lastJobCardNo?: string;
+  /** last customer vehicle alert number of one branch (id "alertSeries_<branchId>") */
+  lastAlertSerial?: number;
+  /** reminder schedule of one dealer (id "alertReminders_<dealerId>") */
+  alertReminders?: AlertReminderConfig;
+  /** day the reminders of one dealer were last worked out (id "alertRun_<dealerId>") */
+  lastAlertRun?: string;
   updatedBy?: string;
+}
+
+// ---------------------------------------------------------------------------
+// Customer & vehicle alerts
+// ---------------------------------------------------------------------------
+
+export type VehicleAlertStatus = "Active" | "Resolved" | "Closed";
+
+/**
+ * A pending issue of one customer and one vehicle. dealerId / branchId are the
+ * vehicle's dealer and branch (checked against the login on the server); the
+ * login that created it is kept separately. Never deleted.
+ */
+export interface VehicleAlert extends ScopedRecord {
+  alertNo: string;
+  status: VehicleAlertStatus;
+  issue: string;
+  /** primary vehicle key (normalised) */
+  frameNo: string;
+  /** record the details came from: Vehicle Master, or Service Tracker for vehicles sold before the DMS */
+  vehicleId: string;
+  vehicleSource: "vehicles" | "serviceVehicles";
+  customerId: string;
+  /** details at the time the alert was created (the current registration no. is read from the vehicle) */
+  customerName: string;
+  customerMobile: string;
+  registrationNo: string;
+  model: string;
+  engineNo: string;
+  department: EmployeeDepartment;
+  employeeId: string;
+  employeeName: string;
+  /** "" = no fixed due date */
+  targetDate: string;
+  // login that created the alert (from the session)
+  createdBy: string;
+  createdByRole: string;
+  loginDealerId: string;
+  loginDealerName: string;
+  loginBranchId: string;
+  loginBranchName: string;
+  // resolution (proof files are in attachments)
+  resolutionRemarks: string;
+  resolvedBy: string;
+  resolvedAt: string;
+  closedBy: string;
+  closedAt: string;
+  attachments?: Attachment[];
+}
+
+export type VehicleAlertEventType = "Created" | "Popup reason" | "Assignment changed" | "Target date changed" | "Follow-up note" | "Reminder" | "Escalation" | "Resolved" | "Closed";
+
+/** One entry of an alert's history. Append-only: only the outcome of a pop-up reason is filled in after its transaction. */
+export interface VehicleAlertEvent extends ScopedRecord {
+  alertId: string;
+  alertNo: string;
+  customerId: string;
+  frameNo: string;
+  /** registration no. at that moment */
+  registrationNo: string;
+  type: VehicleAlertEventType;
+  by: string;
+  byRole: string;
+  /** reason, note, resolution remarks... */
+  text: string;
+  before?: string;
+  after?: string;
+  // pop-up reason
+  module?: string;
+  action?: "New Entry" | "Edit";
+  outcome?: "Started" | "Saved" | "Not completed";
+  recordId?: string;
+  recordHref?: string;
+  // reminder / escalation (this is the notification log)
+  recipientId?: string;
+  recipient?: string;
+  delivery?: string;
+  // resolution
+  proof?: { id: string; name: string }[];
+}
+
+export interface AlertReminderConfig {
+  enabled: boolean;
+  /** days before the target date on which the assigned employee is reminded (0 = on the day) */
+  daysBefore: number[];
+  /** first escalation, in days after the target date */
+  escalateAfterDays: number;
+  /** repeated every n days while overdue (0 = only once) */
+  repeatEveryDays: number;
+  escalateBranchAdmin: boolean;
+  escalateDealerAdmin: boolean;
+  escalateEmployeeIds: string[];
 }
 
 export interface CollectionMap {
@@ -1070,6 +1168,8 @@ export interface CollectionMap {
   importBatches: ImportBatch;
   wprMonthly: WprMonthlyEntry;
   settings: AppSetting;
+  vehicleAlerts: VehicleAlert;
+  vehicleAlertEvents: VehicleAlertEvent;
 }
 
 export type CollectionName = keyof CollectionMap;

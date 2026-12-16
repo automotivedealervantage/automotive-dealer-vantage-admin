@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import type { ActionState } from "@/lib/action-state";
 import type { Column, Row, Stat } from "@/lib/table";
-import { DataTable } from "./DataTable";
+import { DataTable, type BulkAction } from "./DataTable";
 import { FilterBar, queryString, type FilterSelect } from "./FilterBar";
 import type { ScopeChoice } from "./ScopeSelects";
 import { ButtonLink, Card, PageHeader, SavedNotice, Stats } from "./ui";
@@ -29,6 +29,7 @@ export function ListLayout({
   emptyText,
   before,
   hiddenFilters,
+  bulkActions,
 }: {
   title: string;
   description?: ReactNode;
@@ -51,6 +52,7 @@ export function ListLayout({
   emptyText?: string;
   before?: ReactNode;
   hiddenFilters?: Record<string, string>;
+  bulkActions?: BulkAction[];
 }) {
   return (
     <>
@@ -78,7 +80,7 @@ export function ListLayout({
       {before}
       <Card flush>
         <FilterBar action={path} sp={sp} scopeMode={scopeMode} scope={scope} search={search} date={date} selects={selects} hidden={hiddenFilters} />
-        <DataTable columns={columns} rows={rows} deleteAction={deleteAction} deleteLabel={deleteLabel} emptyText={emptyText} />
+        <DataTable columns={columns} rows={rows} deleteAction={deleteAction} deleteLabel={deleteLabel} bulkActions={bulkActions} emptyText={emptyText} />
       </Card>
     </>
   );

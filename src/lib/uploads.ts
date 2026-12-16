@@ -14,6 +14,7 @@
  * "TVSM Invoice No." and "tvsm_invoice_no" both match.
  */
 
+import type { AlertGate } from "./action-state";
 import type { ModuleKey } from "./permissions";
 
 export type UploadKey = "pdi" | "rto" | "warranty" | "fsc" | "accident" | "service" | "employees";
@@ -247,6 +248,8 @@ export interface UploadRowResult {
 }
 
 export interface UploadState {
+  /** vehicles in the file have active alerts: nothing was saved, a reason is needed first */
+  alertGate?: AlertGate;
   ok?: boolean;
   error?: string;
   message?: string;

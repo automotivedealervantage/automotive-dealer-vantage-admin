@@ -13,7 +13,7 @@ import { getStore } from "@/server/store";
 import { newKey } from "@/server/store/paths";
 import { userCanSee } from "@/server/scope";
 
-type Rec = { id: string; dealerId: string; branchId: string; attachments?: Attachment[] };
+type Rec = { id: string; dealerId: string; branchId: string; status?: string; attachments?: Attachment[] };
 
 async function access(entity: string, recordId: string): Promise<{ user: SessionUser; entity: AttachmentEntity; record: Rec }> {
   if (!isAttachmentEntity(entity)) throw new AccessError("Unknown record type.");
@@ -23,6 +23,8 @@ async function access(entity: string, recordId: string): Promise<{ user: Session
   if (!cloudinaryReady()) throw new AccessError("File attachments are not configured yet.");
   const record = typeof recordId === "string" && recordId ? ((await getStore().get(entity, recordId)) as Rec | null) : null;
   if (!record || !userCanSee(user, record)) throw new AccessError("Record not found, or you do not have access to it.");
+  const locked = ATTACHMENT_ENTITIES[entity].locked?.(record);
+  if (locked) throw new AccessError(locked);
   return { user, entity, record };
 }
 
@@ -89,7 +91,7 @@ export async function saveAttachment(entity: string, recordId: string, result: U
     };
     const saved = await getStore().transaction(async (tx) => {
       const current = (await tx.get(e, record.id)) as Rec | null;
-      if (!current) return false;
+      if (!current || ATTACHMENT_ENTITIES[e].locked?.(current)) return false;
       const list = current.attachments ?? [];
       if (list.length >= MAX_ATTACHMENTS) return false;
       if (list.some((a) => a.publicId === publicId)) return true;
@@ -118,6 +120,8 @@ export async function removeAttachment(entity: string, recordId: string, attachm
     await getStore().transaction(async (tx) => {
       const current = (await tx.get(e, record.id)) as Rec | null;
       if (!current) return;
+      const locked = ATTACHMENT_ENTITIES[e].locked?.(current);
+      if (locked) throw new AccessError(locked);
       await tx.update(e, record.id, { attachments: (current.attachments ?? []).filter((a) => a.id !== attachmentId) } as never);
       await audit(user, "update", ATTACHMENT_ENTITIES[e].label, record.id, `Removed attachment ${target.name}`, { dealerId: record.dealerId, branchId: record.branchId }, tx);
     });

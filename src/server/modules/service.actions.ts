@@ -5,6 +5,7 @@ import type { ActionState } from "@/lib/action-state";
 import { normalizeFrame } from "@/lib/format";
 import { num, type FormValues } from "@/lib/forms";
 import { serviceDueDates, serviceLabel, serviceType } from "@/lib/rules";
+import { alertGate } from "@/server/alertGate";
 import { assertModule } from "@/server/auth/dal";
 import { audit, changedFields } from "@/server/audit";
 import { assertCustomerType, deleteRecords, fail, getOwned, guarded, parseForm, RuleError, writeScope } from "@/server/common";
@@ -63,12 +64,14 @@ export async function createServiceVehicleAction(_prev: ActionState, formData: F
     await assertCustomerType(branch.id, d.customerType);
     const existing = await getStore().list("serviceVehicles", { dealerId: dealer.id });
     if (existing.some((x) => normalizeFrame(x.frameNo) === d.frameNo)) return fail({ frameNo: "This frame number is already in Service Tracker." });
-    await getStore().transaction(async (tx) => {
+    const gate = await alertGate(user, formData, { dealerId: dealer.id, refs: [d], module: "Service Tracker", action: "New Entry" });
+    if (gate.block) return { alertGate: gate.block };
+    await gate.commit(() => getStore().transaction(async (tx) => {
       const sv = await tx.create("serviceVehicles", { dealerId: dealer.id, branchId: branch.id, ...d, sourceVehicleId: "" });
       id = sv.id;
       await createEntries(tx, { dealerId: dealer.id, branchId: branch.id }, sv.id, d.saleDate, 1, 6);
       await audit(user, "create", "service vehicle", sv.id, `${d.frameNo} (${d.customerName}) added with services 1-6`, { dealerId: dealer.id, branchId: branch.id }, tx);
-    });
+    }), () => ({ id, href: `/service-tracker/${id}` }));
     return { ok: true };
   });
   if (result.ok && id) redirect(`/service-tracker/${id}?saved=1`);
@@ -99,7 +102,9 @@ export async function updateServiceVehicleAction(id: string, _prev: ActionState,
       if (existing.some((x) => x.id !== id && normalizeFrame(x.frameNo) === d.frameNo)) return fail({ frameNo: "This frame number is already in Service Tracker." });
     }
     if (d.customerType !== sv.customerType) await assertCustomerType(sv.branchId, d.customerType);
-    await getStore().transaction(async (tx) => {
+    const gate = await alertGate(user, formData, { dealerId: sv.dealerId, refs: [sv, d], module: "Service Tracker", action: "Edit" });
+    if (gate.block) return { alertGate: gate.block };
+    await gate.commit(() => getStore().transaction(async (tx) => {
       await tx.update("serviceVehicles", id, d);
       if (d.saleDate !== sv.saleDate) {
         for (const e of await tx.list("serviceEntries", { vehicleId: id })) {
@@ -107,7 +112,7 @@ export async function updateServiceVehicleAction(id: string, _prev: ActionState,
         }
       }
       await audit(user, "update", "service vehicle", id, `${sv.frameNo}: ${changedFields(sv, d)}`, { dealerId: sv.dealerId, branchId: sv.branchId }, tx);
-    });
+    }), () => ({ id, href: `/service-tracker/${id}` }));
     return { ok: true, message: "Vehicle details saved." };
   });
 }
@@ -142,7 +147,9 @@ export async function updateServiceEntryAction(entryId: string, _prev: ActionSta
       remarks: v.remarks,
     };
     const completionChanged = v.completedDate !== entry.completedDate;
-    await getStore().transaction(async (tx) => {
+    const gate = await alertGate(user, formData, { dealerId: sv.dealerId, refs: [sv], module: "Service Tracker service", action: "Edit" });
+    if (gate.block) return { alertGate: gate.block };
+    await gate.commit(() => getStore().transaction(async (tx) => {
       await tx.update("serviceEntries", entryId, { ...patch, ...(completionChanged ? { updateSource: "Manual Update" as const, completedByJobCardId: v.completedDate ? entry.completedByJobCardId ?? "" : "" } : {}) });
       if (completionChanged || correcting) {
         // Service Update History: a manual completion / correction never removes the earlier events
@@ -170,7 +177,7 @@ export async function updateServiceEntryAction(entryId: string, _prev: ActionSta
           remarks: [`Completed date: ${entry.completedDate || "—"} → ${v.completedDate || "—"}`, entry.serviceInvoiceNo !== v.serviceInvoiceNo ? `Invoice / job card: ${entry.serviceInvoiceNo || "—"} → ${v.serviceInvoiceNo || "—"}` : "", v.updateReason ? `Reason: ${v.updateReason}` : ""].filter(Boolean).join("; "),
         });
       }
-    });
+    }), () => ({ id: entryId, href: `/service-tracker/${sv.id}/services/${entryId}` }));
     await audit(user, "update", "service", entryId, `${sv.frameNo} ${serviceLabel(entry.serviceNo)}: ${changedFields(entry, patch)}`, { dealerId: sv.dealerId, branchId: sv.branchId });
     return { ok: true };
   });
@@ -189,7 +196,9 @@ export async function addCallAction(vehicleId: string, _prev: ActionState, formD
     const service = services.find((s) => s.id === v.serviceId);
     if (!service) return fail({ serviceId: "Select a service of this vehicle." });
     if (v.nextFollowUpDate && v.nextFollowUpDate < v.callDate) return fail({ nextFollowUpDate: "Next follow-up cannot be before the call date." });
-    const call = await getStore().create("serviceCalls", {
+    const gate = await alertGate(user, formData, { dealerId: sv.dealerId, refs: [sv], module: "Service Tracker call", action: "New Entry" });
+    if (gate.block) return { alertGate: gate.block };
+    const call = await gate.commit(() => getStore().create("serviceCalls", {
       dealerId: sv.dealerId,
       branchId: sv.branchId,
       serviceId: service.id,
@@ -201,25 +210,27 @@ export async function addCallAction(vehicleId: string, _prev: ActionState, formD
       callRemarks: v.callRemarks,
       assignedCre: sv.assignedCre,
       calledBy: user.username,
-    });
+    }), (r) => ({ id: r.id, href: `/service-tracker/${sv.id}` }));
     await audit(user, "create", "service call", call.id, `${sv.frameNo} ${serviceLabel(service.serviceNo)}: ${v.callStatus}${v.customerResponse ? ` / ${v.customerResponse}` : ""}`, { dealerId: sv.dealerId, branchId: sv.branchId });
     return { ok: true, message: "Call logged." };
   });
 }
 
-export async function addNextServiceAction(vehicleId: string): Promise<ActionState> {
+export async function addNextServiceAction(vehicleId: string, formData: FormData): Promise<ActionState> {
   return guarded(async () => {
     const user = await assertModule("serviceTracker");
     const sv = await getOwned(user, "serviceVehicles", vehicleId);
+    const gate = await alertGate(user, formData, { dealerId: sv.dealerId, refs: [sv], module: "Service Tracker service", action: "New Entry" });
+    if (gate.block) return { alertGate: gate.block };
     let added = 0;
-    await getStore().transaction(async (tx) => {
+    await gate.commit(() => getStore().transaction(async (tx) => {
       const entries = await tx.list("serviceEntries", { vehicleId: sv.id });
       const last = Math.max(0, ...entries.map((e) => e.serviceNo));
       if (last >= MAX_SERVICES) throw new RuleError(`A vehicle can have at most ${MAX_SERVICES} scheduled services.`);
       await createEntries(tx, { dealerId: sv.dealerId, branchId: sv.branchId }, sv.id, sv.saleDate, last + 1, last + 1);
       added = last + 1;
       await audit(user, "create", "service", sv.id, `${sv.frameNo}: added ${serviceLabel(added)}`, { dealerId: sv.dealerId, branchId: sv.branchId }, tx);
-    });
+    }), () => ({ id: sv.id, href: `/service-tracker/${sv.id}` }));
     return { ok: true, message: `${serviceLabel(added)} added.` };
   });
 }

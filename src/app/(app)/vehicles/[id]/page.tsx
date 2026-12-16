@@ -46,6 +46,9 @@ export default async function VehiclePage({ params, searchParams }: { params: Pr
         back={{ href: v.status === "SOLD" ? "/vehicles/sold" : v.status === "OTHER DEALER SOLD" ? "/vehicles/other-dealer-sales" : "/vehicles/stock", label: "Vehicles" }}
         actions={
           <>
+            <ButtonLink href={`/vehicle-alerts/history?frame=${encodeURIComponent(v.chassisNo)}`} icon="alert">
+              Alerts
+            </ButtonLink>
             <ButtonLink href={`/print/vehicle/${v.id}`} icon="download">
               Download PDF
             </ButtonLink>

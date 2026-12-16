@@ -20,7 +20,7 @@ import { loadScoped, matches, type SP } from "@/server/common";
 import { nameMaps } from "@/server/scope";
 
 export const OVERDUE_DAYS = 15;
-export const ALERT_MODULES = ["Warranty", "FSC", "Other Claim", "Accident", "TAT", "Follow-up call", "Credit Bill", "Motor/Chassis", "Insurance", "Support"] as const;
+export const ALERT_MODULES = ["Warranty", "FSC", "Other Claim", "Accident", "TAT", "Follow-up call", "Credit Bill", "Motor/Chassis", "Insurance", "Support", "Customer Alert"] as const;
 
 interface Alert {
   id: string;
@@ -57,8 +57,9 @@ export async function collectAlerts(user: SessionUser, sp: SP): Promise<Alert[]>
   const today = todayIST();
   const now = nowISTLocal();
   const out: Alert[] = [];
-  const push = (a: Omit<Alert, "priority" | "state"> & { base?: Priority }) => {
-    const p = alertPriority({ ageDays: a.ageDays, dueDate: a.dueDate || undefined, overdueAfterDays: OVERDUE_DAYS, base: a.base }, today);
+  /** dateOnly: overdue only by its due date, never by age */
+  const push = ({ dateOnly, ...a }: Omit<Alert, "priority" | "state"> & { base?: Priority; dateOnly?: boolean }) => {
+    const p = alertPriority({ ageDays: a.ageDays, dueDate: a.dueDate || undefined, overdueAfterDays: dateOnly ? Infinity : OVERDUE_DAYS, base: a.base }, today);
     out.push({ ...a, priority: p.priority, state: p.overdue ? "Overdue" : p.dueToday ? "Due today" : "Open" });
   };
   const age = (from: string) => (from ? Math.max(0, daysBetween(from.slice(0, 10), today)) : 0);
@@ -261,6 +262,25 @@ export async function collectAlerts(user: SessionUser, sp: SP): Promise<Alert[]>
         dealerId: t.dealerId,
         branchId: t.branchId,
         base: t.priority === "Critical" ? "Critical" : t.priority === "High" ? "High" : undefined,
+      });
+    }
+  }
+
+  if (canAccess(user, "vehicleAlerts")) {
+    const { rows } = await loadScoped(user, "vehicleAlerts", sp, { status: "Active" });
+    for (const a of rows) {
+      push({
+        id: `cva:${a.id}`,
+        module: "Customer Alert",
+        reference: `${a.frameNo} · ${a.customerName}`,
+        detail: `${a.issue} (${a.department} / ${a.employeeName})`,
+        since: todayIST(new Date(a.createdAt)),
+        ageDays: age(todayIST(new Date(a.createdAt))),
+        dueDate: a.targetDate,
+        href: `/vehicle-alerts/${a.id}`,
+        dealerId: a.dealerId,
+        branchId: a.branchId,
+        dateOnly: true,
       });
     }
   }

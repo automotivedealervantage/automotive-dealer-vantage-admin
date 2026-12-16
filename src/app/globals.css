@@ -3461,3 +3461,39 @@ table.table {
     break-inside: avoid;
   }
 }
+
+/* ---------- Customer vehicle alerts: pop-up before saving, create form, history ---------- */
+.alert-gate {
+  max-width: 640px;
+}
+.alert-gate-vehicle .info-popup-rows {
+  margin-bottom: 10px;
+}
+.alert-gate-vehicle ul {
+  list-style: none;
+  margin: 0 0 16px;
+  padding: 0;
+  display: grid;
+  gap: 8px;
+}
+.alert-gate-vehicle li {
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-left: 4px solid var(--orange-600, #d97706);
+  border-radius: var(--radius);
+  overflow-wrap: anywhere;
+}
+.alert-gate-vehicle li small {
+  display: block;
+  margin-top: 3px;
+  color: var(--ink-mute);
+  font-size: 12.5px;
+}
+.alert-gate .info-popup-actions {
+  margin-top: 14px;
+  flex-wrap: wrap;
+}
+.alert-timeline li > div {
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}

@@ -126,7 +126,7 @@ export function Attachments({
                 <a className="btn btn-ghost btn-sm btn-icon" href={`${base}/${a.id}?download=1`} aria-label={`Download ${a.name}`} title="Download">
                   <Icon name="download" size={15} />
                 </a>
-                {(isSuper || a.uploadedBy === currentUser) && (
+                {canUpload && (isSuper || a.uploadedBy === currentUser) && (
                   <button type="button" className="btn btn-ghost btn-sm btn-icon" onClick={() => remove(a)} disabled={removing === a.id} aria-label={`Remove ${a.name}`} title="Remove">
                     <Icon name="trash" size={15} />
                   </button>

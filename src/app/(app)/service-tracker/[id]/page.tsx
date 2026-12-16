@@ -3,7 +3,7 @@ import Link from "@/components/AppLink";
 import { ActionButton } from "@/components/ActionButton";
 import { EntityForm } from "@/components/EntityForm";
 import { SectionTabs } from "@/components/SectionTabs";
-import { Badge, Card, Details, Notice, PageHeader } from "@/components/ui";
+import { Badge, ButtonLink, Card, Details, Notice, PageHeader } from "@/components/ui";
 import { formatDate, formatTimestamp, todayIST } from "@/lib/dates";
 import { money } from "@/lib/format";
 import { valuesFrom, type FormSection } from "@/lib/forms";
@@ -49,11 +49,14 @@ export default async function ServiceVehiclePage({ params, searchParams }: { par
         description={`${sv.partDesc} · ${sv.customerName} · ${names.branch.get(sv.branchId)} (${names.dealer.get(sv.dealerId)})`}
         back={{ href: "/service-tracker", label: "Service Tracker" }}
         actions={
-          sv.sourceVehicleId && canAccess(user, "vehicles") ? (
-            <Link className="btn btn-secondary" href={`/vehicles/${sv.sourceVehicleId}`}>
-              Open in Vehicle Master
-            </Link>
-          ) : null
+          <>
+            <ButtonLink href={`/vehicle-alerts/history?frame=${encodeURIComponent(sv.frameNo)}`} icon="alert">
+              Alerts
+            </ButtonLink>
+            {sv.sourceVehicleId && canAccess(user, "vehicles") && (
+              <ButtonLink href={`/vehicles/${sv.sourceVehicleId}`}>Open in Vehicle Master</ButtonLink>
+            )}
+          </>
         }
       />
       {sp.saved === "1" && <Notice kind="success">Vehicle added with services 1-6.</Notice>}

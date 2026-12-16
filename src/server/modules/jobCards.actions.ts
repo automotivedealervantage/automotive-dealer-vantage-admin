@@ -8,6 +8,7 @@ import { canAccess, type SessionUser } from "@/lib/permissions";
 import { nextAccidentNumber } from "@/lib/rules";
 import type { JobCard } from "@/lib/types";
 import { fyOf, jobCardStatus, monthOf, nextJobCardNo } from "@/lib/wpr";
+import { alertGate } from "@/server/alertGate";
 import { assertModule, assertSuperAdmin } from "@/server/auth/dal";
 import { audit, changedFields } from "@/server/audit";
 import { assertCustomerType, deleteRecords, fail, getOwned, guarded, parseForm, RuleError, writeScope } from "@/server/common";
@@ -201,7 +202,9 @@ export async function createJobCardAction(_prev: ActionState, formData: FormData
     const makeClaim = d.jobType === "Accident" && canAccess(user, "accident");
     const vehicleLink = await masterVehicleId(d.frameNo, dealer.id, branch.id);
 
-    const outcome = await getStore().transaction(async (tx) => {
+    const gate = await alertGate(user, formData, { dealerId: dealer.id, refs: [d], module: "Job Card", action: "New Entry" });
+    if (gate.block) return { alertGate: gate.block };
+    const outcome = await gate.commit(() => getStore().transaction(async (tx) => {
       const n = await assignNumber(tx, user, branch.id, v.jobCardNo);
       if (!n.ok) return n;
       const record = await tx.create("jobCards", { id: n.id, dealerId: dealer.id, branchId: branch.id, jobCardNo: n.jobCardNo, ...d, ...people.data, status, masterVehicleId: vehicleLink, source: "Manual", batchId: "" });
@@ -212,7 +215,7 @@ export async function createJobCardAction(_prev: ActionState, formData: FormData
       else await tx.create("settings", { id: seriesId, lastJobCardNo: n.jobCardNo, updatedBy: user.username });
       await audit(user, "create", "job card", record.id, `Job card ${n.jobCardNo} (${d.jobType}, ${d.jobCardDate}), ${status}`, { dealerId: dealer.id, branchId: branch.id }, tx);
       return n;
-    });
+    }), (n) => (n.ok ? { id: n.id, href: `/job-cards/${n.id}` } : null));
     if (!outcome.ok) return fail({ jobCardNo: outcome.error });
     id = outcome.id;
     accident = makeClaim;
@@ -247,7 +250,9 @@ export async function updateJobCardAction(id: string, _prev: ActionState, formDa
     }
     const patch = { ...d, ...people.data, ...work.progress, status, ...(d.frameNo !== j.frameNo || !j.masterVehicleId ? { masterVehicleId: await masterVehicleId(d.frameNo, j.dealerId, j.branchId) } : {}) };
     const makeClaim = d.jobType === "Accident" && !j.accidentClaimId && canAccess(user, "accident");
-    await getStore().transaction(async (tx) => {
+    const gate = await alertGate(user, formData, { dealerId: j.dealerId, refs: [j, d], module: "Job Card", action: "Edit" });
+    if (gate.block) return { alertGate: gate.block };
+    await gate.commit(() => getStore().transaction(async (tx) => {
       const updated = await tx.update("jobCards", id, patch);
       if (makeClaim) await tx.update("jobCards", id, { accidentClaimId: await createAccidentClaim(tx, user, updated) });
       // finally Closed Free / Paid Service job card: its one PSF is created (or kept in step) in the same save
@@ -256,7 +261,7 @@ export async function updateJobCardAction(id: string, _prev: ActionState, formDa
       const st = await syncServiceTracker(tx, updated, user.username);
       if (st.result === "conflict" || st.result === "no-tracker") await audit(user, "status", "service tracker sync", id, st.detail, { dealerId: j.dealerId, branchId: j.branchId }, tx);
       await audit(user, status !== j.status ? "status" : "update", "job card", id, `${j.jobCardNo}: ${changedFields(j, patch)}`, { dealerId: j.dealerId, branchId: j.branchId }, tx);
-    });
+    }), () => ({ id, href: `/job-cards/${id}` }));
     saved = makeClaim ? "acc" : "1";
     return { ok: true };
   });
@@ -278,7 +283,9 @@ export async function reopenJobCardAction(id: string, _prev: ActionState, formDa
     const blocked = await vehicleRules(user, { frameNo: j.frameNo, registrationNo: j.registrationNo, jobType: j.jobType }, { open: true, freeService: false }, j.id);
     if (blocked) throw new RuleError(`Cannot reopen: ${blocked.error}`);
     const entry = { at: new Date().toISOString(), by: user.username, reason, closedDate: j.closedDate ?? "", invoiceNo: j.invoiceNo ?? "", invoiceDate: j.invoiceDate ?? "" };
-    await getStore().transaction(async (tx) => {
+    const gate = await alertGate(user, formData, { dealerId: j.dealerId, refs: [j], module: "Job Card reopen", action: "Edit" });
+    if (gate.block) return { alertGate: gate.block };
+    await gate.commit(() => getStore().transaction(async (tx) => {
       const reopened = await tx.update("jobCards", id, { status: "Job Complete", closedDate: "", invoiceNo: "", invoiceDate: "", reopenHistory: [...(j.reopenHistory ?? []), entry] });
       // its PSF (if any) is kept with the feedback, set aside until the job card is closed again
       await syncPsf(tx, reopened, user.username);
@@ -291,7 +298,7 @@ export async function reopenJobCardAction(id: string, _prev: ActionState, formDa
         { dealerId: j.dealerId, branchId: j.branchId },
         tx,
       );
-    });
+    }), () => ({ id, href: `/job-cards/${id}` }));
     return { ok: true, message: "Job card reopened. Status: Job Complete." };
   });
 }

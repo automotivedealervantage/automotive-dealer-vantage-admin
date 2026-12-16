@@ -78,7 +78,7 @@ dealers/{dealerId}                           dealer profile (code, name, mobile,
   branches/{branchId}                        branch profile                  id: {dealerId}_{key}
     vehicles/{id}                            branch records                  id: {branchId}_{key}
     claims, otherClaims, accidentClaims, tat, serviceVehicles, serviceEntries,
-    serviceCalls, creditBills, motorChassis, supportTickets, emailLogs, auditLogs, ...
+    serviceCalls, creditBills, motorChassis, supportTickets, vehicleAlerts, vehicleAlertEvents, emailLogs, auditLogs, ...
 ```
 
 - **Login IDs are unique across all roles.** Creating a dealer or branch writes its profile and its `credentials` document in one transaction; deleting it removes both.

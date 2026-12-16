@@ -44,6 +44,17 @@ function display(col: Column, value: CellValue | undefined) {
           <Icon name="pin" size={14} /> Map
         </a>
       );
+    case "files":
+      return String(value)
+        .split("\n")
+        .map((line) => {
+          const at = line.lastIndexOf("|");
+          return (
+            <a key={line} href={line.slice(at + 1)} target="_blank" rel="noopener noreferrer" style={{ display: "block" }}>
+              {line.slice(0, at)}
+            </a>
+          );
+        });
     case "mono":
       return <code style={{ fontSize: 12.5 }}>{String(value)}</code>;
     default:

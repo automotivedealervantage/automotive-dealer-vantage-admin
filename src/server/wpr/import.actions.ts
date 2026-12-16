@@ -2,9 +2,12 @@
 
 import { revalidatePath } from "next/cache";
 import { unstable_rethrow } from "next/navigation";
+import { normalizeFrame } from "@/lib/format";
 import type { ImportSource } from "@/lib/types";
 import { IMPORT_SPECS, WPR_MAX_BYTES, type ImportState } from "@/lib/wpr-import";
+import { alertGate } from "@/server/alertGate";
 import { AccessError, assertModule } from "@/server/auth/dal";
+import { RuleError } from "@/server/common";
 import { resolveWriteScope, ScopeError } from "@/server/scope";
 import { getStore } from "@/server/store";
 import { RowError, UploadFileError } from "@/server/uploads/excel";
@@ -72,7 +75,17 @@ export async function wprImportAction(source: ImportSource, _prev: ImportState, 
     if (c.insert + c.update === 0) {
       return { ...preview, stage: "done", ok: true, message: "Every record in this file is already saved with the same values. Nothing to change." };
     }
-    const result = await commitImport(plan, user, file.name, hash);
+    // job cards of vehicles with active alerts: one reason is needed before the import is saved
+    const vehicles = source === "jobCards" ? plan.parsed.records.filter((r) => plan.actions.get(r.id) !== "Unchanged").map((r) => ({ id: r.id, frameNo: String(r.data.frameNo ?? ""), registrationNo: String(r.data.registrationNo ?? "") })) : [];
+    const gate = await alertGate(user, formData, { dealerId: branch?.dealerId ?? "", refs: vehicles, module: "Job Card import", action: "New Entry" });
+    if (gate.block) return { ...preview, alertGate: gate.block };
+    const result = await gate.commit(
+      () => commitImport(plan, user, file.name, hash),
+      (_r, frameNo) => {
+        const jc = vehicles.find((x) => normalizeFrame(x.frameNo) === frameNo);
+        return jc ? { id: jc.id, href: `/job-cards/${jc.id}` } : { id: file.name };
+      },
+    );
     revalidatePath("/", "layout");
     return {
       ...preview,
@@ -84,7 +97,7 @@ export async function wprImportAction(source: ImportSource, _prev: ImportState, 
   } catch (e) {
     unstable_rethrow(e);
     if (e instanceof HeadingError) return { error: e.message, missing: e.missing, headerRow: e.headerRow, fileName };
-    if (e instanceof AccessError || e instanceof ScopeError || e instanceof UploadFileError || e instanceof RowError) return { error: e.message, fileName };
+    if (e instanceof AccessError || e instanceof ScopeError || e instanceof UploadFileError || e instanceof RowError || e instanceof RuleError) return { error: e.message, fileName };
     console.error(e);
     return { error: "The import could not be completed. Nothing partial is counted twice: check the import history and try again.", fileName };
   }

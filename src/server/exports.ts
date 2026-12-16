@@ -16,6 +16,7 @@ import { listOtherClaims, otherClaimColumns } from "./modules/otherClaims";
 import { dueColumns, listDue, listServiceVehicles, vehicleListColumns } from "./modules/service";
 import { listTickets, ticketColumns } from "./modules/support";
 import { listTat, tatColumns } from "./modules/tat";
+import { alertColumns as vehicleAlertColumns, listVehicleAlerts } from "./modules/vehicleAlerts";
 import { employeeColumnsFor, listEmployees } from "./modules/employees";
 import { payrollColumns, payrollView } from "./modules/payroll";
 import { dayRegister, employeeMonth, employeeMonthColumns, monthColumns, monthParam, monthRegister, registerColumns, sheetColumns, sheetExportRows } from "./modules/attendance";
@@ -59,6 +60,9 @@ export const EXPORTS: Record<string, ExportDef> = {
   "motor-chassis": { module: "motorChassis", title: "Motor and chassis", columns: motorChassisColumns, rows: async (u, sp) => (await listMotorChassis(u, sp)).rows },
   support: { module: "support", title: "Support tickets", columns: ticketColumns, rows: async (u, sp) => (await listTickets(u, sp)).rows },
   alerts: { module: "alerts", title: "Follow-ups", columns: alertColumns, rows: async (u, sp) => (await listAlerts(u, sp)).rows },
+  "vehicle-alerts-active": { module: "vehicleAlerts", title: "Active vehicle alerts", columns: vehicleAlertColumns.active, rows: async (u, sp) => (await listVehicleAlerts(u, { ...sp, view: "active" })).rows },
+  "vehicle-alerts-resolved": { module: "vehicleAlerts", title: "Resolved vehicle alerts", columns: vehicleAlertColumns.resolved, rows: async (u, sp) => (await listVehicleAlerts(u, { ...sp, view: "resolved" })).rows },
+  "vehicle-alerts-closed": { module: "vehicleAlerts", title: "Closed vehicle alerts", columns: vehicleAlertColumns.closed, rows: async (u, sp) => (await listVehicleAlerts(u, { ...sp, view: "closed" })).rows },
   "email-logs": { module: "emailFollowups", title: "Follow-up emails", columns: emailLogColumns, rows: (u, sp) => listEmailLogs(u, sp) },
   psf: { module: "psf", title: "PSF NPS", columns: psfColumns, rows: async (u, sp) => (await listPsf(u, sp)).rows },
 };

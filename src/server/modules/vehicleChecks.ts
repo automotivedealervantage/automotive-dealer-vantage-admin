@@ -24,7 +24,7 @@ export function freeServiceNo(jobType: string): number {
   return m ? Number(m[1]) : 0;
 }
 
-async function allBranchIds(): Promise<string[]> {
+export async function allBranchIds(): Promise<string[]> {
   return (await getStore().list("branches")).map((b) => b.id);
 }
 

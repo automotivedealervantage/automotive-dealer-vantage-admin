@@ -12,6 +12,7 @@
  * Import (saved in transactions, audited as an import batch).
  */
 
+import type { AlertGate } from "./action-state";
 import type { ImportSource } from "./types";
 
 export const WPR_MAX_ROWS = 10_000;
@@ -200,6 +201,8 @@ export interface ImportPreviewLine {
 }
 
 export interface ImportState {
+  /** vehicles in the file have active alerts: nothing was saved, a reason is needed first */
+  alertGate?: AlertGate;
   ok?: boolean;
   error?: string;
   message?: string;

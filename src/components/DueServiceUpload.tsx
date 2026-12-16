@@ -4,6 +4,9 @@ import { useState, useTransition } from "react";
 import { formatDate, isValidDate } from "@/lib/dates";
 import { DUE_SERVICE_COLUMNS, type DueServiceState, type DueServiceStatus } from "@/lib/dueServiceUpload";
 import { count } from "@/lib/format";
+import type { AlertGate } from "@/lib/action-state";
+import { withAlertReason } from "@/lib/vehicleAlerts";
+import { AlertGatePopup } from "./AlertGatePopup";
 import type { Column, Row } from "@/lib/table";
 import { DataTable } from "./DataTable";
 import { Icon } from "./Icon";
@@ -41,13 +44,17 @@ export function DueServiceUpload({ action, scopeMode, scope }: { action: (formDa
   const [dealerId, setDealerId] = useState("");
   const [filter, setFilter] = useState<"All" | DueServiceStatus>("All");
 
-  function run(next: "preview" | "confirm") {
+  // active alerts of vehicles in the file: the same confirmation is sent again with the reason
+  const [gate, setGate] = useState<AlertGate | null>(null);
+
+  function run(next: "preview" | "confirm", reason = "") {
     if (!file) return;
-    const fd = new FormData();
+    let fd = new FormData();
     fd.set("file", file);
     fd.set("dealerId", dealerId);
     fd.set("step", next);
     if (next === "confirm") fd.set("fileHash", state.fileHash ?? "");
+    if (gate && reason) fd = withAlertReason(fd, gate, reason);
     setStep(next);
     start(async () => {
       let result: DueServiceState;
@@ -59,6 +66,8 @@ export function DueServiceUpload({ action, scopeMode, scope }: { action: (formDa
           fileName: file.name,
         };
       }
+      setGate(result.alertGate ?? null);
+      if (result.alertGate) return; // the preview stays on screen
       setState(result);
       setFilter("All");
     });
@@ -82,6 +91,7 @@ export function DueServiceUpload({ action, scopeMode, scope }: { action: (formDa
 
   return (
     <div className="stack">
+      {gate && <AlertGatePopup key={gate.submitId} gate={gate} pending={pending} onCancel={() => setGate(null)} onContinue={(reason) => run("confirm", reason)} />}
       <Card title="1. Select file" description="Only Frame No, Job Card Date and Job Type are read. Every other column is ignored.">
         <form
           className="stack"

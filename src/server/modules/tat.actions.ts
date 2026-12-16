@@ -7,6 +7,7 @@ import { nowISTLocal } from "@/lib/dates";
 import { num, type FormValues } from "@/lib/forms";
 import { tatState } from "@/lib/rules";
 import type { TatStatus } from "@/lib/types";
+import { alertGate } from "@/server/alertGate";
 import { assertModule } from "@/server/auth/dal";
 import { audit, changedFields } from "@/server/audit";
 import { assertCustomerType, deleteRecords, fail, getOwned, guarded, parseForm, writeScope } from "@/server/common";
@@ -78,7 +79,13 @@ export async function createTatAction(_prev: ActionState, formData: FormData): P
       const existing = await getStore().list("tat", { dealerId: dealer.id, branchId: branch.id, jobCardId });
       if (existing.length) return { error: `Job card ${jc.jobCardNo} is already in TAT Management.` };
     }
-    const t = await getStore().create("tat", { dealerId: dealer.id, branchId: branch.id, ...d, ...(jobCardId ? { jobCardId } : {}), masterVehicleId: await masterVehicleId(d.frameNo, dealer.id, branch.id) });
+    const vehicleLink = await masterVehicleId(d.frameNo, dealer.id, branch.id);
+    const gate = await alertGate(user, formData, { dealerId: dealer.id, refs: [d], module: "TAT", action: "New Entry" });
+    if (gate.block) return { alertGate: gate.block };
+    const t = await gate.commit(
+      () => getStore().create("tat", { dealerId: dealer.id, branchId: branch.id, ...d, ...(jobCardId ? { jobCardId } : {}), masterVehicleId: vehicleLink }),
+      (r) => ({ id: r.id, href: `/tat/${r.id}` }),
+    );
     id = t.id;
     await audit(user, "create", "TAT", t.id, `Job card ${d.jobCardNo} (${d.registrationNo}), limit ${d.tatLimitHours}h`, { dealerId: dealer.id, branchId: branch.id });
     return { ok: true };
@@ -98,7 +105,9 @@ export async function updateTatAction(id: string, _prev: ActionState, formData: 
     if (Object.keys(e).length) return fail(e);
     if (d.customerType !== t.customerType) await assertCustomerType(t.branchId, d.customerType);
     const relink = d.frameNo !== t.frameNo || !t.masterVehicleId ? { masterVehicleId: await masterVehicleId(d.frameNo, t.dealerId, t.branchId) } : {};
-    await getStore().update("tat", id, { ...d, ...relink });
+    const gate = await alertGate(user, formData, { dealerId: t.dealerId, refs: [t, d], module: "TAT", action: "Edit" });
+    if (gate.block) return { alertGate: gate.block };
+    await gate.commit(() => getStore().update("tat", id, { ...d, ...relink }), () => ({ id, href: `/tat/${id}` }));
     await audit(user, d.status !== t.status ? "status" : "update", "TAT", id, `${t.jobCardNo}: ${changedFields(t, d)}`, { dealerId: t.dealerId, branchId: t.branchId });
     return { ok: true, message: "TAT record saved." };
   });

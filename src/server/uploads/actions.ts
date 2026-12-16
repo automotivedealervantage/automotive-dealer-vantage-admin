@@ -5,12 +5,18 @@ import { unstable_rethrow } from "next/navigation";
 import type { SessionUser } from "@/lib/permissions";
 import { MAX_UPLOAD_BYTES, uploadSpec, type UploadSpec, type UploadState } from "@/lib/uploads";
 import { assertCanUpload } from "./access";
+import { alertGate } from "@/server/alertGate";
+import { RuleError } from "@/server/common";
 import { audit } from "@/server/audit";
 import { AccessError, getSessionUser } from "@/server/auth/dal";
 import { ScopeError, resolveWriteScope } from "@/server/scope";
 import { getStore } from "@/server/store";
-import { readUploadSheet, RowError, UploadFileError } from "./excel";
+import { readUploadSheet, RowError, text, UploadFileError } from "./excel";
 import { PROCESSORS, type UploadContext } from "./processors";
+import { normalizeFrame } from "@/lib/format";
+
+/** Uploads whose rows belong to a vehicle (claims and employees do not). */
+const VEHICLE_UPLOADS = new Set<string>(["pdi", "rto", "accident", "service"]);
 
 async function uploadScope(user: SessionUser, spec: UploadSpec, formData: FormData): Promise<UploadContext> {
   const dealerId = String(formData.get("dealerId") ?? "");
@@ -40,7 +46,18 @@ export async function uploadAction(key: string, _prev: UploadState, formData: Fo
 
     const ctx = await uploadScope(user, spec, formData);
     const rows = await readUploadSheet(await file.arrayBuffer(), spec);
-    const results = await PROCESSORS[spec.key](rows, ctx);
+    // vehicles in the file with active alerts: one reason is needed before the upload is processed
+    const refs = VEHICLE_UPLOADS.has(spec.key) ? rows.map((r) => ({ row: r.row, frameNo: normalizeFrame(text(r.get("chassisNo"), 60) || text(r.get("frameNo"), 60)), registrationNo: text(r.get("registrationNo"), 20) })) : [];
+    const gate = await alertGate(user, formData, { dealerId: ctx.dealer.id, refs, module: `Bulk upload: ${spec.title}`, action: "New Entry" });
+    if (gate.block) return { alertGate: gate.block, fileName };
+    const results = await gate.commit(
+      () => PROCESSORS[spec.key](rows, ctx),
+      (all, frameNo) => {
+        const inFile = new Set(refs.filter((r) => r.frameNo === frameNo).map((r) => r.row));
+        const saved = all.find((r) => inFile.has(r.row) && (r.status === "Added" || r.status === "Updated"));
+        return saved ? { id: `${fileName ?? "file"}, row ${saved.row}` } : null;
+      },
+    );
 
     const count = (s: string) => results.filter((r) => r.status === s).length;
     const summary = { total: results.length, added: count("Added"), updated: count("Updated"), skipped: count("Skipped"), failed: count("Failed") };
@@ -66,7 +83,7 @@ export async function uploadAction(key: string, _prev: UploadState, formData: Fo
     return { ok: saved > 0, message: saved ? message : undefined, error: saved ? undefined : message, fileName, results, summary };
   } catch (e) {
     unstable_rethrow(e);
-    if (e instanceof AccessError || e instanceof ScopeError || e instanceof UploadFileError || e instanceof RowError) return { error: e.message, fileName };
+    if (e instanceof AccessError || e instanceof ScopeError || e instanceof UploadFileError || e instanceof RowError || e instanceof RuleError) return { error: e.message, fileName };
     console.error(e);
     return { error: "The upload could not be completed. Please try again.", fileName };
   }

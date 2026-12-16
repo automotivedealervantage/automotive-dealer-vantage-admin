@@ -7,6 +7,7 @@ import type { ActionState } from "@/lib/action-state";
 import { num, type FormValues } from "@/lib/forms";
 import { creditBillView, statusesFor } from "@/lib/rules";
 import type { CreditPayment, ReplacementType } from "@/lib/types";
+import { alertGate } from "@/server/alertGate";
 import { assertModule, assertSuperAdmin } from "@/server/auth/dal";
 import { audit, changedFields } from "@/server/audit";
 import { assertCustomerType, deleteRecords, fail, getOwned, guarded, parseForm, RuleError, writeScope } from "@/server/common";
@@ -26,6 +27,12 @@ async function invoiceTaken(branchId: string, invoiceNo: string, exceptId?: stri
   return list.some((b) => b.id !== exceptId && b.invoiceNo.toUpperCase() === invoiceNo.toUpperCase());
 }
 
+/** A credit bill has no frame number: its vehicle is the one of the branch's job card with the same invoice number. */
+async function billVehicles(branchId: string, ...invoiceNos: string[]) {
+  const lists = await Promise.all([...new Set(invoiceNos.map((n) => n.trim()).filter(Boolean))].map((invoiceNo) => getStore().list("jobCards", { branchId, invoiceNo })));
+  return lists.flat();
+}
+
 export async function createCreditBillAction(_prev: ActionState, formData: FormData): Promise<ActionState> {
   let id = "";
   const result = await guarded(async () => {
@@ -36,7 +43,12 @@ export async function createCreditBillAction(_prev: ActionState, formData: FormD
     const { dealer, branch } = await writeScope(user, formData);
     await assertCustomerType(branch.id, d.customerType);
     if (await invoiceTaken(branch.id, d.invoiceNo)) return fail({ invoiceNo: "This invoice number already exists for the branch." });
-    const bill = await getStore().create("creditBills", { dealerId: dealer.id, branchId: branch.id, ...d, payments: [] });
+    const gate = await alertGate(user, formData, { dealerId: dealer.id, refs: await billVehicles(branch.id, d.invoiceNo), module: "Credit Bill", action: "New Entry" });
+    if (gate.block) return { alertGate: gate.block };
+    const bill = await gate.commit(
+      () => getStore().create("creditBills", { dealerId: dealer.id, branchId: branch.id, ...d, payments: [] }),
+      (r) => ({ id: r.id, href: `/credit-bills/${r.id}` }),
+    );
     id = bill.id;
     await audit(user, "create", "credit bill", bill.id, `${d.invoiceNo} ${d.customerName} ${d.billType} ${d.billAmount}`, { dealerId: dealer.id, branchId: branch.id });
     return { ok: true };
@@ -58,7 +70,9 @@ export async function updateCreditBillAction(id: string, _prev: ActionState, for
     if (d.billAmount < received) return fail({ billAmount: `Bill amount cannot be less than the amount already received (${received.toFixed(2)}).` });
     const firstPayment = bill.payments.map((p) => p.date).sort()[0];
     if (firstPayment && d.invoiceDate > firstPayment) return fail({ invoiceDate: "Invoice date cannot be after the first payment date." });
-    await getStore().update("creditBills", id, d);
+    const gate = await alertGate(user, formData, { dealerId: bill.dealerId, refs: await billVehicles(bill.branchId, bill.invoiceNo, d.invoiceNo), module: "Credit Bill", action: "Edit" });
+    if (gate.block) return { alertGate: gate.block };
+    await gate.commit(() => getStore().update("creditBills", id, d), () => ({ id, href: `/credit-bills/${id}` }));
     await audit(user, "update", "credit bill", id, `${bill.invoiceNo}: ${changedFields(bill, d)}`, { dealerId: bill.dealerId, branchId: bill.branchId });
     return { ok: true, message: "Credit bill saved." };
   });
@@ -71,7 +85,10 @@ export async function addPaymentAction(id: string, _prev: ActionState, formData:
     if ("state" in parsed) return parsed.state;
     const v = parsed.values;
     let message = "";
-    await getStore().transaction(async (tx) => {
+    const current = await getOwned(user, "creditBills", id);
+    const gate = await alertGate(user, formData, { dealerId: current.dealerId, refs: await billVehicles(current.branchId, current.invoiceNo), module: "Credit Bill payment", action: "New Entry" });
+    if (gate.block) return { alertGate: gate.block };
+    await gate.commit(() => getStore().transaction(async (tx) => {
       const bill = await getOwned(user, "creditBills", id, tx);
       const view = creditBillView(bill);
       const amount = num(v.amount);
@@ -83,7 +100,7 @@ export async function addPaymentAction(id: string, _prev: ActionState, formData:
       const after = creditBillView(updated);
       message = after.status === "Credited" ? "Payment recorded. The bill is fully credited." : `Payment recorded. Due now ${after.dueAmount.toFixed(2)}.`;
       await audit(user, "update", "credit payment", id, `${bill.invoiceNo}: ${payment.mode} ${amount} on ${payment.date}`, { dealerId: bill.dealerId, branchId: bill.branchId }, tx);
-    });
+    }), () => ({ id, href: `/credit-bills/${id}` }));
     return { ok: true, message };
   });
 }
@@ -165,7 +182,13 @@ export async function createMotorChassisAction(_prev: ActionState, formData: For
     if (Object.keys(e).length) return fail(e);
     const { dealer, branch } = await writeScope(user, formData);
     await assertCustomerType(branch.id, d.customerType);
-    const c = await getStore().create("motorChassis", { dealerId: dealer.id, branchId: branch.id, ...d, masterVehicleId: await masterVehicleId(d.frameNo, dealer.id, branch.id) });
+    const vehicleLink = await masterVehicleId(d.frameNo, dealer.id, branch.id);
+    const gate = await alertGate(user, formData, { dealerId: dealer.id, refs: [{ frameNo: d.frameNo, registrationNo: d.vehicleRegistrationNo }], module: "Motor & Chassis", action: "New Entry" });
+    if (gate.block) return { alertGate: gate.block };
+    const c = await gate.commit(
+      () => getStore().create("motorChassis", { dealerId: dealer.id, branchId: branch.id, ...d, masterVehicleId: vehicleLink }),
+      (r) => ({ id: r.id, href: `/motor-chassis/${r.id}` }),
+    );
     id = c.id;
     await audit(user, "create", "motor/chassis case", c.id, `${d.replacementType} case ${d.frameNo}: ${d.complaintReason}`, { dealerId: dealer.id, branchId: branch.id });
     return { ok: true };
@@ -185,7 +208,9 @@ export async function updateMotorChassisAction(id: string, _prev: ActionState, f
     if (Object.keys(e).length) return fail(e);
     if (d.customerType !== c.customerType) await assertCustomerType(c.branchId, d.customerType);
     const relink = d.frameNo !== c.frameNo || !c.masterVehicleId ? { masterVehicleId: await masterVehicleId(d.frameNo, c.dealerId, c.branchId) } : {};
-    await getStore().update("motorChassis", id, { ...d, ...relink });
+    const gate = await alertGate(user, formData, { dealerId: c.dealerId, refs: [{ frameNo: c.frameNo }, { frameNo: d.frameNo }], module: "Motor & Chassis", action: "Edit" });
+    if (gate.block) return { alertGate: gate.block };
+    await gate.commit(() => getStore().update("motorChassis", id, { ...d, ...relink }), () => ({ id, href: `/motor-chassis/${id}` }));
     await audit(user, d.status !== c.status ? "status" : "update", "motor/chassis case", id, `${c.frameNo}: ${changedFields(c, d)}`, { dealerId: c.dealerId, branchId: c.branchId });
     return { ok: true, message: "Case saved." };
   });

@@ -2,7 +2,7 @@
 
 import Link from "@/components/AppLink";
 import { useActionState, useEffect, useMemo, useRef, useState, useTransition, type FormEvent, type ReactNode } from "react";
-import { initialActionState, type ActionState, type FormCheck, type Popup } from "@/lib/action-state";
+import { initialActionState, type ActionState, type AlertGate, type FormCheck, type Popup } from "@/lib/action-state";
 import { todayIST } from "@/lib/dates";
 import { money } from "@/lib/format";
 import {
@@ -19,6 +19,8 @@ import { accidentAmounts, autoClaimStatus, claimExtraCredit, claimPending, other
 import type { OtherClaim } from "@/lib/types";
 import { jobCardStatus } from "@/lib/wpr";
 import { lookupDealerByCode, lookupVehicleByFrame, type LookupKey } from "@/server/lookup.actions";
+import { withAlertReason } from "@/lib/vehicleAlerts";
+import { AlertGatePopup } from "./AlertGatePopup";
 import { InfoPopup } from "./InfoPopup";
 import { ScopeSelects, type ScopeChoice } from "./ScopeSelects";
 
@@ -295,6 +297,9 @@ export function EntityForm({
   const lookupTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const lastLookup = useRef("");
   const [popup, setPopup] = useState<Popup | null>(null);
+  // active alerts of the vehicle: the same form is sent again with the reason
+  const [gate, setGate] = useState<AlertGate | null>(null);
+  const lastSubmit = useRef<FormData | null>(null);
   const [hiddenOptions, setHiddenOptions] = useState<Record<string, string[]>>({});
   const checkKey = check ? JSON.stringify(check.fields.map((f) => values[f] ?? "")) : "";
   const initialCheckKey = useRef(checkKey);
@@ -393,7 +398,7 @@ export function EntityForm({
   const panels = sections
     .map((section, i) => {
       const fields = section.fields.filter((f) => isFieldVisible(f, ctx));
-      return { key: `s${i}`, title: section.title ?? `Part ${i + 1}`, fields, errors: fields.filter((f) => errors[f.name]).length };
+      return { key: `s${i}`, title: section.title ?? "", fields, errors: fields.filter((f) => errors[f.name]).length };
     })
     .filter((p) => p.fields.length > 0);
   const tabbed = panels.length > 1 && sections.every((sec) => !!sec.title);
@@ -404,6 +409,7 @@ export function EntityForm({
   if (state !== seenState) {
     setSeenState(state);
     if (state.popup) setPopup(state.popup);
+    setGate(state.alertGate ?? null);
     const firstError = panels.findIndex((p) => p.errors > 0);
     if (firstError >= 0) setActive(firstError);
   }
@@ -426,6 +432,13 @@ export function EntityForm({
   function onSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const fd = new FormData(e.currentTarget);
+    lastSubmit.current = fd;
+    startTransition(() => formAction(fd));
+  }
+
+  function continueWithReason(reason: string) {
+    if (!gate || !lastSubmit.current) return;
+    const fd = withAlertReason(lastSubmit.current, gate, reason);
     startTransition(() => formAction(fd));
   }
 
@@ -439,6 +452,7 @@ export function EntityForm({
 
   return (
     <form onSubmit={onSubmit} noValidate>
+      {gate && <AlertGatePopup key={gate.submitId} gate={gate} pending={pending} onCancel={() => setGate(null)} onContinue={continueWithReason} />}
       {popup && <InfoPopup popup={popup} onClose={() => setPopup(null)} />}
       {state.error && (
         <div className="notice notice-error" role="alert" style={{ marginBottom: 14 }}>

@@ -3,6 +3,8 @@
 import { useActionState, useRef, useState, useTransition, type FormEvent } from "react";
 import type { Column, Row } from "@/lib/table";
 import type { UploadState } from "@/lib/uploads";
+import { withAlertReason } from "@/lib/vehicleAlerts";
+import { AlertGatePopup } from "./AlertGatePopup";
 import { DataTable } from "./DataTable";
 import { ScopeSelects, type ScopeChoice } from "./ScopeSelects";
 import { Card, Stats } from "./ui";
@@ -30,10 +32,15 @@ export function UploadForm({
   const [pending, start] = useTransition();
   const [fileName, setFileName] = useState("");
   const fileRef = useRef<HTMLInputElement>(null);
+  // active alerts of vehicles in the file: the same upload is sent again with the reason
+  const lastSubmit = useRef<FormData | null>(null);
+  const [dismissed, setDismissed] = useState(false);
 
   function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const fd = new FormData(e.currentTarget);
+    lastSubmit.current = fd;
+    setDismissed(false);
     start(() => formAction(fd));
   }
 
@@ -43,6 +50,15 @@ export function UploadForm({
 
   return (
     <div className="stack">
+      {state.alertGate && !dismissed && (
+        <AlertGatePopup
+          key={state.alertGate.submitId}
+          gate={state.alertGate}
+          pending={pending}
+          onCancel={() => setDismissed(true)}
+          onContinue={(reason) => start(() => formAction(withAlertReason(lastSubmit.current!, state.alertGate!, reason)))}
+        />
+      )}
       <Card title="Upload file">
         <form onSubmit={submit} className="stack" style={{ gap: 14 }} encType="multipart/form-data">
           {showScope && (

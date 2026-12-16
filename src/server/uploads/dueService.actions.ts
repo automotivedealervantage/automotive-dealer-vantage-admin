@@ -7,8 +7,10 @@ import { todayIST } from "@/lib/dates";
 import { DUE_SERVICE_SPEC, summarize, type DueServiceRow, type DueServiceState } from "@/lib/dueServiceUpload";
 import type { SessionUser } from "@/lib/permissions";
 import { MAX_UPLOAD_BYTES } from "@/lib/uploads";
+import { alertGate } from "@/server/alertGate";
 import { audit } from "@/server/audit";
 import { AccessError, assertModule } from "@/server/auth/dal";
+import { RuleError } from "@/server/common";
 import { ScopeError } from "@/server/scope";
 import { getStore } from "@/server/store";
 import { isQuotaError, QUOTA_MESSAGE } from "@/server/store/quota";
@@ -54,7 +56,15 @@ export async function dueServiceUpdateAction(formData: FormData): Promise<DueSer
     }
 
     const batchId = `BDS-${today.replace(/-/g, "")}-${randomBytes(3).toString("hex").toUpperCase()}`;
-    await applyDueServices(user, planned, { fileName, batchId });
+    const gate = await alertGate(user, formData, { dealerId: scope.dealerId, refs: planned.filter((r) => r.match), module: "Bulk Due Service Update", action: "Edit" });
+    if (gate.block) return { alertGate: gate.block, fileName };
+    await gate.commit(
+      () => applyDueServices(user, planned, { fileName, batchId }),
+      (_r, frameNo) => {
+        const done = planned.find((r) => r.match && r.frameNo === frameNo && r.status === "Updated");
+        return done ? { id: done.match!.entryId, href: `/service-tracker/${done.match!.vehicle.id}` } : null;
+      },
+    );
     const rows = clean();
     const summary = summarize(rows);
     const where = { dealerId: scope.dealerId, branchId: scope.branchId ?? "" };
@@ -70,7 +80,7 @@ export async function dueServiceUpdateAction(formData: FormData): Promise<DueSer
   } catch (e) {
     unstable_rethrow(e);
     if (e instanceof UploadFileError) return { error: e.message, missing: e.missing, fileName };
-    if (e instanceof AccessError || e instanceof ScopeError) return { error: e.message, fileName };
+    if (e instanceof AccessError || e instanceof ScopeError || e instanceof RuleError) return { error: e.message, fileName };
     console.error(e);
     if (isQuotaError(e)) return { error: QUOTA_MESSAGE, fileName };
     return { error: confirm ? "The update stopped. Check the file again: services already updated will show as completed." : "The file could not be checked. Please try again.", fileName };

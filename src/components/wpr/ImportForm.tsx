@@ -4,6 +4,8 @@ import { useActionState, useRef, useState, useTransition } from "react";
 import type { Column, Row } from "@/lib/table";
 import { monthLabel } from "@/lib/wpr";
 import type { ImportState } from "@/lib/wpr-import";
+import { withAlertReason } from "@/lib/vehicleAlerts";
+import { AlertGatePopup } from "../AlertGatePopup";
 import { DataTable } from "../DataTable";
 import { Icon } from "../Icon";
 import { ScopeSelects, type ScopeChoice } from "../ScopeSelects";
@@ -44,6 +46,9 @@ export function ImportForm({
   const [confirm, setConfirm] = useState(false);
   const [busy, setBusy] = useState<"check" | "import" | null>(null);
   const formRef = useRef<HTMLFormElement>(null);
+  // active alerts of vehicles in the file: the same import is sent again with the reason
+  const lastSubmit = useRef<FormData | null>(null);
+  const [dismissed, setDismissed] = useState(false);
 
   function submit(intent: "check" | "import") {
     const form = formRef.current;
@@ -55,6 +60,8 @@ export function ImportForm({
       fd.set("confirmReplace", confirm ? "yes" : "");
     }
     setBusy(intent);
+    lastSubmit.current = fd;
+    setDismissed(false);
     if (intent === "check" && file) setChecked({ ...file, branch });
     start(() => run(fd));
   }
@@ -86,6 +93,15 @@ export function ImportForm({
 
   return (
     <div className="stack">
+      {state.alertGate && !dismissed && (
+        <AlertGatePopup
+          key={state.alertGate.submitId}
+          gate={state.alertGate}
+          pending={pending}
+          onCancel={() => setDismissed(true)}
+          onContinue={(reason) => start(() => run(withAlertReason(lastSubmit.current!, state.alertGate!, reason)))}
+        />
+      )}
       <form ref={formRef} className="import-form" onSubmit={(e) => e.preventDefault()}>
         {needsBranch && scopeMode !== "branch" && (
           <div className="form-grid">

@@ -7,6 +7,7 @@
  * This file is pure (shared by the page, the template and the server).
  */
 
+import type { AlertGate } from "./action-state";
 import { serviceLabel } from "./rules";
 import type { UploadColumn, UploadSpec } from "./uploads";
 import { normalizeJobType } from "./wpr";
@@ -91,6 +92,8 @@ export interface DueServiceSummary {
 }
 
 export interface DueServiceState {
+  /** vehicles in the file have active alerts: nothing was saved, a reason is needed first */
+  alertGate?: AlertGate;
   phase?: "preview" | "done";
   error?: string;
   fileName?: string;

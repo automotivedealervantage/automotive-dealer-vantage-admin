@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "@/components/AppLink";
-import { RejectForm } from "@/components/attendance/RejectForm";
 import { DataTable } from "@/components/DataTable";
+import { EntityForm } from "@/components/EntityForm";
 import { SectionTabs } from "@/components/SectionTabs";
 import { Badge, ButtonLink, Card, Details, Notice, PageHeader, SavedNotice } from "@/components/ui";
 import { detailGroups } from "@/lib/details";
@@ -146,7 +146,7 @@ export default async function JobCardPage({ params, searchParams }: { params: Pr
       {canReopen && (
         <div style={{ marginTop: 16 }}>
           <Card title="Reopen job card (Super Admin)" description="The job card goes back to Job Complete. Its closed date and invoice are cleared and kept in the reopen history; the change is recorded in the audit log.">
-            <RejectForm action={reopenJobCardAction.bind(null, j.id)} label="Reopen job card" reasonLabel="Reason for reopening (required)" />
+            <EntityForm sections={[{ fields: [{ name: "reason", label: "Reason for reopening", type: "textarea", required: true, maxLength: 500 }] }]} action={reopenJobCardAction.bind(null, j.id)} submitLabel="Reopen job card" danger />
           </Card>
         </div>
       )}

@@ -2,6 +2,7 @@
 
 import type { ActionState } from "@/lib/action-state";
 import { npsCategory, PSF_STATUSES, type PsfStatus } from "@/lib/psf";
+import { alertGate } from "@/server/alertGate";
 import { assertModule } from "@/server/auth/dal";
 import { audit } from "@/server/audit";
 import { fail, getOwned, guarded, RuleError } from "@/server/common";
@@ -32,7 +33,9 @@ export async function updatePsfAction(id: string, _prev: ActionState, formData: 
     if (!changes.length) return { ok: true, message: "No changes to save." };
 
     const at = new Date().toISOString();
-    await getStore().transaction(async (tx) => {
+    const gate = await alertGate(user, formData, { dealerId: p.dealerId, refs: [p], module: "PSF", action: "Edit" });
+    if (gate.block) return { alertGate: gate.block };
+    await gate.commit(() => getStore().transaction(async (tx) => {
       const current = await tx.get("psf", id);
       if (!current) throw new RuleError("PSF not found.");
       await tx.update("psf", id, {
@@ -45,7 +48,7 @@ export async function updatePsfAction(id: string, _prev: ActionState, formData: 
         history: [...current.history, { at, by: user.username, changes }].slice(-100),
       });
       await audit(user, status !== p.status ? "status" : "update", "psf", id, `${p.psfNo} (job card ${p.jobCardNo}): ${changes.join("; ")}`, { dealerId: p.dealerId, branchId: p.branchId }, tx);
-    });
+    }), () => ({ id, href: `/psf/${id}` }));
     return { ok: true, message: status === "Closed" && p.status !== "Closed" ? "Feedback saved and PSF closed." : "Feedback saved." };
   });
 }

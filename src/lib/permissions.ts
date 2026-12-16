@@ -79,6 +79,7 @@ export type ModuleKey =
   | "motorChassis"
   | "support"
   | "alerts"
+  | "vehicleAlerts"
   | "emailFollowups"
   | "reports"
   | "reportOtherClaims"
@@ -101,6 +102,7 @@ const SALES_MODULES: ModuleKey[] = [
   "reportOtherClaims",
   "support",
   "alerts",
+  "vehicleAlerts",
   "emailFollowups",
 ];
 
@@ -120,6 +122,7 @@ const SERVICE_MODULES: ModuleKey[] = [
   "motorChassis",
   "support",
   "alerts",
+  "vehicleAlerts",
   "emailFollowups",
   "reports",
   "reportOtherClaims",
@@ -224,6 +227,7 @@ export const NAV: NavGroup[] = [
     items: [
       { href: "/dashboard", label: "Dashboard", module: "dashboard", icon: "dashboard" },
       { href: "/alerts", label: "Follow-up & Alerts", module: "alerts", icon: "bell" },
+      { href: "/vehicle-alerts", label: "Customer Vehicle Alerts", module: "vehicleAlerts", icon: "alert" },
     ],
   },
   {
@@ -399,6 +403,7 @@ const AUDIT_ENTITY_MODULES: Record<string, ModuleKey[]> = {
   "credit payment": ["creditBills"],
   "motor/chassis case": ["motorChassis"],
   "support ticket": ["support"],
+  "customer vehicle alert": ["vehicleAlerts"],
   "claim follow-up": ["emailFollowups"],
   "email settings": ["emailFollowups"],
   "follow-up email": ["emailFollowups"],
