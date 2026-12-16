@@ -64,12 +64,8 @@ export function renderEmailHtml(c: EmailContent): string {
   const th = `${cell}background:#e6edf6;color:#14304f;font-weight:600;`;
   const sections = c.sections
     .map((s) => {
-      const td = (v: string, i: number, style = "", cls = "", span = 1) => {
-        // the label is hidden here and shown only by the phone layout
-        const label = i > 1 && s.columns[i] ? `<span class="em-l" style="display:none;mso-hide:all">${esc(s.columns[i].label)}</span>` : "";
-        const name = cls || (i === 0 ? "em-no" : i === 1 ? "em-key" : "");
-        return `<td${span > 1 ? ` colspan="${span}"` : ""}${name ? ` class="${name}"` : ""} align="center" valign="middle" style="${cell}${s.columns[i]?.num ? "white-space:nowrap;" : ""}${style}">${label}${esc(rupee(v))}</td>`;
-      };
+      const td = (v: string, i: number, style = "", span = 1) =>
+        `<td${span > 1 ? ` colspan="${span}"` : ""} align="center" valign="middle" style="${cell}${s.columns[i]?.num ? "white-space:nowrap;" : ""}${style}">${esc(rupee(v))}</td>`;
       const head = `<tr>${s.columns.map((col) => `<th align="center" valign="middle" style="${th}">${esc(col.label)}</th>`).join("")}</tr>`;
       const rows = s.rows
         .map((r) => {
@@ -83,9 +79,9 @@ export function renderEmailHtml(c: EmailContent): string {
         const next = s.total.findIndex((v, i) => i > 0 && v);
         const lead = next < 0 ? s.total.length : next;
         const bold = "background:#f3f6fa;font-weight:600;";
-        total = `<tr style="background:#f3f6fa">${td(s.total[0], 0, bold, "em-key", lead)}${s.total.slice(lead).map((v, k) => td(v, k + lead, bold, v ? "em-sum" : "em-empty")).join("")}</tr>`;
+        total = `<tr style="background:#f3f6fa">${td(s.total[0], 0, bold, lead)}${s.total.slice(lead).map((v, k) => td(v, k + lead, bold)).join("")}</tr>`;
       }
-      return `<h3 style="${FONT}font-size:16px;line-height:1.4;color:#14304f;margin:20px 0 4px">${esc(s.title)}</h3><p style="${FONT}font-size:13px;line-height:1.5;margin:0 0 8px;color:#3b4552">${esc(rupee(s.lead))}</p><div style="max-width:100%;overflow-x:auto;margin:0 0 16px"><table class="em-t" cellpadding="0" cellspacing="0" style="border-collapse:collapse">${`<thead>${head}</thead><tbody>${rows}${total}</tbody>`}</table></div>`;
+      return `<h3 style="${FONT}font-size:16px;line-height:1.4;color:#14304f;margin:20px 0 4px">${esc(s.title)}</h3><p style="${FONT}font-size:13px;line-height:1.5;margin:0 0 8px;color:#3b4552">${esc(rupee(s.lead))}</p><div style="max-width:100%;overflow-x:auto;-webkit-overflow-scrolling:touch;margin:0 0 16px"><table class="em-t" cellpadding="0" cellspacing="0" style="border-collapse:collapse">${`<thead>${head}</thead><tbody>${rows}${total}</tbody>`}</table></div>`;
     })
     .join("\n");
   return `<div class="em" style="${FONT}color:#1f2933;max-width:1200px">\n${paragraphs(c.intro)}\n${sections}\n${paragraphs(withoutRepeatedLines(c.closing))}\n</div>`;
