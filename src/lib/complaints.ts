@@ -7,7 +7,7 @@
  */
 
 import type { SessionUser } from "./permissions";
-import type { Complaint, ComplaintGroup, ComplaintStatus } from "./types";
+import type { Complaint, ComplaintEvent, ComplaintGroup, ComplaintStatus, WorkClock } from "./types";
 
 export const COMPLAINT_STATUSES: readonly ComplaintStatus[] = ["Open", "In Process", "Resolved", "Closed"];
 
@@ -71,6 +71,31 @@ export function openGroups(groups: ComplaintGroup[]): ComplaintGroup[] {
 export const SATISFACTION = ["", "Very Dissatisfied", "Dissatisfied", "Neutral", "Satisfied", "Very Satisfied"] as const;
 
 export const stars = (rating: number) => (rating ? `${"★".repeat(rating)}${"☆".repeat(5 - rating)}` : "");
+
+// ---------------------------------------------------------------------------
+// Working time: In Process -> Resolved
+// ---------------------------------------------------------------------------
+
+export const workedMs = (w: WorkClock, now: string) => w.ms + (w.since ? Math.max(0, Date.parse(now) - Date.parse(w.since)) : 0);
+export const startClock = (w: WorkClock, now: string): WorkClock => ({ since: now, ms: workedMs(w, now) });
+export const stopClock = (w: WorkClock, now: string): WorkClock => ({ since: "", ms: workedMs(w, now) });
+
+/** The same clock worked out from the history (oldest first). */
+export function clockFromEvents(events: Pick<ComplaintEvent, "type" | "createdAt">[]): WorkClock {
+  let w: WorkClock = { since: "", ms: 0 };
+  for (const e of events) {
+    if (e.type === "In Process" || e.type === "Reopened") w = startClock(w, e.createdAt);
+    else if (e.type === "Resolved") w = stopClock(w, e.createdAt);
+  }
+  return w;
+}
+
+/** "2 days 5 hours". Always both parts, so a list sorts by time. */
+export function workedLabel(w: WorkClock, now: string): string {
+  const hours = Math.floor(workedMs(w, now) / 3_600_000);
+  const [d, h] = [Math.floor(hours / 24), hours % 24];
+  return `${d} day${d === 1 ? "" : "s"} ${h} hour${h === 1 ? "" : "s"}`;
+}
 
 export const MAX_SUBJECT = 120;
 export const MAX_DESCRIPTION = 2000;

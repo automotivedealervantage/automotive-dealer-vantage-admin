@@ -1201,6 +1201,16 @@ export interface Complaint extends ScopedRecord {
   satisfaction: string;
   feedback: string;
   closedAt: string;
+  /** working time; missing while Open and on complaints started before it was added (then read from the history) */
+  work?: WorkClock;
+}
+
+/** Runs from In Process, stops at Resolved, goes on if the customer reopens. */
+export interface WorkClock {
+  /** running since; "" while stopped */
+  since: string;
+  /** time of the finished runs */
+  ms: number;
 }
 
 /** History entry. INTERNAL entries never leave the DMS. */

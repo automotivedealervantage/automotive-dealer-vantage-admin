@@ -1,9 +1,9 @@
 import "server-only";
-import { canSeeComplaint, COMPLAINT_STATUSES, DEFAULT_COMPLAINT_GROUPS, employeeFits, SATISFACTION, stars } from "@/lib/complaints";
+import { canSeeComplaint, clockFromEvents, COMPLAINT_STATUSES, DEFAULT_COMPLAINT_GROUPS, employeeFits, SATISFACTION, stars, workedLabel } from "@/lib/complaints";
 import { todayIST } from "@/lib/dates";
 import { roleLabel, type SessionUser } from "@/lib/permissions";
 import type { Column, Row, Stat } from "@/lib/table";
-import type { Complaint, ComplaintEvent, ComplaintGroup } from "@/lib/types";
+import type { Complaint, ComplaintEvent, ComplaintGroup, WorkClock } from "@/lib/types";
 import { dateFilter, getOwned, loadScoped, matches, RuleError, type SP } from "@/server/common";
 import { nameMaps, userCanSee } from "@/server/scope";
 import { getStore, type DataStore } from "@/server/store";
@@ -39,8 +39,14 @@ export async function addComplaintEvent(tx: DataStore, c: Complaint, by: Session
   });
 }
 
-export async function complaintEvents(c: Complaint): Promise<ComplaintEvent[]> {
-  return (await getStore().list("complaintEvents", { ticketId: c.id })).sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+/** Working time of a complaint; null = not started. */
+export async function workClock(c: Complaint, store: DataStore = getStore()): Promise<WorkClock | null> {
+  if (c.status === "Open") return null;
+  return c.work ?? clockFromEvents(await complaintEvents(c, store));
+}
+
+export async function complaintEvents(c: Complaint, store: DataStore = getStore()): Promise<ComplaintEvent[]> {
+  return (await store.list("complaintEvents", { ticketId: c.id })).sort((a, b) => a.createdAt.localeCompare(b.createdAt));
 }
 
 /** A complaint the login may change: inside its dealer / branch, and never a central one for a dealer. */
@@ -84,6 +90,7 @@ export const complaintColumns: Column[] = [
   { key: "frameNo", label: "Frame no.", type: "mono" },
   { key: "category", label: "Group / type" },
   { key: "subject", label: "Subject", wrap: true },
+  { key: "worked", label: "Time taken" },
   { key: "department", label: "Department" },
   { key: "assignedName", label: "Assigned to" },
   { key: "repeat", label: "Repeat" },
@@ -143,9 +150,16 @@ export async function listComplaints(user: SessionUser, sp: SP): Promise<{ rows:
     .filter((c) => !sp.repeat || (sp.repeat === "Yes") === c.repeatOf.length > 0)
     .filter((c) => matches(sp.q, c.ticketNo, c.customerName, c.customerMobile, c.customerId, c.registrationNo, c.frameNo, c.subject, c.assignedName))
     .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  const now = new Date().toISOString();
+  const worked = await Promise.all(
+    list.map(async (c) => {
+      const w = await workClock(c);
+      return w ? workedLabel(w, now) : "";
+    }),
+  );
   const tone = { Open: "red", "In Process": "orange", Resolved: "green", Closed: "gray" } as const;
   return {
-    rows: list.map((c) => toRow(c, names)),
+    rows: list.map((c, i) => ({ ...toRow(c, names), worked: worked[i] })),
     stats: [
       ...COMPLAINT_STATUSES.map(
         (s): Stat => ({ label: s === "Resolved" ? "Resolved, customer to confirm" : s, value: String(all.filter((c) => c.status === s).length), tone: tone[s], href: `/complaints?status=${encodeURIComponent(s)}` }),

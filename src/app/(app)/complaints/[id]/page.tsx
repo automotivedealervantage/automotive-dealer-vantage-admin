@@ -7,13 +7,13 @@ import { AssignComplaintForm, ResolveComplaintForm } from "@/components/Complain
 import { EntityForm } from "@/components/EntityForm";
 import { SectionTabs } from "@/components/SectionTabs";
 import { Badge, ButtonLink, Card, Details, Notice, PageHeader } from "@/components/ui";
-import { canSeeComplaint, MAX_MESSAGE, stars } from "@/lib/complaints";
+import { canSeeComplaint, MAX_MESSAGE, stars, workedLabel } from "@/lib/complaints";
 import { formatTimestamp } from "@/lib/dates";
 import { canAccess } from "@/lib/permissions";
 import type { ComplaintEvent } from "@/lib/types";
 import { requireModule } from "@/server/auth/dal";
 import { cloudinaryReady } from "@/server/cloudinary";
-import { complaintEmployees, complaintEvents, previousComplaints } from "@/server/modules/complaints";
+import { complaintEmployees, complaintEvents, previousComplaints, workClock } from "@/server/modules/complaints";
 import { internalRemarkAction, publicReplyAction, startComplaintAction } from "@/server/modules/complaints.actions";
 import { ensureVisible } from "@/server/scope";
 import { getStore } from "@/server/store";
@@ -48,13 +48,15 @@ export default async function ComplaintPage({ params }: { params: Promise<{ id: 
   if (!canSeeComplaint(user, c)) notFound();
   const working = c.status === "Open" || c.status === "In Process";
   const [events, previous, employees] = await Promise.all([complaintEvents(c), previousComplaints(user, c), working ? complaintEmployees(user, c) : []]);
+  const work = await workClock(c);
+  const worked = work && workedLabel(work, new Date().toISOString());
   return (
     <>
       <PageHeader
         title={c.ticketNo}
         description={
           <>
-            <Badge value={c.status} /> {c.repeatOf.length > 0 && <Badge value="Repeat complaint" tone="purple" />} {c.reopenCount > 0 && <Badge value={`Reopened ${c.reopenCount}×`} tone="red" />} {c.subject}
+            <Badge value={c.status} /> {worked && <Badge value={`${work.since ? "Running" : "Time taken"}: ${worked}`} tone={work.since ? "orange" : "green"} />} {c.repeatOf.length > 0 && <Badge value="Repeat complaint" tone="purple" />} {c.reopenCount > 0 && <Badge value={`Reopened ${c.reopenCount}×`} tone="red" />} {c.subject}
           </>
         }
         back={{ href: "/complaints", label: "Customer complaints" }}
@@ -96,6 +98,7 @@ export default async function ComplaintPage({ params }: { params: Promise<{ id: 
                       { label: "Department", value: c.department },
                       { label: "Assigned to", value: c.assignedName || "Not assigned" },
                       { label: "Created on", value: c.createdAt, type: "timestamp" },
+                      { label: "Time taken", value: worked ? `${worked} ${work.since ? "(counting since In Process)" : "(stopped at Resolved)"}` : "Starts when marked In Process" },
                       { label: "Dealer", value: c.dealerName },
                       { label: "Branch", value: c.branchName },
                     ]}

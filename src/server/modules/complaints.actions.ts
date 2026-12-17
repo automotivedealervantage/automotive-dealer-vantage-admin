@@ -1,13 +1,13 @@
 "use server";
 
 import type { ActionState } from "@/lib/action-state";
-import { MAX_DESCRIPTION, MAX_MESSAGE } from "@/lib/complaints";
+import { MAX_DESCRIPTION, MAX_MESSAGE, startClock, stopClock } from "@/lib/complaints";
 import type { Complaint } from "@/lib/types";
 import { audit } from "@/server/audit";
 import { assertModule } from "@/server/auth/dal";
 import { fail, guarded, RuleError } from "@/server/common";
 import { getStore } from "@/server/store";
-import { addComplaintEvent, complaintEmployee, complaintEntity, ownedComplaint } from "./complaints";
+import { addComplaintEvent, complaintEmployee, complaintEntity, ownedComplaint, workClock } from "./complaints";
 
 const text = (fd: FormData, k: string) => {
   const v = fd.get(k);
@@ -47,7 +47,7 @@ export async function startComplaintAction(id: string): Promise<ActionState> {
     await getStore().transaction(async (tx) => {
       const c = await ownedComplaint(user, id, tx);
       if (c.status !== "Open") throw new RuleError(`This complaint is already ${c.status}.`);
-      await tx.update("complaints", id, { status: "In Process" });
+      await tx.update("complaints", id, { status: "In Process", work: startClock({ since: "", ms: 0 }, new Date().toISOString()) });
       await addComplaintEvent(tx, c, user, { type: "In Process", visibility: "PUBLIC", text: "", before: c.status, after: "In Process" });
       await audit(user, "status", complaintEntity(c), id, `${c.ticketNo}: Open → In Process`, scopeOf(c), tx);
     });
@@ -97,7 +97,9 @@ export async function resolveComplaintAction(id: string, _prev: ActionState, for
       const c = await ownedComplaint(user, id, tx);
       beingWorkedOn(c);
       if (c.status !== "In Process") throw new RuleError("Mark the complaint In Process first.");
-      await tx.update("complaints", id, { status: "Resolved", resolvedById: employee?.id ?? "", resolvedByName: name, resolvedByUser: user.username, resolvedAt: new Date().toISOString(), resolutionRemarks: remarks });
+      const now = new Date().toISOString();
+      const work = await workClock(c, tx);
+      await tx.update("complaints", id, { ...(work && { work: stopClock(work, now) }), status: "Resolved", resolvedById: employee?.id ?? "", resolvedByName: name, resolvedByUser: user.username, resolvedAt: now, resolutionRemarks: remarks });
       await addComplaintEvent(tx, c, user, { type: "Resolved", visibility: "PUBLIC", text: remarks, before: c.status, after: name, employeeId: employee?.id ?? "" });
       await audit(user, "status", complaintEntity(c), id, `${c.ticketNo}: In Process → Resolved by ${name}`, scopeOf(c), tx);
     });
