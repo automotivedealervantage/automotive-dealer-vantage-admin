@@ -11,6 +11,7 @@ import type { CollectionName } from "@/lib/types";
  *   credentials/{LOGIN_ID}                    every login: role + password hashes
  *   loginGuards/{id}, passwordResets/{id}     login lockouts, OTP resets
  *   employeeLogins/{EMPLOYEE_ID}              employee app login (password hash)
+ *   complaintNumbers/{CMP-2026-000001}        customer complaint number -> complaint
  *   settings/{id}                             app settings (e.g. workshop report rules)
  *   dealers/{dealerId}                        dealer profile
  *     branches/{branchId}                     branch profile
@@ -33,6 +34,7 @@ export const ROOT_COLLECTIONS: ReadonlySet<CollectionName> = new Set<CollectionN
   "settings",
   "dealers",
   "employeeLogins",
+  "complaintNumbers",
 ]);
 
 /** Fields that hold the id of a parent record in the same dealer/branch (used to find the right folder). */

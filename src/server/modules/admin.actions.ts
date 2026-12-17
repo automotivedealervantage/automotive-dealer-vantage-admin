@@ -229,6 +229,7 @@ const DATA_COLLECTIONS = [
   ["creditBills", "credit bill"],
   ["motorChassis", "motor/chassis case"],
   ["supportTickets", "support ticket"],
+  ["complaints", "customer complaint"],
   ["emailLogs", "email log"],
 ] as const;
 

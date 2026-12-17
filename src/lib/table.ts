@@ -106,7 +106,7 @@ export function toneFor(value: string | null | undefined): Tone {
     ].includes(v)
   )
     return "orange";
-  if (["hold", "in progress", "processing", "parts on the way", "appointment booked", "on the way", "stock", "float motor fitted", "allocated", "weekly off", "upcoming"].includes(v)) return "blue";
+  if (["hold", "in progress", "in process", "processing", "parts on the way", "appointment booked", "on the way", "stock", "float motor fitted", "allocated", "weekly off", "upcoming"].includes(v)) return "blue";
   if (["sold", "paid service", "paid", "job complete"].includes(v) || v.endsWith("(pending)")) return "teal";
   if (["other dealer sold", "super admin", "leave"].includes(v)) return "purple";
   return "gray";

@@ -17,6 +17,7 @@ import {
 import type { Stat, Tone } from "@/lib/table";
 import { loadScoped, type SP } from "@/server/common";
 import { collectAlerts } from "./alerts";
+import { pendingComplaints } from "./complaints";
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const STATUS_TONE: Record<string, Tone> = { Pending: "orange", "Partially Credited": "blue", Credited: "green", Rejected: "red", Hold: "purple" };
@@ -127,6 +128,11 @@ export async function dashboardData(user: SessionUser, sp: SP): Promise<Dashboar
   if (canAccess(user, "motorChassis")) {
     const { rows } = await loadScoped(user, "motorChassis", sp);
     stats.push({ label: "Motor / chassis open", value: count(rows.filter((m) => !REPLACEMENT_DONE_STATUSES.includes(m.status)).length), tone: "purple", href: "/motor-chassis" });
+  }
+
+  if (canAccess(user, "complaints")) {
+    const pending = await pendingComplaints(user, sp);
+    stats.push({ label: "Customer complaints", value: count(pending.length), tone: pending.length ? "red" : "green", href: "/complaints", sub: `${pending.filter((c) => c.status === "Open").length} new, not started` });
   }
 
   if (canAccess(user, "alerts")) {

@@ -1038,6 +1038,10 @@ export interface AppSetting extends BaseRecord {
   qrKey?: string;
   /** day the reminders of one dealer were last worked out (id "alertRun_<dealerId>") */
   lastAlertRun?: string;
+  /** global complaint groups and types (id "complaintMasters") */
+  complaintGroups?: ComplaintGroup[];
+  /** last complaint number of a year (id "complaintSeries_<year>") */
+  lastComplaintSerial?: number;
   updatedBy?: string;
 }
 
@@ -1133,6 +1137,94 @@ export interface AlertReminderConfig {
   escalateEmployeeIds: string[];
 }
 
+// ---------------------------------------------------------------------------
+// Customer complaints (public portal)
+// ---------------------------------------------------------------------------
+
+export interface ComplaintType {
+  id: string;
+  name: string;
+  /** responsible department, or CENTRAL (lib/complaints.ts) for Super Admin handling */
+  department: string;
+  active: boolean;
+}
+
+export interface ComplaintGroup extends ComplaintType {
+  types: ComplaintType[];
+}
+
+export type ComplaintStatus = "Open" | "In Process" | "Resolved" | "Closed";
+
+/**
+ * One customer complaint, kept under the dealer / branch the customer chose.
+ * Names are copies from the day it was created, so a later master change never
+ * rewrites it. Never deleted.
+ */
+export interface Complaint extends ScopedRecord {
+  ticketNo: string;
+  customerId: string;
+  customerName: string;
+  customerMobile: string;
+  /** the DMS record all three customer inputs matched */
+  vehicleSource: "vehicles" | "serviceVehicles" | "jobCards";
+  vehicleId: string;
+  registrationNo: string;
+  frameNo: string;
+  model: string;
+  dealerName: string;
+  branchName: string;
+  groupId: string;
+  groupName: string;
+  typeId: string;
+  typeName: string;
+  department: string;
+  /** handled by Super Admin only */
+  central: boolean;
+  subject: string;
+  description: string;
+  /** customer's files */
+  attachments: Attachment[];
+  status: ComplaintStatus;
+  assignedId: string;
+  assignedName: string;
+  /** employee who did the work (gets the rating); the login that clicked Resolve is resolvedByUser */
+  resolvedById: string;
+  resolvedByName: string;
+  resolvedByUser: string;
+  resolvedAt: string;
+  resolutionRemarks: string;
+  reopenCount: number;
+  /** earlier complaints of the same frame, group and type */
+  repeatOf: { id: string; ticketNo: string; createdAt: string }[];
+  /** 1-5, 0 until the customer closes it */
+  rating: number;
+  satisfaction: string;
+  feedback: string;
+  closedAt: string;
+}
+
+/** History entry. INTERNAL entries never leave the DMS. */
+export interface ComplaintEvent extends ScopedRecord {
+  /** complaint id */
+  ticketId: string;
+  ticketNo: string;
+  type: "Open" | "Assigned" | "Reassigned" | "In Process" | "Public reply" | "Internal remark" | "Resolved" | "Reopened" | "Closed" | "Repeat linked";
+  visibility: "PUBLIC" | "INTERNAL";
+  text: string;
+  before?: string;
+  after?: string;
+  employeeId?: string;
+  rating?: number;
+  by: string;
+  byName: string;
+  byRole: string;
+}
+
+/** Document id = complaint number: makes it unique in the whole DMS and finds the complaint in one read. */
+export interface ComplaintNumber extends BaseRecord {
+  complaintId: string;
+}
+
 export interface CollectionMap {
   dealers: Dealer;
   branches: Branch;
@@ -1172,6 +1264,9 @@ export interface CollectionMap {
   settings: AppSetting;
   vehicleAlerts: VehicleAlert;
   vehicleAlertEvents: VehicleAlertEvent;
+  complaints: Complaint;
+  complaintEvents: ComplaintEvent;
+  complaintNumbers: ComplaintNumber;
 }
 
 export type CollectionName = keyof CollectionMap;

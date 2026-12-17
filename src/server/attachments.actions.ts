@@ -22,7 +22,7 @@ async function access(entity: string, recordId: string): Promise<{ user: Session
   if (!canAccess(user, ATTACHMENT_ENTITIES[entity].module)) throw new AccessError("You do not have access to this module.");
   if (!cloudinaryReady()) throw new AccessError("File attachments are not configured yet.");
   const record = typeof recordId === "string" && recordId ? ((await getStore().get(entity, recordId)) as Rec | null) : null;
-  if (!record || !userCanSee(user, record)) throw new AccessError("Record not found, or you do not have access to it.");
+  if (!record || !userCanSee(user, record) || ATTACHMENT_ENTITIES[entity].visible?.(user, record) === false) throw new AccessError("Record not found, or you do not have access to it.");
   const locked = ATTACHMENT_ENTITIES[entity].locked?.(record);
   if (locked) throw new AccessError(locked);
   return { user, entity, record };

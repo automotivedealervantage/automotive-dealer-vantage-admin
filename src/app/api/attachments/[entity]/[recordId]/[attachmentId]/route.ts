@@ -21,7 +21,7 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
   if (!isAttachmentEntity(entity) || !cloudinaryReady()) return NextResponse.json({ error: "Not found" }, { status: 404 });
   if (!canAccess(user, ATTACHMENT_ENTITIES[entity].module)) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   const record = (await getStore().get(entity, recordId)) as { dealerId: string; branchId: string; attachments?: Attachment[] } | null;
-  if (!record || !userCanSee(user, record)) return NextResponse.json({ error: "Not found" }, { status: 404 });
+  if (!record || !userCanSee(user, record) || ATTACHMENT_ENTITIES[entity].visible?.(user, record) === false) return NextResponse.json({ error: "Not found" }, { status: 404 });
   const file = record.attachments?.find((a) => a.id === attachmentId);
   if (!file) return NextResponse.json({ error: "Not found" }, { status: 404 });
   const url = privateUrl(file, { download: request.nextUrl.searchParams.get("download") === "1" });

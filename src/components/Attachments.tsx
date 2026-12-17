@@ -4,31 +4,12 @@ import { useRouter } from "next/navigation";
 import { useRef, useState, useTransition } from "react";
 import { ATTACHMENT_ACCEPT, MAX_ATTACHMENT_BYTES, MAX_ATTACHMENTS, type AttachmentEntity } from "@/lib/attachments";
 import type { Attachment } from "@/lib/types";
+import { sendFile } from "@/lib/uploadFile";
 import { removeAttachment, saveAttachment, startAttachmentUpload } from "@/server/attachments.actions";
 import { Icon } from "./Icon";
 
 function size(bytes: number) {
   return bytes >= 1048576 ? `${(bytes / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1024))} KB`;
-}
-
-/** Upload with progress straight to Cloudinary (the file never passes through our server). */
-function send(url: string, body: FormData, onProgress: (p: number) => void): Promise<Record<string, unknown>> {
-  return new Promise((resolve, reject) => {
-    const xhr = new XMLHttpRequest();
-    xhr.open("POST", url);
-    xhr.upload.onprogress = (e) => e.lengthComputable && onProgress(Math.round((e.loaded / e.total) * 100));
-    xhr.onload = () => {
-      try {
-        const json = JSON.parse(xhr.responseText);
-        if (xhr.status >= 200 && xhr.status < 300) resolve(json);
-        else reject(new Error(json?.error?.message ?? "Upload failed"));
-      } catch {
-        reject(new Error("Upload failed"));
-      }
-    };
-    xhr.onerror = () => reject(new Error("Network error during upload"));
-    xhr.send(body);
-  });
 }
 
 export function Attachments({
@@ -78,7 +59,7 @@ export function Attachments({
       for (const [k, v] of Object.entries(started.ticket.fields)) body.set(k, v);
       body.set("file", file);
       try {
-        const result = await send(started.ticket.url, body, (pct) => setProgress({ name: file.name, pct }));
+        const result = await sendFile(started.ticket.url, body, (pct) => setProgress({ name: file.name, pct }));
         const saved = await saveAttachment(entity, recordId, result as never, file.name);
         if (saved.error) setError(saved.error);
       } catch (e) {

@@ -18,9 +18,10 @@ import {
 import type { Column, Row, Stat } from "@/lib/table";
 import { loadScoped, matches, type SP } from "@/server/common";
 import { nameMaps } from "@/server/scope";
+import { pendingComplaints } from "./complaints";
 
 export const OVERDUE_DAYS = 15;
-export const ALERT_MODULES = ["Warranty", "FSC", "Other Claim", "Accident", "TAT", "Follow-up call", "Credit Bill", "Motor/Chassis", "Insurance", "Support", "Customer Alert"] as const;
+export const ALERT_MODULES = ["Warranty", "FSC", "Other Claim", "Accident", "TAT", "Follow-up call", "Credit Bill", "Motor/Chassis", "Insurance", "Support", "Customer Alert", "Customer Complaint"] as const;
 
 interface Alert {
   id: string;
@@ -281,6 +282,24 @@ export async function collectAlerts(user: SessionUser, sp: SP): Promise<Alert[]>
         dealerId: a.dealerId,
         branchId: a.branchId,
         dateOnly: true,
+      });
+    }
+  }
+
+  if (canAccess(user, "complaints")) {
+    for (const c of await pendingComplaints(user, sp)) {
+      push({
+        id: `cmp:${c.id}`,
+        module: "Customer Complaint",
+        reference: `${c.ticketNo} · ${c.customerName}`,
+        detail: `${c.reopenCount ? "Reopened by the customer" : c.status}: ${c.subject} (${c.department}${c.assignedName ? ` / ${c.assignedName}` : ", not assigned"})`,
+        since: todayIST(new Date(c.createdAt)),
+        ageDays: age(todayIST(new Date(c.createdAt))),
+        dueDate: "",
+        href: `/complaints/${c.id}`,
+        dealerId: c.dealerId,
+        branchId: c.branchId,
+        base: c.reopenCount ? "High" : undefined,
       });
     }
   }

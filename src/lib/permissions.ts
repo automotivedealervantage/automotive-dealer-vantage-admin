@@ -80,6 +80,7 @@ export type ModuleKey =
   | "support"
   | "alerts"
   | "vehicleAlerts"
+  | "complaints"
   | "emailFollowups"
   | "reports"
   | "reportOtherClaims"
@@ -103,6 +104,7 @@ const SALES_MODULES: ModuleKey[] = [
   "support",
   "alerts",
   "vehicleAlerts",
+  "complaints",
   "emailFollowups",
 ];
 
@@ -123,6 +125,7 @@ const SERVICE_MODULES: ModuleKey[] = [
   "support",
   "alerts",
   "vehicleAlerts",
+  "complaints",
   "emailFollowups",
   "reports",
   "reportOtherClaims",
@@ -237,6 +240,7 @@ export const NAV: NavGroup[] = [
       { href: "/dashboard", label: "Dashboard", module: "dashboard", icon: "dashboard" },
       { href: "/alerts", label: "Follow-up & Alerts", module: "alerts", icon: "bell" },
       { href: "/vehicle-alerts", label: "Customer Vehicle Alerts", module: "vehicleAlerts", icon: "alert" },
+      { href: "/complaints", label: "Customer Complaints", module: "complaints", icon: "chat" },
     ],
   },
   {
@@ -332,6 +336,7 @@ export const NAV: NavGroup[] = [
       { href: "/admin/dealers", label: "Dealers", module: "adminSetup", icon: "building" },
       { href: "/admin/branches", label: "Branches", module: "adminSetup", icon: "pin" },
       { href: "/admin/customer-types", label: "Customer Types", module: "adminSetup", icon: "users" },
+      { href: "/admin/complaint-masters", label: "Complaint Groups & Types", module: "adminSetup", icon: "chat" },
       { href: "/email-followups/sender", label: "Dealer Email Configuration", module: "adminSetup", icon: "mail" },
       { href: "/admin/audit-log", label: "Audit Log", module: "auditLog", icon: "list" },
     ],
@@ -413,6 +418,9 @@ const AUDIT_ENTITY_MODULES: Record<string, ModuleKey[]> = {
   "motor/chassis case": ["motorChassis"],
   "support ticket": ["support"],
   "customer vehicle alert": ["vehicleAlerts"],
+  "customer complaint": ["complaints"],
+  "central complaint": ["adminSetup"],
+  "complaint master": ["adminSetup"],
   "claim follow-up": ["emailFollowups"],
   "email settings": ["emailFollowups"],
   "follow-up email": ["emailFollowups"],
