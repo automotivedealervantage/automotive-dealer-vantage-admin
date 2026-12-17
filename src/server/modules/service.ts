@@ -1,5 +1,5 @@
 import "server-only";
-import { isValidDate, todayIST } from "@/lib/dates";
+import { isValidDate, todayIST, yearsAndDays } from "@/lib/dates";
 import type { FormSection } from "@/lib/forms";
 import type { SessionUser } from "@/lib/permissions";
 import { CALL_STATUSES, CUSTOMER_RESPONSES, SERVICE_PAYMENT_STATUSES, SERVICE_STATUSES, serviceLabel, serviceStatus } from "@/lib/rules";
@@ -105,6 +105,8 @@ export const vehicleListColumns: Column[] = [
   { key: "mobileNumber", label: "Mobile" },
   { key: "partDesc", label: "Model" },
   { key: "saleDate", label: "Sale date", type: "date" },
+  { key: "lastServiceDate", label: "Last service date", type: "date" },
+  { key: "vehicleAge", label: "Vehicle age" },
   { key: "completed", label: "Services done", type: "number" },
   { key: "nextService", label: "Next service" },
   { key: "nextStatus", label: "Status", type: "badge" },
@@ -208,6 +210,8 @@ export async function listServiceVehicles(user: SessionUser, sp: SP): Promise<Ro
         customerType: v.customerType,
         partDesc: v.partDesc,
         saleDate: v.saleDate,
+        lastServiceDate: entries.reduce((d, e) => (e.completedDate > d ? e.completedDate : d), ""),
+        vehicleAge: yearsAndDays(v.saleDate, today),
         completed: entries.filter((e) => e.completedDate).length,
         nextService: next ? serviceLabel(next.serviceNo) : "All done",
         nextStatus: next ? serviceStatus(next, today) : "Completed",

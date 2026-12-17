@@ -83,23 +83,29 @@ function missingServiceNo(sv: TrackerRef, entries: ServiceEntry[]): number {
 const CATCH_UP_MAX = 200;
 const CATCH_UP_PARALLEL = 20;
 /** two lists of the same page share one catch-up per vehicle */
-const catchingUp = new Map<string, Promise<ServiceEntry | null>>();
+const catchingUp = new Map<string, Promise<CaughtUp>>();
 
-async function catchUpOne(vehicleId: string): Promise<ServiceEntry | null> {
+interface CaughtUp {
+  entries: ServiceEntry[];
+  added: boolean;
+}
+
+async function catchUpOne(vehicleId: string): Promise<CaughtUp> {
   return getStore().transaction(async (tx) => {
     // read again inside the transaction: only a vehicle that still has no next service gets one
     const sv = await tx.get("serviceVehicles", vehicleId);
-    if (!sv) return null;
+    if (!sv) return { entries: [], added: false };
     const entries = await tx.list("serviceEntries", { vehicleId });
     const after = await scheduleNextService(tx, sv, entries);
-    return after.length > entries.length ? after[after.length - 1] : null;
+    return { entries: after, added: after.length > entries.length };
   });
 }
 
 /**
  * Vehicles whose last service was completed before the schedule went on after
  * the 6th: adds their next paid service, once. Existing services are never
- * changed. Returns the added services; a failure only leaves the list as it was.
+ * changed. Returns the services the caller's list does not have yet (added now, or
+ * just before by another list of the same page); a failure only leaves the list as it was.
  */
 export async function catchUpSchedules(user: SessionUser, vehicles: ServiceVehicle[], entriesOf: (vehicleId: string) => ServiceEntry[]): Promise<ServiceEntry[]> {
   const behind = vehicles.filter((v) => missingServiceNo(v, entriesOf(v.id))).slice(0, CATCH_UP_MAX);
@@ -112,10 +118,10 @@ export async function catchUpSchedules(user: SessionUser, vehicles: ServiceVehic
           const shared = catchingUp.get(v.id);
           const run = shared ?? catchUpOne(v.id).finally(() => catchingUp.delete(v.id));
           if (!shared) catchingUp.set(v.id, run);
-          const entry = await run;
-          if (!entry) return;
-          added.push(entry);
-          if (!shared) byBranch.set(v.branchId, [...(byBranch.get(v.branchId) ?? []), v]);
+          const result = await run;
+          const known = new Set(entriesOf(v.id).map((e) => e.id));
+          added.push(...result.entries.filter((e) => !known.has(e.id)));
+          if (result.added && !shared) byBranch.set(v.branchId, [...(byBranch.get(v.branchId) ?? []), v]);
         }),
       );
     }

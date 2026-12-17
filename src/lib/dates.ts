@@ -37,6 +37,16 @@ export function daysBetween(a: string, b: string): number {
   return Math.round((Date.parse(`${b}T00:00:00Z`) - Date.parse(`${a}T00:00:00Z`)) / DAY_MS);
 }
 
+/** Completed years and remaining days from a to b: "1 year 61 days". Always both parts, so a list sorts by age. */
+export function yearsAndDays(a: string, b: string): string {
+  if (!isValidDate(a) || !isValidDate(b) || a > b) return "";
+  const anniversary = (n: number) => new Date(Date.UTC(Number(a.slice(0, 4)) + n, Number(a.slice(5, 7)) - 1, Number(a.slice(8, 10)))).toISOString().slice(0, 10);
+  let years = Number(b.slice(0, 4)) - Number(a.slice(0, 4));
+  if (anniversary(years) > b) years--;
+  const days = daysBetween(anniversary(years), b);
+  return `${years} ${years === 1 ? "year" : "years"} ${days} ${days === 1 ? "day" : "days"}`;
+}
+
 export function addDays(date: string, days: number): string {
   return new Date(Date.parse(`${date}T00:00:00Z`) + days * DAY_MS).toISOString().slice(0, 10);
 }

@@ -4,7 +4,7 @@ import { ActionButton } from "@/components/ActionButton";
 import { EntityForm } from "@/components/EntityForm";
 import { SectionTabs } from "@/components/SectionTabs";
 import { Badge, ButtonLink, Card, Details, Notice, PageHeader } from "@/components/ui";
-import { formatDate, formatTimestamp, todayIST } from "@/lib/dates";
+import { formatDate, formatTimestamp, todayIST, yearsAndDays } from "@/lib/dates";
 import { money } from "@/lib/format";
 import { valuesFrom, type FormSection } from "@/lib/forms";
 import { canAccess } from "@/lib/permissions";
@@ -78,6 +78,8 @@ export default async function ServiceVehiclePage({ params, searchParams }: { par
                       { label: "Mobile", value: sv.mobileNumber },
                       { label: "Customer type", value: sv.customerType },
                       { label: "Sale date", value: sv.saleDate, type: "date" },
+                      { label: "Last service date", value: services.reduce((d, s) => (s.completedDate > d ? s.completedDate : d), ""), type: "date" },
+                      { label: "Vehicle age", value: yearsAndDays(sv.saleDate, today) },
                       { label: "Engine no.", value: sv.engNo },
                       { label: "Assigned CRE", value: sv.assignedCre },
                       { label: "Source", value: sv.sourceVehicleId ? "RTO update (Vehicle Master)" : "Added manually" },
