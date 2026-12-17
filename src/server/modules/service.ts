@@ -7,6 +7,7 @@ import type { Column, Row, Stat } from "@/lib/table";
 import type { ServiceCall, ServiceEntry } from "@/lib/types";
 import { dateFilter, loadScoped, matches, type SP } from "@/server/common";
 import { nameMaps } from "@/server/scope";
+import { catchUpSchedules } from "./serviceSync";
 
 export const serviceVehicleSections: FormSection[] = [
   {
@@ -122,6 +123,10 @@ export async function loadServiceData(user: SessionUser, sp: SP) {
   const [v, e, c, names] = await Promise.all([loadScoped(user, "serviceVehicles", sp), loadScoped(user, "serviceEntries", sp), loadScoped(user, "serviceCalls", sp), nameMaps()]);
   const entriesBy = new Map<string, ServiceEntry[]>();
   for (const x of e.rows) entriesBy.set(x.vehicleId, [...(entriesBy.get(x.vehicleId) ?? []), x]);
+  for (const x of await catchUpSchedules(user, v.rows, (id) => entriesBy.get(id) ?? [])) {
+    e.rows.push(x);
+    entriesBy.set(x.vehicleId, [...(entriesBy.get(x.vehicleId) ?? []), x]);
+  }
   const callsBy = new Map<string, ServiceCall[]>();
   for (const x of c.rows) callsBy.set(x.serviceId, [...(callsBy.get(x.serviceId) ?? []), x]);
   return { vehicles: v.rows, entries: e.rows, calls: c.rows, entriesBy, callsBy, names };

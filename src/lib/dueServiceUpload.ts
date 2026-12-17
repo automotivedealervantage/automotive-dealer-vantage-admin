@@ -8,7 +8,7 @@
  */
 
 import type { AlertGate } from "./action-state";
-import { serviceLabel } from "./rules";
+import { LAST_SERVICE, serviceLabel } from "./rules";
 import type { UploadColumn, UploadSpec } from "./uploads";
 import { normalizeJobType } from "./wpr";
 
@@ -41,9 +41,6 @@ export interface DueServiceType {
   /** null: no service number given */
   serviceNo: number | null;
 }
-
-/** Highest service number a tracker can have (see "Add next service"). */
-const LAST_SERVICE = 20;
 
 /** Free / Paid Service of the DMS's own service names; null for every other job type (never guessed). */
 export function dueServiceType(value: string): DueServiceType | null {

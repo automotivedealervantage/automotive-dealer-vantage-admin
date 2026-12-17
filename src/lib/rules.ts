@@ -300,6 +300,9 @@ export function serviceWindow(serviceNo: number): [number, number] {
   return [start, start + 5];
 }
 
+/** Paid services go on after the 6th: completing the last one schedules the next (limit only against wrong entries). */
+export const LAST_SERVICE = 99;
+
 export function serviceType(serviceNo: number): "Free" | "Paid" {
   return serviceNo <= 3 ? "Free" : "Paid";
 }
@@ -310,7 +313,8 @@ export function serviceDueDates(saleDate: string, serviceNo: number): { dueStart
 }
 
 export function serviceLabel(serviceNo: number): string {
-  const suffix = serviceNo === 1 ? "st" : serviceNo === 2 ? "nd" : serviceNo === 3 ? "rd" : "th";
+  const teen = serviceNo % 100 >= 11 && serviceNo % 100 <= 13;
+  const suffix = teen ? "th" : (["th", "st", "nd", "rd"][serviceNo % 10] ?? "th");
   return `${serviceNo}${suffix} ${serviceType(serviceNo) === "Free" ? "Free" : "Paid"} Service`;
 }
 

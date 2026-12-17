@@ -6,7 +6,7 @@ import { normalizeFrame } from "@/lib/format";
 import type { SessionUser } from "@/lib/permissions";
 import { serviceLabel } from "@/lib/rules";
 import type { ServiceEntry, ServiceVehicle } from "@/lib/types";
-import { nextDue } from "@/server/modules/serviceSync";
+import { nextDue, scheduleNextService } from "@/server/modules/serviceSync";
 import { userCanSee } from "@/server/scope";
 import { getStore } from "@/server/store";
 import { date, RowError, text, type SheetRow } from "./excel";
@@ -95,6 +95,18 @@ export async function planDueServices(user: SessionUser, scope: { dealerId: stri
     entriesOf.set(id, await store.list("serviceEntries", { vehicleId: id }));
   });
 
+  // the 7th, 8th, ... exist only after the one before is completed: rows of this file may complete them one after another
+  for (const [id, entries] of entriesOf) {
+    const rowsOf = checked.filter((c) => c.type && byFrame.get(c.out.frameNo)?.[0].id === id);
+    const sale = vehicles.find((v) => v.id === id)?.saleDate ?? "";
+    const asked = (no: number) => rowsOf.some((c) => c.type!.serviceNo === no && c.out.jobCardDate >= sale);
+    let last = [...entries].sort((a, b) => b.serviceNo - a.serviceNo)[0];
+    while (last && (last.completedDate || asked(last.serviceNo)) && asked(last.serviceNo + 1)) {
+      last = { ...last, id: `${id}|${last.serviceNo + 1}`, serviceNo: last.serviceNo + 1, serviceType: "Paid", completedDate: "" };
+      entries.push(last);
+    }
+  }
+
   // 3. match; rows of the same vehicle are independent, only exact repeats are dropped
   const firstRow = new Map<string, number>();
   const taken = new Map<string, PlannedRow>();
@@ -154,14 +166,16 @@ export async function applyDueServices(user: SessionUser, planned: PlannedRow[],
   for (const r of planned) if (r.match) byVehicle.set(r.match.vehicle.id, [...(byVehicle.get(r.match.vehicle.id) ?? []), r]);
   await inParallel([...byVehicle.values()], async (list) => {
     for (const r of list.sort((a, b) => a.match!.serviceNo - b.match!.serviceNo)) {
-      const { vehicle, entryId } = r.match!;
+      const { vehicle, serviceNo } = r.match!;
       try {
         const skip = await store.transaction(async (tx) => {
-          const entries = await tx.list("serviceEntries", { vehicleId: vehicle.id });
-          const entry = entries.find((e) => e.id === entryId);
-          if (!entry) return "No matching Due Service: it was removed meanwhile.";
+          const entries = await scheduleNextService(tx, vehicle, await tx.list("serviceEntries", { vehicleId: vehicle.id }));
+          const entry = entries.find((e) => e.serviceNo === serviceNo);
+          if (!entry) return "No matching Due Service: the service before it is not completed, or it was removed meanwhile.";
           if (entry.completedDate) return `${r.service} is already completed on ${formatDate(entry.completedDate)}; not changed.`;
+          r.match!.entryId = entry.id;
           await tx.update("serviceEntries", entry.id, { completedDate: r.jobCardDate, updateSource: "Data Import / Migration" });
+          const schedule = await scheduleNextService(tx, vehicle, await tx.list("serviceEntries", { vehicleId: vehicle.id }));
           await tx.create("serviceUpdates", {
             dealerId: vehicle.dealerId,
             branchId: vehicle.branchId,
@@ -180,7 +194,7 @@ export async function applyDueServices(user: SessionUser, planned: PlannedRow[],
             servicingBranchId: "",
             servicingBranchName: "",
             updatedBy: user.username,
-            nextDueService: nextDue(entries, entry.id),
+            nextDueService: nextDue(schedule, entry.id),
             remarks: `Bulk Due Service Update: ${source.fileName}, Excel row ${r.row}, batch ${source.batchId}`,
           });
           return null;

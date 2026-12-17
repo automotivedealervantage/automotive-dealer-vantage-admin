@@ -13,6 +13,7 @@ import { requireModule } from "@/server/auth/dal";
 import { customerTypeOptions, readSP } from "@/server/common";
 import { callSections, serviceVehicleSections } from "@/server/modules/service";
 import { addCallAction, addNextServiceAction, updateServiceVehicleAction } from "@/server/modules/service.actions";
+import { catchUpSchedules } from "@/server/modules/serviceSync";
 import { ensureVisible, nameMaps } from "@/server/scope";
 import { getStore } from "@/server/store";
 
@@ -33,6 +34,7 @@ export default async function ServiceVehiclePage({ params, searchParams }: { par
     customerTypeOptions(user),
     store.list("serviceUpdates", { vehicleId: sv.id }),
   ]);
+  entries.push(...(await catchUpSchedules(user, [sv], () => entries)));
   const history = updates.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
   const today = todayIST();
   const services = entries.sort((a, b) => a.serviceNo - b.serviceNo);

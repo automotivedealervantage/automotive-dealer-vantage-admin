@@ -4,35 +4,14 @@ import { redirect } from "next/navigation";
 import type { ActionState } from "@/lib/action-state";
 import { normalizeFrame } from "@/lib/format";
 import { num, type FormValues } from "@/lib/forms";
-import { serviceDueDates, serviceLabel, serviceType } from "@/lib/rules";
+import { LAST_SERVICE, serviceDueDates, serviceLabel } from "@/lib/rules";
 import { alertGate } from "@/server/alertGate";
 import { assertModule } from "@/server/auth/dal";
 import { audit, changedFields } from "@/server/audit";
 import { assertCustomerType, deleteRecords, fail, getOwned, guarded, parseForm, RuleError, writeScope } from "@/server/common";
-import { getStore, type DataStore } from "@/server/store";
+import { getStore } from "@/server/store";
 import { callSections, serviceEntrySections, serviceVehicleSections } from "./service";
-
-const MAX_SERVICES = 20;
-
-async function createEntries(tx: DataStore, scope: { dealerId: string; branchId: string }, vehicleId: string, saleDate: string, from: number, to: number) {
-  for (let n = from; n <= to; n++) {
-    await tx.create("serviceEntries", {
-      ...scope,
-      vehicleId,
-      serviceNo: n,
-      ...serviceDueDates(saleDate, n),
-      serviceType: serviceType(n),
-      appointmentDate: "",
-      completedDate: "",
-      billAmount: 0,
-      paymentStatus: "Pending",
-      serviceInvoiceNo: "",
-      serviceCenter: "",
-      advisorName: "",
-      remarks: "",
-    });
-  }
-}
+import { createServiceEntry, scheduleNextService } from "./serviceSync";
 
 function vehicleData(v: FormValues) {
   return {
@@ -69,7 +48,7 @@ export async function createServiceVehicleAction(_prev: ActionState, formData: F
     await gate.commit(() => getStore().transaction(async (tx) => {
       const sv = await tx.create("serviceVehicles", { dealerId: dealer.id, branchId: branch.id, ...d, sourceVehicleId: "" });
       id = sv.id;
-      await createEntries(tx, { dealerId: dealer.id, branchId: branch.id }, sv.id, d.saleDate, 1, 6);
+      for (let n = 1; n <= 6; n++) await createServiceEntry(tx, sv, n);
       await audit(user, "create", "service vehicle", sv.id, `${d.frameNo} (${d.customerName}) added with services 1-6`, { dealerId: dealer.id, branchId: branch.id }, tx);
     }), () => ({ id, href: `/service-tracker/${id}` }));
     return { ok: true };
@@ -153,7 +132,7 @@ export async function updateServiceEntryAction(entryId: string, _prev: ActionSta
       await tx.update("serviceEntries", entryId, { ...patch, ...(completionChanged ? { updateSource: "Manual Update" as const, completedByJobCardId: v.completedDate ? entry.completedByJobCardId ?? "" : "" } : {}) });
       if (completionChanged || correcting) {
         // Service Update History: a manual completion / correction never removes the earlier events
-        const entries = await tx.list("serviceEntries", { vehicleId: sv.id });
+        const entries = await scheduleNextService(tx, sv, await tx.list("serviceEntries", { vehicleId: sv.id }));
         const next = entries.filter((x) => x.id !== entryId && !x.completedDate).sort((a, b) => a.serviceNo - b.serviceNo)[0];
         await tx.create("serviceUpdates", {
           dealerId: sv.dealerId,
@@ -226,8 +205,8 @@ export async function addNextServiceAction(vehicleId: string, formData: FormData
     await gate.commit(() => getStore().transaction(async (tx) => {
       const entries = await tx.list("serviceEntries", { vehicleId: sv.id });
       const last = Math.max(0, ...entries.map((e) => e.serviceNo));
-      if (last >= MAX_SERVICES) throw new RuleError(`A vehicle can have at most ${MAX_SERVICES} scheduled services.`);
-      await createEntries(tx, { dealerId: sv.dealerId, branchId: sv.branchId }, sv.id, sv.saleDate, last + 1, last + 1);
+      if (last >= LAST_SERVICE) throw new RuleError(`A vehicle can have at most ${LAST_SERVICE} scheduled services.`);
+      await createServiceEntry(tx, sv, last + 1);
       added = last + 1;
       await audit(user, "create", "service", sv.id, `${sv.frameNo}: added ${serviceLabel(added)}`, { dealerId: sv.dealerId, branchId: sv.branchId }, tx);
     }), () => ({ id: sv.id, href: `/service-tracker/${sv.id}` }));

@@ -1,8 +1,11 @@
 import "server-only";
-import { formatDate } from "@/lib/dates";
+import { formatDate, isValidDate } from "@/lib/dates";
 import { normalizeFrame } from "@/lib/format";
-import { serviceLabel } from "@/lib/rules";
+import { LAST_SERVICE, serviceDueDates, serviceLabel, serviceType } from "@/lib/rules";
+import type { SessionUser } from "@/lib/permissions";
 import type { JobCard, ServiceEntry, ServiceVehicle } from "@/lib/types";
+import { audit } from "@/server/audit";
+import { getStore } from "@/server/store";
 import { branchRecordId } from "@/server/store/paths";
 import type { DataStore } from "@/server/store/types";
 
@@ -38,6 +41,94 @@ async function findTracker(tx: DataStore, j: JobCard, global: boolean): Promise<
   return all;
 }
 
+type TrackerRef = Pick<ServiceVehicle, "id" | "dealerId" | "branchId" | "saleDate">;
+
+/** Adds one scheduled service; its due window is always counted from the sale date. */
+export function createServiceEntry(tx: DataStore, sv: TrackerRef, serviceNo: number): Promise<ServiceEntry> {
+  return tx.create("serviceEntries", {
+    dealerId: sv.dealerId,
+    branchId: sv.branchId,
+    vehicleId: sv.id,
+    serviceNo,
+    ...serviceDueDates(sv.saleDate, serviceNo),
+    serviceType: serviceType(serviceNo),
+    appointmentDate: "",
+    completedDate: "",
+    billAmount: 0,
+    paymentStatus: "Pending",
+    serviceInvoiceNo: "",
+    serviceCenter: "",
+    advisorName: "",
+    remarks: "",
+  });
+}
+
+/**
+ * The schedule never ends: once the last service of a vehicle is completed, the
+ * next paid one (7th, 8th, ...) is added. Call it after a completion, with the
+ * vehicle's current services; returns them with the added one.
+ */
+export async function scheduleNextService(tx: DataStore, sv: TrackerRef, entries: ServiceEntry[]): Promise<ServiceEntry[]> {
+  const no = missingServiceNo(sv, entries);
+  return no ? [...entries, await createServiceEntry(tx, sv, no)] : entries;
+}
+
+/** Service number to add when the last scheduled service is completed, else 0. */
+function missingServiceNo(sv: TrackerRef, entries: ServiceEntry[]): number {
+  const last = [...entries].sort((a, b) => b.serviceNo - a.serviceNo)[0];
+  return last?.completedDate && last.serviceNo < LAST_SERVICE && isValidDate(sv.saleDate) ? last.serviceNo + 1 : 0;
+}
+
+/** Vehicles caught up in one page load (the next load continues), and how many at the same time. */
+const CATCH_UP_MAX = 200;
+const CATCH_UP_PARALLEL = 20;
+/** two lists of the same page share one catch-up per vehicle */
+const catchingUp = new Map<string, Promise<ServiceEntry | null>>();
+
+async function catchUpOne(vehicleId: string): Promise<ServiceEntry | null> {
+  return getStore().transaction(async (tx) => {
+    // read again inside the transaction: only a vehicle that still has no next service gets one
+    const sv = await tx.get("serviceVehicles", vehicleId);
+    if (!sv) return null;
+    const entries = await tx.list("serviceEntries", { vehicleId });
+    const after = await scheduleNextService(tx, sv, entries);
+    return after.length > entries.length ? after[after.length - 1] : null;
+  });
+}
+
+/**
+ * Vehicles whose last service was completed before the schedule went on after
+ * the 6th: adds their next paid service, once. Existing services are never
+ * changed. Returns the added services; a failure only leaves the list as it was.
+ */
+export async function catchUpSchedules(user: SessionUser, vehicles: ServiceVehicle[], entriesOf: (vehicleId: string) => ServiceEntry[]): Promise<ServiceEntry[]> {
+  const behind = vehicles.filter((v) => missingServiceNo(v, entriesOf(v.id))).slice(0, CATCH_UP_MAX);
+  const added: ServiceEntry[] = [];
+  const byBranch = new Map<string, ServiceVehicle[]>();
+  try {
+    for (let i = 0; i < behind.length; i += CATCH_UP_PARALLEL) {
+      await Promise.all(
+        behind.slice(i, i + CATCH_UP_PARALLEL).map(async (v) => {
+          const shared = catchingUp.get(v.id);
+          const run = shared ?? catchUpOne(v.id).finally(() => catchingUp.delete(v.id));
+          if (!shared) catchingUp.set(v.id, run);
+          const entry = await run;
+          if (!entry) return;
+          added.push(entry);
+          if (!shared) byBranch.set(v.branchId, [...(byBranch.get(v.branchId) ?? []), v]);
+        }),
+      );
+    }
+  } catch (e) {
+    console.error(e);
+  }
+  for (const [branchId, list] of byBranch) {
+    const frames = list.slice(0, 10).map((v) => v.frameNo).join(", ");
+    await audit(user, "create", "service", "", `Next paid service scheduled automatically for ${list.length} vehicle(s): ${frames}${list.length > 10 ? ", ..." : ""}`, { dealerId: list[0].dealerId, branchId }).catch(console.error);
+  }
+  return added;
+}
+
 /** The next open service after `doneId` is completed, as text for the history entry. */
 export function nextDue(entries: ServiceEntry[], doneId: string): string {
   const next = entries.filter((e) => e.id !== doneId && !e.completedDate).sort((a, b) => a.serviceNo - b.serviceNo)[0];
@@ -59,7 +150,7 @@ export async function syncServiceTracker(tx: DataStore, j: JobCard, actor: strin
   const sv = trackers[0];
   // one event per source job card: a retry stops here
   if (await tx.get("serviceUpdates", eventId(sv.branchId))) return { result: "already", detail: "" };
-  const entries = await tx.list("serviceEntries", { vehicleId: sv.id });
+  const entries = await scheduleNextService(tx, sv, await tx.list("serviceEntries", { vehicleId: sv.id }));
   const entry = entries.find((e) => e.serviceNo === no);
   if (!entry) return { result: "conflict", detail: `Job card ${j.jobCardNo} (${j.jobType}): the Service Tracker of ${sv.frameNo} has no ${serviceLabel(no)}.` };
   if (entry.completedByJobCardId === j.id) return { result: "already", detail: "" };
@@ -72,6 +163,7 @@ export async function syncServiceTracker(tx: DataStore, j: JobCard, actor: strin
     completedByJobCardId: j.id,
     updateSource: "Job Card - Auto Update",
   });
+  const schedule = await scheduleNextService(tx, sv, await tx.list("serviceEntries", { vehicleId: sv.id }));
   await tx.create("serviceUpdates", {
     id: eventId(sv.branchId),
     dealerId: sv.dealerId,
@@ -91,7 +183,7 @@ export async function syncServiceTracker(tx: DataStore, j: JobCard, actor: strin
     servicingBranchId: j.branchId,
     servicingBranchName: branch?.name ?? "",
     updatedBy: `system (${actor})`,
-    nextDueService: nextDue(entries, entry.id),
+    nextDueService: nextDue(schedule, entry.id),
     remarks: "",
   });
   return { result: "completed", detail: "" };
