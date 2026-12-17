@@ -314,6 +314,7 @@ const MODULE_PERMISSION: Record<string, ModuleKey> = {
   jobCards: "jobCards",
   insurance: "vehicles",
   support: "support",
+  complaints: "complaints",
 };
 export const EMAIL_MODULE_LABELS: Record<string, string> = {
   warranty: "Warranty Claims",
@@ -327,6 +328,7 @@ export const EMAIL_MODULE_LABELS: Record<string, string> = {
   jobCards: "Job Cards",
   insurance: "Vehicle Insurance",
   support: "Support Tickets",
+  complaints: "Customer Complaints",
 };
 const CLAIM_KEY: Record<EmailLogClaim["module"], string> = { Warranty: "warranty", FSC: "fsc", Other: "other" };
 

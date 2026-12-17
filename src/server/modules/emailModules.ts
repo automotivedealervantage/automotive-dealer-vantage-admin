@@ -1,5 +1,5 @@
 import "server-only";
-import { formatDate, formatDateTime, nowISTLocal, todayIST } from "@/lib/dates";
+import { daysBetween, formatDate, formatDateTime, nowISTLocal, todayIST } from "@/lib/dates";
 import { money, round2 } from "@/lib/format";
 import { canAccess, type ModuleKey, type SessionUser } from "@/lib/permissions";
 import {
@@ -17,6 +17,7 @@ import type { FormSection } from "@/lib/forms";
 import type { EmailLogClaim, EmailSection } from "@/lib/types";
 import { dateFilter, loadScoped, matches, type SP } from "@/server/common";
 import { nameMaps } from "@/server/scope";
+import { pendingComplaints } from "./complaints";
 import { delayReasonLabel } from "./tat";
 import { emailColumns, emailTotals, pendingClaims, PRE_SETTLEMENT_REMARK } from "./email";
 
@@ -26,7 +27,7 @@ import { emailColumns, emailTotals, pendingClaims, PRE_SETTLEMENT_REMARK } from 
  * active TAT jobs, credit bills not fully credited...), inside the user's
  * dealer / branch scope, and builds its own table for the email.
  */
-export type EmailModuleKey = "warranty" | "fsc" | "other" | "accident" | "tat" | "creditBills" | "motorChassis" | "serviceTracker" | "jobCards" | "insurance" | "support";
+export type EmailModuleKey = "warranty" | "fsc" | "other" | "accident" | "tat" | "creditBills" | "motorChassis" | "serviceTracker" | "jobCards" | "insurance" | "support" | "complaints";
 
 export interface EmailRecord {
   key: string;
@@ -228,6 +229,30 @@ export const EMAIL_MODULE_DEFS: EmailModuleDef[] = [
     permission: "support",
     columns: [{ label: "Ticket no." }, { label: "Raised on" }, { label: "Branch" }, { label: "Subject" }, { label: "Category" }, { label: "Priority" }, { label: "Status" }, { label: "Raised by" }],
     lead: (r) => `${r.length} support ticket${r.length === 1 ? "" : "s"}.`,
+  },
+  {
+    key: "complaints",
+    label: "Customer Complaints",
+    rule: "Complaints Open or In Process",
+    permission: "complaints",
+    columns: [
+      { label: "Complaint no." },
+      { label: "Received on" },
+      { label: "Branch" },
+      { label: "Customer" },
+      { label: "Registration no." },
+      { label: "Frame no." },
+      { label: "Group / type" },
+      { label: "Subject" },
+      { label: "Department" },
+      { label: "Assigned to" },
+      { label: "Status" },
+      { label: "Pending days", num: true },
+    ],
+    lead: (r) => {
+      const again = r.filter((x) => x.highlight).length;
+      return `${r.length} customer complaint${r.length === 1 ? "" : "s"} pending${again ? `, ${again} repeated or reopened` : ""}.`;
+    },
   },
 ];
 
@@ -443,6 +468,23 @@ export async function loadEmailRecords(user: SessionUser, sp: SP, modules: Email
         status: t.status,
         summary: `${t.subject} · ${t.priority} · ${t.status}`,
         row: [or(t.ticketNo), d(t.createdAt.slice(0, 10)), branchName(t.branchId), or(t.subject), or(t.issueCategory), or(t.priority), t.status, or(t.raisedBy)],
+      });
+    }
+  }
+
+  if (want.has("complaints")) {
+    for (const c of await pendingComplaints(user, scopeSp)) {
+      // central (Manpower) complaints stay with Super Admin: the dealer can read every email sent from its own account
+      if (c.central) continue;
+      const received = todayIST(new Date(c.createdAt));
+      out.push({
+        ...base("complaints", c),
+        reference: c.ticketNo,
+        date: received,
+        status: c.status,
+        summary: `${c.subject} · ${c.customerName} · ${c.registrationNo}`,
+        row: [c.ticketNo, d(received), branchName(c.branchId), or(c.customerName), or(c.registrationNo), or(c.frameNo), `${c.groupName} / ${c.typeName}`, or(c.subject), or(c.department), c.assignedName || "Not assigned", c.status, String(Math.max(0, daysBetween(received, today)))],
+        highlight: c.repeatOf.length > 0 || c.reopenCount > 0,
       });
     }
   }

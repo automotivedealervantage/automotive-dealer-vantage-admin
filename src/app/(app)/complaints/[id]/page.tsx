@@ -9,6 +9,7 @@ import { SectionTabs } from "@/components/SectionTabs";
 import { Badge, ButtonLink, Card, Details, Notice, PageHeader } from "@/components/ui";
 import { canSeeComplaint, MAX_MESSAGE, stars } from "@/lib/complaints";
 import { formatTimestamp } from "@/lib/dates";
+import { canAccess } from "@/lib/permissions";
 import type { ComplaintEvent } from "@/lib/types";
 import { requireModule } from "@/server/auth/dal";
 import { cloudinaryReady } from "@/server/cloudinary";
@@ -65,6 +66,14 @@ export default async function ComplaintPage({ params }: { params: Promise<{ id: 
             <ButtonLink href={`/complaints?q=${c.customerId}`} icon="user">
               Customer history
             </ButtonLink>
+            <ButtonLink href={`/print/complaint/${c.id}`} icon="download">
+              Print / Save PDF
+            </ButtonLink>
+            {working && !c.central && canAccess(user, "emailFollowups") && (
+              <ButtonLink href={`/email-followups?modules=complaints&q=${c.ticketNo}${user.role === "SUPER_ADMIN" ? `&dealer=${c.dealerId}` : ""}`} icon="mail">
+                Email follow-up
+              </ButtonLink>
+            )}
             {c.status === "Open" && <ActionButton action={startComplaintAction.bind(null, c.id)} label="Mark In Process" icon="check" variant="primary" size="lg" />}
           </>
         }
