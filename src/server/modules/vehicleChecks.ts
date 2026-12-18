@@ -4,7 +4,7 @@ import { formatDate } from "@/lib/dates";
 import { normalizeFrame, normalizeRegNo } from "@/lib/format";
 import type { SessionUser } from "@/lib/permissions";
 import { serviceLabel } from "@/lib/rules";
-import type { JobCard, Vehicle } from "@/lib/types";
+import type { JobCard, ServiceEntry, Vehicle } from "@/lib/types";
 import { userCanSee } from "@/server/scope";
 import { getStore } from "@/server/store";
 
@@ -178,16 +178,21 @@ export async function servicesDone(cards: JobCard[], frameInput: string, exceptI
     const no = j.id === exceptId || j.status === "Cancelled" ? 0 : numberedServiceNo(j.jobType);
     if (no > done.max) done = { max: no, what: `${j.jobType} (job card ${j.jobCardNo}, ${formatDate(j.jobCardDate)})` };
   }
-  const frameNo = normalizeFrame(frameInput);
-  if (!frameNo) return done;
-  const store = getStore();
-  const trackers = (await Promise.all((await allBranchIds()).map((branchId) => store.list("serviceVehicles", { branchId, frameNo })))).flat();
-  const entries = (await Promise.all(trackers.map((v) => store.list("serviceEntries", { vehicleId: v.id })))).flat();
-  for (const e of entries) {
-    if (!e.completedDate || (exceptId && e.completedByJobCardId === exceptId)) continue;
+  for (const e of await completedTrackerServices(frameInput)) {
+    if ( (exceptId && e.completedByJobCardId === exceptId)) continue;
     if (e.serviceNo > done.max) done = { max: e.serviceNo, what: `${serviceLabel(e.serviceNo)} (Service Tracker, completed ${formatDate(e.completedDate)})` };
   }
   return done;
+}
+
+/** Services completed in the Service Tracker(s) of this frame number, at any dealer (job card, manual, import / bulk update). */
+export async function completedTrackerServices(frameInput: string): Promise<ServiceEntry[]> {
+  const frameNo = normalizeFrame(frameInput);
+  if (!frameNo) return [];
+  const store = getStore();
+  const trackers = (await Promise.all((await allBranchIds()).map((branchId) => store.list("serviceVehicles", { branchId, frameNo })))).flat();
+  const entries = (await Promise.all(trackers.map((v) => store.list("serviceEntries", { vehicleId: v.id })))).flat();
+  return entries.filter((e) => !!e.completedDate);
 }
 
 /** Numbered job types that can no longer be chosen (the done one and every earlier one). */
