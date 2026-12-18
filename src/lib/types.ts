@@ -341,6 +341,9 @@ export interface CreditPayment {
   date: string;
   amount: number;
   mode: "Cash" | "UPI";
+  /** UPI only (older UPI payments have none) */
+  bankName?: string;
+  reference?: string;
   recordedBy: string;
   recordedAt: string;
 }
@@ -552,6 +555,11 @@ export interface PsfRecord extends ScopedRecord {
   npsCategory: "Promoters" | "Passives" | "Detractors" | "";
   complaint: string;
   dealerVoice: string;
+  /** Customer Relation Executive who makes the PSF call (Employees, designation CRE); missing on older PSF */
+  creId?: string;
+  creName?: string;
+  /** customer satisfied or not; missing on older PSF */
+  satisfaction?: "Satisfied" | "Dissatisfied" | "";
   status: "Open" | "Closed";
   /** false while the job card is reopened / no longer an eligible closed job card (the feedback is kept) */
   active: boolean;
@@ -646,7 +654,7 @@ export interface JobCard extends ScopedRecord {
 export const EMPLOYEE_DEPARTMENTS = ["Sales", "Service", "Finance"] as const;
 export type EmployeeDepartment = (typeof EMPLOYEE_DEPARTMENTS)[number];
 
-export const EMPLOYEE_DESIGNATIONS = ["Service Advisor", "Technician", "Floor Supervisor", "Workshop Manager", "Washing", "Sales Executive", "Sales Manager", "Finance Executive", "Accountant", "Other"] as const;
+export const EMPLOYEE_DESIGNATIONS = ["Service Advisor", "Technician", "Floor Supervisor", "Workshop Manager", "Washing", "Sales Executive", "Sales Manager", "Finance Executive", "Accountant", "CRE", "Other"] as const;
 export type EmployeeDesignation = (typeof EMPLOYEE_DESIGNATIONS)[number];
 
 /** Department a designation normally belongs to (pre-selected on the form and in imports). */
@@ -660,6 +668,7 @@ export const DESIGNATION_DEPARTMENT: Partial<Record<EmployeeDesignation, Employe
   "Sales Manager": "Sales",
   "Finance Executive": "Finance",
   Accountant: "Finance",
+  CRE: "Service",
 };
 
 export interface Employee extends ScopedRecord {

@@ -34,6 +34,8 @@ export const paymentSections: FormSection[] = [
       { name: "date", label: "Payment date", type: "date", required: true, notFuture: true },
       { name: "amount", label: "Amount (₹)", type: "money", required: true, min: 0.01 },
       { name: "mode", label: "Payment mode", type: "select", options: PAYMENT_MODES, required: true },
+      { name: "bankName", label: "Bank name", maxLength: 80, showIf: { field: "mode", in: ["UPI"] }, requiredIf: { field: "mode", in: ["UPI"] }, hint: "Bank the money came into." },
+      { name: "reference", label: "UTR / Reference no.", maxLength: 40, uppercase: true, showIf: { field: "mode", in: ["UPI"] }, requiredIf: { field: "mode", in: ["UPI"] }, hint: "From the UPI app or bank statement." },
     ],
   },
 ];

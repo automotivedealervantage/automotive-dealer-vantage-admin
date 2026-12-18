@@ -100,7 +100,17 @@ export default async function CreditBillPage({ params, searchParams }: { params:
                             .map((p) => (
                               <tr key={p.id}>
                                 <td>{formatDate(p.date)}</td>
-                                <td>{p.mode}</td>
+                                <td>
+                                  {p.mode}
+                                  {p.reference && (
+                                    <>
+                                      <br />
+                                      <small className="text-mute">
+                                        {p.bankName} · UTR {p.reference}
+                                      </small>
+                                    </>
+                                  )}
+                                </td>
                                 <td className="num">{money(p.amount)}</td>
                                 <td>
                                   {p.recordedBy}

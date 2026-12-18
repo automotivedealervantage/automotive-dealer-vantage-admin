@@ -95,11 +95,13 @@ export async function addPaymentAction(id: string, _prev: ActionState, formData:
       if (v.date < bill.invoiceDate) throw new RuleError("Payment date cannot be before the invoice date.");
       if (view.dueAmount <= 0) throw new RuleError("This bill is already fully credited.");
       if (amount > view.dueAmount) throw new RuleError(`Amount is more than the due amount (${view.dueAmount.toFixed(2)}).`);
-      const payment: CreditPayment = { id: randomUUID(), date: v.date, amount, mode: v.mode as CreditPayment["mode"], recordedBy: user.username, recordedAt: new Date().toISOString() };
+      const upi = v.mode === "UPI" ? { bankName: v.bankName, reference: v.reference.replace(/\s+/g, "") } : {};
+      if (upi.reference && bill.payments.some((p) => p.reference === upi.reference)) throw new RuleError(`UTR / Reference no. ${upi.reference} is already recorded on this bill.`);
+      const payment: CreditPayment = { id: randomUUID(), date: v.date, amount, mode: v.mode as CreditPayment["mode"], ...upi, recordedBy: user.username, recordedAt: new Date().toISOString() };
       const updated = await tx.update("creditBills", id, { payments: [...bill.payments, payment] });
       const after = creditBillView(updated);
       message = after.status === "Credited" ? "Payment recorded. The bill is fully credited." : `Payment recorded. Due now ${after.dueAmount.toFixed(2)}.`;
-      await audit(user, "update", "credit payment", id, `${bill.invoiceNo}: ${payment.mode} ${amount} on ${payment.date}`, { dealerId: bill.dealerId, branchId: bill.branchId }, tx);
+      await audit(user, "update", "credit payment", id, `${bill.invoiceNo}: ${payment.mode} ${amount} on ${payment.date}${payment.reference ? ` (${payment.bankName}, UTR ${payment.reference})` : ""}`, { dealerId: bill.dealerId, branchId: bill.branchId }, tx);
     }), () => ({ id, href: `/credit-bills/${id}` }));
     return { ok: true, message };
   });

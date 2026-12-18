@@ -45,7 +45,7 @@ export default async function PsfPage({ searchParams }: { searchParams: Promise<
       }
       scopeMode={scope.mode}
       scope={scope.options}
-      search="PSF no., job card no., customer, mobile, reg. no."
+      search="PSF no., job card no., customer, mobile, reg. no., CRE"
       date={list.view === "all" ? "Closed date" : undefined}
       selects={[
         ...(list.view === "all"
@@ -64,10 +64,12 @@ export default async function PsfPage({ searchParams }: { searchParams: Promise<
           : []),
         { name: "status", label: "PSF Status", options: psfFilterOptions.statuses },
         { name: "category", label: "NPS Category", options: psfFilterOptions.categories },
+        { name: "satisfaction", label: "Customer Satisfaction", options: psfFilterOptions.satisfaction },
         { name: "jobType", label: "Job Type", options: options.jobTypes },
         { name: "model", label: "Model", options: options.models },
         { name: "technician", label: "Technician", options: options.technicians },
         { name: "adviser", label: "Service Adviser", options: options.advisers },
+        { name: "cre", label: "CRE", options: options.cres },
       ]}
       hiddenFilters={{ view: list.view }}
       columns={psfColumns}

@@ -1,11 +1,12 @@
 "use server";
 
 import type { ActionState } from "@/lib/action-state";
-import { npsCategory, PSF_STATUSES, type PsfStatus } from "@/lib/psf";
+import { defaultSatisfaction, npsCategory, PSF_SATISFACTION, PSF_STATUSES, type PsfSatisfaction, type PsfStatus } from "@/lib/psf";
 import { alertGate } from "@/server/alertGate";
 import { assertModule } from "@/server/auth/dal";
 import { audit } from "@/server/audit";
 import { fail, getOwned, guarded, RuleError } from "@/server/common";
+import { pickEmployee } from "@/server/modules/employees";
 import { getStore } from "@/server/store";
 
 /** Saves the customer feedback of a PSF. The NPS category is always worked out here from the rating. */
@@ -19,14 +20,23 @@ export async function updatePsfAction(id: string, _prev: ActionState, formData: 
     const rating = ratingText ? Number(ratingText) : null;
     const status = String(formData.get("status") ?? "") as PsfStatus;
     if (!PSF_STATUSES.includes(status)) return fail({ status: "Choose Open or Closed." });
+    const chosen = String(formData.get("satisfaction") ?? "").trim();
+    if (chosen && !PSF_SATISFACTION.includes(chosen as PsfSatisfaction)) return fail({ satisfaction: "Choose Satisfied or Dissatisfied." });
+    const satisfaction = (chosen as PsfSatisfaction) || defaultSatisfaction(rating);
     const complaint = String(formData.get("complaint") ?? "").trim();
     const dealerVoice = String(formData.get("dealerVoice") ?? "").trim();
     if (complaint.length > 2000) return fail({ complaint: "At most 2000 characters." });
     if (dealerVoice.length > 2000) return fail({ dealerVoice: "At most 2000 characters." });
+    const cre = await pickEmployee(String(formData.get("creId") ?? "").trim(), p.branchId, "CRE", p.creId);
+    if (cre === "invalid") return fail({ creId: "Choose an active CRE of this branch." });
+    const creId = cre?.id ?? "";
+    const creName = cre ? cre.name : "";
 
     const show = (v: number | null) => (v === null ? "not rated" : String(v));
     const changes: string[] = [];
     if (rating !== p.rating) changes.push(`Rating: ${show(p.rating)} → ${show(rating)} (${npsCategory(rating) || "no category"})`);
+    if (satisfaction !== (p.satisfaction ?? "")) changes.push(`Customer Satisfaction: ${p.satisfaction || "not set"} → ${satisfaction || "not set"}`);
+    if (creId !== (p.creId ?? "")) changes.push(`CRE: ${p.creName || "none"} → ${creName || "none"}`);
     if (status !== p.status) changes.push(`Status: ${p.status} → ${status}`);
     if (complaint !== p.complaint) changes.push(p.complaint ? "Customer Complaint changed" : "Customer Complaint added");
     if (dealerVoice !== p.dealerVoice) changes.push(p.dealerVoice ? "Dealer Voice changed" : "Dealer Voice added");
@@ -43,6 +53,9 @@ export async function updatePsfAction(id: string, _prev: ActionState, formData: 
         npsCategory: npsCategory(rating),
         complaint,
         dealerVoice,
+        creId,
+        creName,
+        satisfaction,
         status,
         updatedBy: user.username,
         history: [...current.history, { at, by: user.username, changes }].slice(-100),

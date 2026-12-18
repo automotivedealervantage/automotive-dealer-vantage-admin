@@ -14,6 +14,14 @@ export function psfEligibleJobType(jobType: string): boolean {
   return /^(1st|2nd|3rd) Free Service$/.test(jobType) || /^(\d+(st|nd|rd|th) )?Paid Service$/.test(jobType);
 }
 
+export const PSF_SATISFACTION = ["Satisfied", "Dissatisfied"] as const;
+export type PsfSatisfaction = (typeof PSF_SATISFACTION)[number];
+
+/** Until someone chooses: a 10 is Satisfied, any lower rating Dissatisfied; no rating = not set. */
+export function defaultSatisfaction(rating: number | null): PsfSatisfaction | "" {
+  return rating === null ? "" : rating === 10 ? "Satisfied" : "Dissatisfied";
+}
+
 /** 0-6 Detractors, 7-8 Passives, 9-10 Promoters; no rating = no category (never a Detractor). */
 export function npsCategory(rating: number | null | undefined): NpsCategory | "" {
   if (rating === null || rating === undefined || !Number.isInteger(rating) || rating < 0 || rating > 10) return "";

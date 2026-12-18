@@ -696,7 +696,7 @@ function parseJobCards(table: SourceTable, branch: Branch, today: string): Parse
         source: "Upload",
         ...(closedDate ? { closedDate } : {}),
       };
-      if (status === "Closed" && !closedDate && /Service$/.test(jobType)) issue(issues, r.row, jobCardNo, "warning", "Closed job card without a Closed Date: no PSF is made until the closed date is known.");
+      if (status === "Closed" && !closedDate && /Service$/.test(jobType)) issue(issues, r.row, jobCardNo, "warning", "Closed job card without a Closed Date: its PSF uses the Job Card Date as the closed date.");
       byNo.set(jobCardNo, {
         collection: "jobCards",
         id: branchRecordId(branch.id, "jc", jobCardNo),

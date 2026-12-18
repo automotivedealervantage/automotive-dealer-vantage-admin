@@ -5,6 +5,7 @@ import { Badge, Card, Details, Notice, PageHeader } from "@/components/ui";
 import { formatTimestamp } from "@/lib/dates";
 import { canAccess } from "@/lib/permissions";
 import { requireModule } from "@/server/auth/dal";
+import { employeeOptions } from "@/server/modules/employees";
 import { psfFeedbackSections } from "@/server/modules/psf";
 import { updatePsfAction } from "@/server/modules/psf.actions";
 import { ensureVisible, nameMaps } from "@/server/scope";
@@ -15,8 +16,11 @@ export const metadata: Metadata = { title: "PSF" };
 export default async function PsfDetailPage({ params }: { params: Promise<{ id: string }> }) {
   const user = await requireModule("psf");
   const { id } = await params;
-  const [p, names] = await Promise.all([getStore().get("psf", id), nameMaps()]);
+  const [p, names, cres] = await Promise.all([getStore().get("psf", id), nameMaps(), employeeOptions(user, "CRE")]);
   const psf = ensureVisible(user, p);
+  // CREs of this PSF's branch; the saved one stays listed even if made inactive since
+  const creOptions = cres.filter((o) => o.group === psf.branchId);
+  if (psf.creId && !creOptions.some((o) => o.value === psf.creId)) creOptions.unshift({ value: psf.creId, label: `${psf.creName} (inactive)` });
   const jobCardLink = canAccess(user, "jobCards") ? <Link href={`/job-cards/${psf.jobCardId}`}>{psf.jobCardNo}</Link> : psf.jobCardNo;
   return (
     <>
@@ -25,8 +29,10 @@ export default async function PsfDetailPage({ params }: { params: Promise<{ id: 
       <div className="stack">
         <Card title="Customer follow-up" description="Rating 0-6 = Detractor, 7-8 = Passive, 9-10 = Promoter (worked out automatically). Only rated PSF count in NPS.">
           <EntityForm
+            key={psf.updatedAt} // after saving, the form shows the saved values (e.g. the satisfaction set from the rating)
             sections={psfFeedbackSections}
-            defaults={{ rating: psf.rating === null ? "" : String(psf.rating), complaint: psf.complaint, dealerVoice: psf.dealerVoice, status: psf.status }}
+            defaults={{ rating: psf.rating === null ? "" : String(psf.rating), complaint: psf.complaint, dealerVoice: psf.dealerVoice, creId: psf.creId ?? "", satisfaction: psf.satisfaction ?? "", status: psf.status }}
+            dynamicOptions={{ creId: creOptions }}
             action={updatePsfAction.bind(null, psf.id)}
             submitLabel="Save feedback"
           />
@@ -45,9 +51,11 @@ export default async function PsfDetailPage({ params }: { params: Promise<{ id: 
               { label: "Job Type", value: psf.jobType },
               { label: "Technician Name", value: psf.technician },
               { label: "Service Adviser Name", value: psf.serviceAdvisor },
+              { label: "Assigned CRE", value: psf.creName || "Not assigned" },
               { label: "Dealer", value: names.dealer.get(psf.dealerId) },
               { label: "Branch", value: names.branch.get(psf.branchId) },
               { label: "NPS Category", value: psf.npsCategory || "Not rated" },
+              { label: "Customer Satisfaction", value: psf.satisfaction || "Not set" },
               { label: "Created", value: `${formatTimestamp(psf.createdAt)} by ${psf.createdBy}` },
               { label: "Last updated", value: `${formatTimestamp(psf.updatedAt)} by ${psf.updatedBy}` },
             ]}

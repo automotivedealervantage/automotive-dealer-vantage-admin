@@ -2,7 +2,7 @@ import "server-only";
 import { formatDate, todayIST } from "@/lib/dates";
 import type { FormSection } from "@/lib/forms";
 import type { SessionUser } from "@/lib/permissions";
-import { npsCategory, npsLabel, npsSummary, NPS_CATEGORIES, psfEligibleJobType, PSF_STATUSES, type NpsSummary } from "@/lib/psf";
+import { npsCategory, npsLabel, npsSummary, NPS_CATEGORIES, psfEligibleJobType, PSF_SATISFACTION, PSF_STATUSES, type NpsSummary } from "@/lib/psf";
 import type { Column, Row, Stat } from "@/lib/table";
 import type { JobCard, PsfRecord } from "@/lib/types";
 import { prevMonth } from "@/lib/attendance";
@@ -19,8 +19,11 @@ export function psfIdFor(j: Pick<JobCard, "id" | "branchId">): string {
 }
 
 /** A job card that must have an (active) PSF: finally Closed, with a closed date, Free / Paid Service. */
-export function psfEligible(j: Pick<JobCard, "status" | "closedDate" | "jobType">): boolean {
-  return j.status === "Closed" && !!j.closedDate && psfEligibleJobType(j.jobType);
+/** Closed date of the PSF. Imported Closed job cards often have none: then the Job Card Date (as in Bulk Due Service Update). */
+export const psfClosedDate = (j: Pick<JobCard, "closedDate" | "jobCardDate">) => j.closedDate || j.jobCardDate || "";
+
+export function psfEligible(j: Pick<JobCard, "status" | "closedDate" | "jobCardDate" | "jobType">): boolean {
+  return j.status === "Closed" && !!psfClosedDate(j) && psfEligibleJobType(j.jobType);
 }
 
 function snapshot(j: JobCard, branchCode: string) {
@@ -31,8 +34,8 @@ function snapshot(j: JobCard, branchCode: string) {
     jobCardId: j.id,
     jobCardNo: j.jobCardNo,
     jobCardDate: j.jobCardDate,
-    closedDate: j.closedDate ?? "",
-    closedMonth: monthOf(j.closedDate ?? ""),
+    closedDate: psfClosedDate(j),
+    closedMonth: monthOf(psfClosedDate(j)),
     customerName: j.customerName ?? "",
     customerMobile: j.customerMobile ?? "",
     registrationNo: j.registrationNo ?? "",
@@ -72,7 +75,7 @@ export async function syncPsf(tx: DataStore, j: JobCard, actor: string): Promise
         inactiveReason: "",
         createdBy: actor,
         updatedBy: actor,
-        history: [{ at, by: actor, changes: [`PSF created: job card closed on ${formatDate(snap.closedDate)}`] }],
+        history: [{ at, by: actor, changes: [`PSF created: job card closed on ${formatDate(snap.closedDate)}${j.closedDate ? "" : " (no Closed Date on the job card: Job Card Date used)"}`] }],
       });
       return "created";
     }
@@ -86,7 +89,7 @@ export async function syncPsf(tx: DataStore, j: JobCard, actor: string): Promise
     return "updated";
   }
   if (existing?.active) {
-    const reason = j.status !== "Closed" ? `Job card is ${j.status} (not finally Closed)` : !j.closedDate ? "Job card has no closed date" : `Job type is ${j.jobType} (no PSF)`;
+    const reason = j.status !== "Closed" ? `Job card is ${j.status} (not finally Closed)` : !psfClosedDate(j) ? "Job card has no closed date" : `Job type is ${j.jobType} (no PSF)`;
     await tx.update("psf", id, { active: false, inactiveReason: reason, history: [...existing.history, { at, by: actor, changes: [`PSF set aside: ${reason}. Feedback is kept.`] }].slice(-100) });
     return "deactivated";
   }
@@ -137,8 +140,10 @@ export const psfColumns: Column[] = [
   { key: "jobType", label: "Job Type" },
   { key: "technician", label: "Technician Name" },
   { key: "serviceAdvisor", label: "Service Adviser Name" },
+  { key: "creName", label: "CRE" },
   { key: "rating", label: "Customer Rating", type: "number" },
   { key: "npsCategory", label: "NPS Category", type: "badge" },
+  { key: "satisfaction", label: "Customer Satisfaction", type: "badge" },
   { key: "complaint", label: "Customer Complaint", wrap: true },
   { key: "dealerVoice", label: "Dealer Voice", wrap: true },
   { key: "status", label: "PSF Status", type: "badge" },
@@ -157,7 +162,7 @@ export interface PsfList {
   records: PsfRecord[];
   summary: NpsSummary;
   stats: Stat[];
-  options: { models: string[]; technicians: string[]; advisers: string[]; jobTypes: string[] };
+  options: { models: string[]; technicians: string[]; advisers: string[]; jobTypes: string[]; cres: string[] };
 }
 
 /** PSF list of a view (Current Month / Previous Month by job card Closed date, or all history) with its NPS summary. */
@@ -176,8 +181,10 @@ export async function listPsf(user: SessionUser, sp: SP): Promise<PsfList> {
     .filter((p) => !sp.jobType || p.jobType === sp.jobType)
     .filter((p) => !sp.technician || p.technician === sp.technician)
     .filter((p) => !sp.adviser || p.serviceAdvisor === sp.adviser)
+    .filter((p) => !sp.satisfaction || (sp.satisfaction === "Not set" ? !p.satisfaction : p.satisfaction === sp.satisfaction))
+    .filter((p) => !sp.cre || (sp.cre === "Not assigned" ? !p.creName : p.creName === sp.cre))
     .filter((p) => dateFilter(sp, p.closedDate))
-    .filter((p) => matches(sp.q, p.psfNo, p.jobCardNo, p.customerName, p.customerMobile, p.registrationNo))
+    .filter((p) => matches(sp.q, p.psfNo, p.jobCardNo, p.customerName, p.customerMobile, p.registrationNo, p.creName))
     .sort((a, b) => a.closedDate.localeCompare(b.closedDate) || a.jobCardNo.localeCompare(b.jobCardNo, "en-IN", { numeric: true }));
   const summary = npsSummary(records);
   const distinct = (f: (p: PsfRecord) => string) => [...new Set(inPeriod.map(f).filter(Boolean))].sort();
@@ -194,8 +201,10 @@ export async function listPsf(user: SessionUser, sp: SP): Promise<PsfList> {
     jobType: p.jobType,
     technician: p.technician,
     serviceAdvisor: p.serviceAdvisor,
+    creName: p.creName ?? "",
     rating: p.rating,
     npsCategory: p.npsCategory || "Not rated",
+    satisfaction: p.satisfaction ?? "",
     complaint: p.complaint,
     dealerVoice: p.dealerVoice,
     status: p.status,
@@ -224,11 +233,11 @@ export async function listPsf(user: SessionUser, sp: SP): Promise<PsfList> {
     records,
     summary,
     stats,
-    options: { models: distinct((p) => p.model), technicians: distinct((p) => p.technician), advisers: distinct((p) => p.serviceAdvisor), jobTypes: distinct((p) => p.jobType) },
+    options: { models: distinct((p) => p.model), technicians: distinct((p) => p.technician), advisers: distinct((p) => p.serviceAdvisor), jobTypes: distinct((p) => p.jobType), cres: [...distinct((p) => p.creName ?? ""), "Not assigned"] },
   };
 }
 
-export const psfFilterOptions = { categories: [...NPS_CATEGORIES, "Not rated"], statuses: [...PSF_STATUSES] };
+export const psfFilterOptions = { categories: [...NPS_CATEGORIES, "Not rated"], statuses: [...PSF_STATUSES], satisfaction: [...PSF_SATISFACTION, "Not set"] };
 
 /** Follow-up form (job card details are never edited here). */
 export const psfFeedbackSections: FormSection[] = [
@@ -242,8 +251,16 @@ export const psfFeedbackSections: FormSection[] = [
         options: Array.from({ length: 11 }, (_, i) => String(10 - i)),
         hint: "0-6 Detractor, 7-8 Passive, 9-10 Promoter. Leave it empty until the customer gives a rating (an empty rating is not counted in NPS).",
       },
+      {
+        name: "satisfaction",
+        label: "Customer Satisfaction",
+        type: "select",
+        options: [...PSF_SATISFACTION],
+        hint: "Left empty, it is set from the rating: 10 = Satisfied, below 10 = Dissatisfied. Change it later when the customer is satisfied.",
+      },
       { name: "complaint", label: "Customer Complaint", type: "textarea", maxLength: 2000, wide: true, hint: "Only what the customer says. Leave empty when there is no complaint." },
       { name: "dealerVoice", label: "Dealer Voice", type: "textarea", maxLength: 2000, wide: true, hint: "The dealer's response, explanation or action taken." },
+      { name: "creId", label: "Assigned CRE", type: "select", dynamic: true, hint: "Who calls the customer. From Employees of this branch with designation CRE." },
       { name: "status", label: "PSF Status", type: "select", required: true, options: [...PSF_STATUSES], hint: "Close the PSF when the follow-up is complete." },
     ],
   },
