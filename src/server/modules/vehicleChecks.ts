@@ -3,6 +3,7 @@ import type { Popup } from "@/lib/action-state";
 import { formatDate } from "@/lib/dates";
 import { normalizeFrame, normalizeRegNo } from "@/lib/format";
 import type { SessionUser } from "@/lib/permissions";
+import { serviceLabel } from "@/lib/rules";
 import type { JobCard, Vehicle } from "@/lib/types";
 import { userCanSee } from "@/server/scope";
 import { getStore } from "@/server/store";
@@ -15,14 +16,6 @@ import { getStore } from "@/server/store";
  * one frame / registration number (indexed equality lookups that read only the
  * matching records). Another dealer's customer name and mobile are never shown.
  */
-
-const FREE_SERVICE = /^(\d+)(st|nd|rd|th) Free Service$/;
-
-/** "2nd Free Service" -> 2; other job types -> 0. */
-export function freeServiceNo(jobType: string): number {
-  const m = FREE_SERVICE.exec(jobType.trim());
-  return m ? Number(m[1]) : 0;
-}
 
 export async function allBranchIds(): Promise<string[]> {
   return (await getStore().list("branches")).map((b) => b.id);
@@ -161,32 +154,53 @@ export async function openJobCardPopup(user: SessionUser, cards: JobCard[], exce
   };
 }
 
-/** Free services already done for the vehicle (not Cancelled): the highest number and its job card. */
-export function freeServicesDone(cards: JobCard[], exceptId?: string): { max: number; last: JobCard | null } {
-  let max = 0;
-  let last: JobCard | null = null;
-  for (const j of cards) {
-    if (j.id === exceptId || j.status === "Cancelled") continue;
-    const no = freeServiceNo(j.jobType);
-    if (no > max) {
-      max = no;
-      last = j;
-    }
-  }
-  return { max, last };
+/** Numbered service of a job type: "2nd Free Service" -> 2, "5th Paid Service" -> 5; others 0. */
+export function numberedServiceNo(jobType: string): number {
+  const m = /^(\d+)(st|nd|rd|th) (Free|Paid) Service$/.exec(jobType.trim());
+  return m ? Number(m[1]) : 0;
 }
 
-/** Free service job types that can no longer be chosen (the done one and every earlier one). */
-export function hiddenFreeServices(jobTypes: string[], max: number): string[] {
+export interface ServicesDone {
+  /** highest numbered service done (0 = none) */
+  max: number;
+  /** e.g. "4th Paid Service (job card JC/12, 05 Dec 2026)" */
+  what: string;
+}
+
+/**
+ * Numbered services already done for the vehicle: job cards (not Cancelled) of any
+ * dealer, and services completed in its Service Tracker (import / bulk update too).
+ * A skipped service counts as passed: after the 4th, the 1st to 3rd are gone.
+ */
+export async function servicesDone(cards: JobCard[], frameInput: string, exceptId?: string): Promise<ServicesDone> {
+  let done: ServicesDone = { max: 0, what: "" };
+  for (const j of cards) {
+    const no = j.id === exceptId || j.status === "Cancelled" ? 0 : numberedServiceNo(j.jobType);
+    if (no > done.max) done = { max: no, what: `${j.jobType} (job card ${j.jobCardNo}, ${formatDate(j.jobCardDate)})` };
+  }
+  const frameNo = normalizeFrame(frameInput);
+  if (!frameNo) return done;
+  const store = getStore();
+  const trackers = (await Promise.all((await allBranchIds()).map((branchId) => store.list("serviceVehicles", { branchId, frameNo })))).flat();
+  const entries = (await Promise.all(trackers.map((v) => store.list("serviceEntries", { vehicleId: v.id })))).flat();
+  for (const e of entries) {
+    if (!e.completedDate || (exceptId && e.completedByJobCardId === exceptId)) continue;
+    if (e.serviceNo > done.max) done = { max: e.serviceNo, what: `${serviceLabel(e.serviceNo)} (Service Tracker, completed ${formatDate(e.completedDate)})` };
+  }
+  return done;
+}
+
+/** Numbered job types that can no longer be chosen (the done one and every earlier one). */
+export function hiddenServices(jobTypes: string[], max: number): string[] {
   return jobTypes.filter((t) => {
-    const no = freeServiceNo(t);
+    const no = numberedServiceNo(t);
     return no > 0 && no <= max;
   });
 }
 
-/** Error for a free service that is already done, else null. */
-export function freeServiceError(jobType: string, done: { max: number; last: JobCard | null }): string | null {
-  const no = freeServiceNo(jobType);
-  if (!no || no > done.max || !done.last) return null;
-  return `${done.last.jobType} is already done for this vehicle (job card ${done.last.jobCardNo}, ${formatDate(done.last.jobCardDate)}). ${jobType === done.last.jobType ? "The same free service cannot be done again." : "An earlier free service cannot be done after it."}`;
+/** Error for a numbered service already done or passed, else null. */
+export function serviceDoneError(jobType: string, done: ServicesDone): string | null {
+  const no = numberedServiceNo(jobType);
+  if (!no || no > done.max) return null;
+  return `${done.what} is already done for this vehicle. ${no === done.max ? "The same service cannot be done again." : "An earlier service cannot be done after it."}`;
 }

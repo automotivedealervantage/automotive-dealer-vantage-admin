@@ -5,7 +5,7 @@ import { canAccess } from "@/lib/permissions";
 import { JOB_TYPES } from "@/lib/wpr";
 import { getSessionUser } from "@/server/auth/dal";
 import { splitId } from "@/server/store/paths";
-import { freeServicesDone, hiddenFreeServices, jobCardsAnywhere, openJobCardPopup, otherDealerVehiclePopup } from "./vehicleChecks";
+import { hiddenServices, jobCardsAnywhere, servicesDone, openJobCardPopup, otherDealerVehiclePopup } from "./vehicleChecks";
 
 const text = (v: unknown, max: number) => String(v ?? "").slice(0, max);
 
@@ -17,11 +17,11 @@ const text = (v: unknown, max: number) => String(v ?? "").slice(0, max);
 export async function jobCardCheckAction(exceptId: string, values: Record<string, string>): Promise<FormCheck> {
   const user = await getSessionUser();
   if (!user || !canAccess(user, "jobCards")) return {};
-  const cards = await jobCardsAnywhere(text(values?.frameNo, 30), text(values?.registrationNo, 15));
-  if (!cards.length) return {};
-  const done = freeServicesDone(cards, exceptId || undefined);
-  const popup = await openJobCardPopup(user, cards, exceptId || undefined);
-  return { hide: { jobType: hiddenFreeServices(JOB_TYPES, done.max) }, ...(popup ? { popup } : {}) };
+  const frameNo = text(values?.frameNo, 30);
+  const cards = await jobCardsAnywhere(frameNo, text(values?.registrationNo, 15));
+  const done = await servicesDone(cards, frameNo, exceptId || undefined);
+  const popup = cards.length ? await openJobCardPopup(user, cards, exceptId || undefined) : null;
+  return { hide: { jobType: hiddenServices(JOB_TYPES, done.max) }, ...(popup ? { popup } : {}) };
 }
 
 /** Live check while a PDI entry is filled: the vehicle is already in another dealer's DMS. */

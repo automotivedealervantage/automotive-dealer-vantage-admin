@@ -18,7 +18,7 @@ import { pickEmployee } from "./employees";
 import { jobCardEditable, jobCardSections, jobCardSeriesId } from "./jobCards";
 import { psfIdFor, syncPsf } from "./psf";
 import { syncServiceTracker } from "./serviceSync";
-import { freeServiceError, freeServicesDone, jobCardsAnywhere, masterVehicleId, openJobCardPopup } from "./vehicleChecks";
+import { jobCardsAnywhere, serviceDoneError, servicesDone, masterVehicleId, openJobCardPopup } from "./vehicleChecks";
 
 /**
  * One open job card per vehicle in the whole DMS (any dealer), and a free
@@ -27,13 +27,12 @@ import { freeServiceError, freeServicesDone, jobCardsAnywhere, masterVehicleId, 
 async function vehicleRules(user: SessionUser, d: { frameNo: string; registrationNo: string; jobType: string }, check: { open: boolean; freeService: boolean }, exceptId?: string): Promise<ActionState | null> {
   if (!check.open && !check.freeService) return null;
   const cards = await jobCardsAnywhere(d.frameNo, d.registrationNo);
-  if (!cards.length) return null;
-  if (check.open) {
+  if (check.open && cards.length) {
     const popup = await openJobCardPopup(user, cards, exceptId);
     if (popup) return { error: popup.message, popup };
   }
   if (check.freeService) {
-    const err = freeServiceError(d.jobType, freeServicesDone(cards, exceptId));
+    const err = serviceDoneError(d.jobType, await servicesDone(cards, d.frameNo, exceptId));
     if (err) return fail({ jobType: err });
   }
   return null;
