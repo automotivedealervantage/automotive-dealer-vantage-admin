@@ -12,6 +12,7 @@ import { pdiSections, PURCHASE_DEALER_AUTOFILL } from "@/server/modules/vehicles
 import { pdiCheckAction } from "@/server/modules/vehicleChecks.actions";
 import { updateVehicleAction } from "@/server/modules/vehicles.actions";
 import { canAccess } from "@/lib/permissions";
+import { activeSaleOf } from "@/server/modules/vehicleBilling";
 import { ensureVisible, nameMaps } from "@/server/scope";
 import { getStore } from "@/server/store";
 
@@ -30,7 +31,7 @@ export default async function VehiclePage({ params, searchParams }: { params: Pr
   const sp = await readSP(searchParams);
   const store = getStore();
   const v = ensureVisible(user, await store.get("vehicles", id));
-  const [names, serviceVehicle] = await Promise.all([nameMaps(), store.list("serviceVehicles", { sourceVehicleId: v.id }).then((l) => l[0])]);
+  const [names, serviceVehicle, sale] = await Promise.all([nameMaps(), store.list("serviceVehicles", { sourceVehicleId: v.id }).then((l) => l[0]), activeSaleOf(v.id)]);
   const today = todayIST();
   const canEdit = v.status === "STOCK" || user.role === "SUPER_ADMIN";
 
@@ -52,8 +53,19 @@ export default async function VehiclePage({ params, searchParams }: { params: Pr
             <ButtonLink href={`/print/vehicle/${v.id}`} icon="download">
               Download PDF
             </ButtonLink>
+            {sale ? (
+              <ButtonLink href={`/vehicle-billing/${sale.id}`} icon="rupee" variant={sale.status === "In Progress" ? "primary" : "secondary"}>
+                Billing {sale.invoiceNo}
+              </ButtonLink>
+            ) : (
+              v.status === "STOCK" && (
+                <ButtonLink href={`/vehicle-billing/new?vehicle=${v.id}`} icon="rupee" variant="primary">
+                  Vehicle billing
+                </ButtonLink>
+              )
+            )}
             {v.status !== "OTHER DEALER SOLD" && (
-              <ButtonLink href={`/vehicles/${v.id}/rto`} icon="file" variant={v.status === "STOCK" ? "primary" : "secondary"}>
+              <ButtonLink href={`/vehicles/${v.id}/rto`} icon="file">
                 {v.status === "STOCK" ? "RTO update (retail sale)" : "Edit RTO details"}
               </ButtonLink>
             )}

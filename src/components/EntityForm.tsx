@@ -178,6 +178,13 @@ function FieldInput({
         </select>
       );
       break;
+    case "checkbox":
+      control = (
+        <label className="check">
+          <input {...common} type="checkbox" value="Yes" checked={value === "Yes"} disabled={f.readOnly} onChange={(e) => onChange(e.target.checked ? "Yes" : "")} /> {f.placeholder ?? f.label}
+        </label>
+      );
+      break;
     case "textarea":
       control = <textarea {...common} className="textarea" rows={3} maxLength={f.maxLength ?? 2000} value={value} onChange={(e) => onChange(e.target.value)} placeholder={f.placeholder} />;
       break;

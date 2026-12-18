@@ -19,7 +19,9 @@ export type FieldType =
   | "mobile"
   | "email"
   | "emails"
-  | "password";
+  | "password"
+  /** tick box: value "Yes" when ticked; the text next to it is the placeholder (or the label) */
+  | "checkbox";
 
 export interface Option {
   value: string;
@@ -157,6 +159,9 @@ export function validateForm(sections: FormSection[], formData: FormData, opts: 
         else values[f.name] = list.join(", ");
         break;
       }
+      case "checkbox":
+        if (v !== "Yes") fieldErrors[f.name] = `${f.label}: tick the box or leave it empty.`;
+        break;
       case "select":
         if (!f.dynamic && !normalizeOptions(f.options).some((o) => o.value === v)) fieldErrors[f.name] = `Select a valid ${f.label}.`;
         break;

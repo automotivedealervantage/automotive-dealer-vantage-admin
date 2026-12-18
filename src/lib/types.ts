@@ -1043,6 +1043,8 @@ export interface AppSetting extends BaseRecord {
   lastAlertSerial?: number;
   /** reminder schedule of one dealer (id "alertReminders_<dealerId>") */
   alertReminders?: AlertReminderConfig;
+  /** vehicle invoice seller details of one dealer (id "vehicleBilling_<dealerId>") */
+  billingProfile?: VehicleBillingProfile;
   /** key that signs the branch QR codes, shared by the website and the admin app (id "attendanceQr") */
   qrKey?: string;
   /** day the reminders of one dealer were last worked out (id "alertRun_<dealerId>") */
@@ -1240,6 +1242,128 @@ export interface ComplaintEvent extends ScopedRecord {
 }
 
 /** Document id = complaint number: makes it unique in the whole DMS and finds the complaint in one read. */
+/** Seller details printed on vehicle invoices (one per dealer, settings id "vehicleBilling_<dealerId>"). */
+export interface VehicleBillingProfile {
+  legalName: string;
+  regdAddress: string;
+  showroomAddress: string;
+  phone: string;
+  email: string;
+  gstin: string;
+  /** GST state, e.g. "07-Delhi" */
+  state: string;
+  landline: string;
+  terms: string;
+}
+
+/** Form 21 technical details of a model (printed as entered). */
+export const FORM21_SPEC_FIELDS = [
+  ["vehicleClass", "Class of vehicle"],
+  ["makerName", "Maker's name"],
+  ["power", "Horse power / cubic capacity / kW"],
+  ["fuel", "Fuel used"],
+  ["cylinders", "Number of cylinders"],
+  ["seating", "Seating capacity (including driver)"],
+  ["unladenWeight", "Unladen weight"],
+  ["frontAxle", "Front axle weight"],
+  ["rearAxle", "Rear axle weight"],
+  ["otherAxle", "Any other axle"],
+  ["tandemAxle", "Tandem axle"],
+  ["tyres", "Number and description of tyres"],
+  ["grossWeight", "Gross vehicle weight"],
+  ["form21Body", "Type of body"],
+] as const;
+export type Form21SpecKey = (typeof FORM21_SPEC_FIELDS)[number][0];
+
+export type BillingMasterKind = "Model" | "Financier" | "Insurance";
+
+/** Dealer-level billing master (branchId ""): model & price, financier or insurance company. */
+export interface BillingMaster extends ScopedRecord, Partial<Record<Form21SpecKey, string>> {
+  kind: BillingMasterKind;
+  /** model description (matched with the Vehicle Master model), financier or insurance company name */
+  name: string;
+  active: boolean;
+  // Model only
+  hsn?: string;
+  gstRate?: number;
+  /** price including GST */
+  price?: number;
+  /** body type printed on the invoice, e.g. FSD */
+  bodyType?: string;
+  history?: { at: string; by: string; changes: string[] }[];
+}
+
+/** GST split of a price that includes GST. */
+export interface InvoiceAmounts {
+  price: number;
+  taxable: number;
+  gstRate: number;
+  /** same state: CGST + SGST; other state: IGST */
+  cgst: number;
+  sgst: number;
+  igst: number;
+  tax: number;
+  received: number;
+}
+
+export interface Form21Details {
+  deliveryDate: string;
+  /** "Yes" = temporary address same as permanent */
+  tempSame: string;
+  tempAddress: string;
+  mfgMonthYear: string;
+  savedAt: string;
+  savedBy: string;
+  /** model details used when it was saved */
+  specs: Partial<Record<Form21SpecKey, string>>;
+}
+
+/** One retail sale of a stock vehicle: RTO (1) -> Finance & Insurance (2) -> Tax Invoice (3, vehicle SOLD). */
+export interface VehicleSale extends ScopedRecord {
+  vehicleId: string;
+  /** last step saved: 1, 2 or 3 */
+  step: 1 | 2 | 3;
+  status: "In Progress" | "Invoiced" | "Cancelled";
+  invoiceNo: string;
+  invoiceDate: string;
+  fy: string;
+  // vehicle (copied when the sale starts)
+  chassisNo: string;
+  engineNo: string;
+  batteryNo: string;
+  modelDescription: string;
+  colour: string;
+  bodyType: string;
+  hsn: string;
+  // customer (entered once; no customer master)
+  customerName: string;
+  relationName: string;
+  address: string;
+  state: string;
+  pinCode: string;
+  mobile: string;
+  dob: string;
+  aadhaar: string;
+  pan: string;
+  customerType: string;
+  financierName: string;
+  rto: InvoiceAmounts;
+  finance?: InvoiceAmounts & { confirmedBy: string; confirmedAt: string };
+  invoice?: InvoiceAmounts;
+  // step 3: RTO and insurance (copied to the Vehicle Master)
+  registrationNo?: string;
+  registrationDate?: string;
+  insuranceCompany?: string;
+  insurancePolicyNo?: string;
+  insuranceDate?: string;
+  insuranceExpiryDate?: string;
+  /** seller details as printed (frozen at the Tax Invoice) */
+  seller: VehicleBillingProfile;
+  form21?: Form21Details;
+  cancelReason?: string;
+  history: { at: string; by: string; changes: string[] }[];
+}
+
 export interface ComplaintNumber extends BaseRecord {
   complaintId: string;
 }
@@ -1286,6 +1410,8 @@ export interface CollectionMap {
   complaints: Complaint;
   complaintEvents: ComplaintEvent;
   complaintNumbers: ComplaintNumber;
+  billingMasters: BillingMaster;
+  vehicleSales: VehicleSale;
 }
 
 export type CollectionName = keyof CollectionMap;

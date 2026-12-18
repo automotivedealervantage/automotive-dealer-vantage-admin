@@ -3497,3 +3497,175 @@ table.table {
   overflow-wrap: anywhere;
   white-space: pre-wrap;
 }
+
+/* Vehicle Billing: step 1 -> 2 -> 3 */
+.billing-steps {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  margin: 0 0 16px;
+  padding: 0;
+  list-style: none;
+}
+.billing-steps li {
+  display: grid;
+  gap: 2px 8px;
+  grid-template-columns: 1fr auto;
+  align-items: center;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-left: 4px solid var(--line);
+  border-radius: 8px;
+  background: #fff;
+  font-size: 13.5px;
+}
+.billing-steps li small {
+  grid-column: 1;
+  color: var(--ink-mute);
+}
+.billing-steps li .badge {
+  grid-row: 1 / span 2;
+  grid-column: 2;
+}
+.billing-steps li[data-state="Done"] {
+  border-left-color: var(--green-600);
+}
+.billing-steps li[data-state="Next"] {
+  border-left-color: var(--accent);
+  background: var(--accent-soft);
+}
+@media (max-width: 720px) {
+  .billing-steps {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* Vehicle invoice and Form 21 prints */
+.inv {
+  font-size: 11.5px;
+  color: #000;
+  background: #fff;
+}
+.inv-title {
+  text-align: center;
+  font-size: 15px;
+  margin: 0 0 6px;
+}
+.inv table {
+  width: 100%;
+  border-collapse: collapse;
+}
+.inv-grid td,
+.inv-table th,
+.inv-table td {
+  border: 1px solid #555;
+  padding: 4px 6px;
+  vertical-align: top;
+}
+.inv-grid td b {
+  display: block;
+}
+.inv-seller {
+  width: 50%;
+  line-height: 1.45;
+}
+.inv-seller b.inv-seller-name {
+  font-size: 15px;
+  margin-bottom: 4px;
+}
+.inv-gap {
+  margin-top: 8px;
+}
+.inv-billto {
+  border: 1px solid #555;
+  border-top: 0;
+  padding: 6px;
+  line-height: 1.6;
+}
+.inv-billto b {
+  display: block;
+  font-size: 12.5px;
+}
+.inv-pre {
+  white-space: pre-line;
+}
+.inv-table {
+  border-top: 0;
+}
+.inv-table th {
+  background: #f2f2f2;
+  text-align: left;
+}
+.inv .num {
+  text-align: right;
+}
+.inv-total td {
+  font-weight: 700;
+}
+.inv-words {
+  width: 50%;
+}
+.inv-sum td.num {
+  width: 30%;
+}
+.inv-tax th {
+  text-align: center;
+}
+.inv-foot td {
+  width: 50%;
+  height: 110px;
+}
+.inv-sign {
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+}
+.inv-cancelled {
+  text-align: center;
+  font-size: 22px;
+  font-weight: 800;
+  color: #c4282e;
+  letter-spacing: 4px;
+  margin: 0;
+}
+.f21 {
+  font-size: 12.5px;
+  color: #000;
+  background: #fff;
+  line-height: 1.6;
+}
+.f21 header {
+  text-align: center;
+}
+.f21 h1,
+.f21 h2 {
+  margin: 0;
+  font-size: 16px;
+}
+.f21 header p {
+  margin: 0 0 4px;
+}
+.f21-note {
+  font-size: 11.5px;
+  text-align: left;
+}
+.f21-table {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 6px 0 10px;
+}
+.f21-table td {
+  padding: 3px 6px;
+  vertical-align: top;
+}
+.f21-table td:first-child {
+  width: 52%;
+}
+.f21-table td:last-child {
+  font-weight: 700;
+}
+.f21-sign {
+  margin-top: 48px;
+  text-align: right;
+}
