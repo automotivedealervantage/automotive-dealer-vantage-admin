@@ -3788,6 +3788,15 @@ table.table {
   flex: 1 1 280px;
 }
 @media print {
+  /* the whole sheet white: some browsers paint the page margins with the screen grey otherwise */
+  html,
+  body {
+    background: #fff !important;
+  }
+  .print-letter {
+    max-width: none;
+    margin: 0;
+  }
   .wl {
     font-size: 11pt;
   }
