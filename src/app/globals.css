@@ -3722,17 +3722,18 @@ table.table {
   height: 2px;
   background: var(--wl-red);
 }
+/* logo top-right; dealer details below it, left-aligned on the logo's left edge */
 .wl-dealer {
   display: flex;
   flex-direction: column;
-  align-items: flex-end;
-  text-align: right;
-  max-width: 340px;
+  align-items: flex-start;
+  text-align: left;
+  width: 270px;
   font-size: 12px;
   line-height: 1.45;
 }
 .wl-logo {
-  width: 190px;
+  width: 100%;
   height: auto;
   margin-bottom: 8px;
 }

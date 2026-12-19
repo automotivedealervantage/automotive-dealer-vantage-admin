@@ -44,7 +44,7 @@ export function WarrantyLetter({ l }: { l: LetterView }) {
         Subject: <b>{l.subject}</b>
       </p>
       <p>Dear Sir/Madam,</p>
-      <p>We request you to kindly inspect the above-mentioned vehicle and process the warranty claim as per your applicable warranty policy and terms.</p>
+      <p>We request you to kindly inspect the below-mentioned vehicle and process the warranty claim as per your applicable warranty policy and terms.</p>
       <table className="wl-table">
         <thead>
           <tr>
