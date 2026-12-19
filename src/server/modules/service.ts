@@ -69,6 +69,7 @@ export function callSections(services: ServiceEntry[]): FormSection[] {
         { name: "callDate", label: "Call date", type: "date", required: true, notFuture: true },
         { name: "callStatus", label: "Call status", type: "select", options: CALL_STATUSES, required: true },
         { name: "customerResponse", label: "Customer response", type: "select", options: CUSTOMER_RESPONSES, showIf: { field: "callStatus", in: ["Connected"] }, requiredIf: { field: "callStatus", in: ["Connected"] } },
+        { name: "appointmentDate", label: "Appointment date", type: "date", showIf: { field: "callStatus", in: ["Connected"] }, hint: "If the customer gave an appointment: it is saved on this service (same as Services → Appointment)." },
         { name: "nextFollowUpDate", label: "Next follow-up date", type: "date" },
         { name: "callRemarks", label: "Call remarks", type: "textarea", maxLength: 1000 },
       ],

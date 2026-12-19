@@ -224,6 +224,7 @@ export default async function ServiceVehiclePage({ params, searchParams }: { par
                             <small>
                               {formatDate(c.callDate)} by {c.calledBy}
                               {c.assignedCre && <> · CRE {c.assignedCre}</>}
+                              {c.appointmentDate && <> · appointment {formatDate(c.appointmentDate)}</>}
                               {c.nextFollowUpDate && <> · next follow-up {formatDate(c.nextFollowUpDate)}</>}
                             </small>
                           </li>

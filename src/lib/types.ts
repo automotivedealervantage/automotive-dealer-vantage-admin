@@ -333,6 +333,8 @@ export interface ServiceCall extends ScopedRecord {
   callStatus: string;
   customerResponse: string;
   nextFollowUpDate: string;
+  /** appointment given on this call (also saved on the service entry) */
+  appointmentDate?: string;
   callRemarks: string;
   /** CRE of this call (name); assignedCreId is the Employee */
   assignedCre: string;

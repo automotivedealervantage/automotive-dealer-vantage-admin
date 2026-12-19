@@ -176,6 +176,9 @@ export async function addCallAction(vehicleId: string, _prev: ActionState, formD
     const service = services.find((s) => s.id === v.serviceId);
     if (!service) return fail({ serviceId: "Select a service of this vehicle." });
     if (v.nextFollowUpDate && v.nextFollowUpDate < v.callDate) return fail({ nextFollowUpDate: "Next follow-up cannot be before the call date." });
+    const appointmentDate = v.callStatus === "Connected" ? v.appointmentDate ?? "" : "";
+    if (appointmentDate && appointmentDate < v.callDate) return fail({ appointmentDate: "Appointment cannot be before the call date." });
+    if (appointmentDate && service.completedDate) return fail({ appointmentDate: `${serviceLabel(service.serviceNo)} is already done; choose the service the appointment is for.` });
     const cre = await pickEmployee(v.creId, sv.branchId, "CRE", sv.assignedCreId);
     if (cre === "invalid") return fail({ creId: "Choose an active CRE of this branch." });
     // the CRE picked on a call becomes the customer's CRE (default of the next call); none picked = keep the current one
@@ -185,6 +188,8 @@ export async function addCallAction(vehicleId: string, _prev: ActionState, formD
     if (gate.block) return { alertGate: gate.block };
     const call = await gate.commit(() => getStore().transaction(async (tx) => {
       if (creChanged) await tx.update("serviceVehicles", sv.id, callCre);
+      // the appointment given on the call is the service's appointment
+      if (appointmentDate) await tx.update("serviceEntries", service.id, { appointmentDate });
       return tx.create("serviceCalls", {
       dealerId: sv.dealerId,
       branchId: sv.branchId,
@@ -194,14 +199,17 @@ export async function addCallAction(vehicleId: string, _prev: ActionState, formD
       callStatus: v.callStatus,
       customerResponse: v.customerResponse,
       nextFollowUpDate: v.nextFollowUpDate,
+      appointmentDate,
       callRemarks: v.callRemarks,
       ...callCre,
       calledBy: user.username,
       });
     }), (r) => ({ id: r.id, href: `/service-tracker/${sv.id}` }));
     const creNote = creChanged ? `; CRE ${sv.assignedCre || "none"} → ${callCre.assignedCre}` : "";
-    await audit(user, "create", "service call", call.id, `${sv.frameNo} ${serviceLabel(service.serviceNo)}: ${v.callStatus}${v.customerResponse ? ` / ${v.customerResponse}` : ""}${creNote}`, { dealerId: sv.dealerId, branchId: sv.branchId });
-    return { ok: true, message: creChanged ? `Call logged. ${callCre.assignedCre} is now the CRE of this customer.` : "Call logged." };
+    const apptNote = appointmentDate ? `; appointment ${appointmentDate}${service.appointmentDate && service.appointmentDate !== appointmentDate ? ` (was ${service.appointmentDate})` : ""}` : "";
+    await audit(user, "create", "service call", call.id, `${sv.frameNo} ${serviceLabel(service.serviceNo)}: ${v.callStatus}${v.customerResponse ? ` / ${v.customerResponse}` : ""}${apptNote}${creNote}`, { dealerId: sv.dealerId, branchId: sv.branchId });
+    const done = ["Call logged.", appointmentDate ? `Appointment saved on ${serviceLabel(service.serviceNo)}.` : "", creChanged ? `${callCre.assignedCre} is now the CRE of this customer.` : ""];
+    return { ok: true, message: done.filter(Boolean).join(" ") };
   });
 }
 
