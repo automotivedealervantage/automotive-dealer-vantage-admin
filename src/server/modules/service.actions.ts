@@ -27,20 +27,7 @@ function vehicleData(v: FormValues) {
     mobileNumber: v.mobileNumber,
     customerType: v.customerType,
     saleDate: v.saleDate,
-    assignedCre: "",
-    assignedCreId: "",
   };
-}
-
-/**
- * The CRE picked from Employees (designation CRE, same branch). A name typed
- * before CREs came from Employees stays until a CRE is picked.
- */
-async function creFields(pickedId: string, branchId: string, current?: { assignedCre: string; assignedCreId?: string }) {
-  const cre = await pickEmployee(pickedId, branchId, "CRE", current?.assignedCreId);
-  if (cre === "invalid") return "invalid" as const;
-  if (!cre && current?.assignedCre && !current.assignedCreId) return { assignedCre: current.assignedCre, assignedCreId: "" };
-  return { assignedCre: cre ? cre.name : "", assignedCreId: cre?.id ?? "" };
 }
 
 /** Manual entry for vehicles sold before the DMS (RTO update adds new sales automatically). */
@@ -54,15 +41,13 @@ export async function createServiceVehicleAction(_prev: ActionState, formData: F
     if (d.tvsmBillingDate && d.saleDate < d.tvsmBillingDate) return fail({ saleDate: "Sale date cannot be before the TVSM billing date." });
     const { dealer, branch } = await writeScope(user, formData);
     await assertCustomerType(branch.id, d.customerType);
-    const cre = await creFields(parsed.values.assignedCreId, branch.id);
-    if (cre === "invalid") return fail({ assignedCreId: "Choose an active CRE of this branch." });
-    Object.assign(d, cre);
     const existing = await getStore().list("serviceVehicles", { dealerId: dealer.id });
     if (existing.some((x) => normalizeFrame(x.frameNo) === d.frameNo)) return fail({ frameNo: "This frame number is already in Service Tracker." });
     const gate = await alertGate(user, formData, { dealerId: dealer.id, refs: [d], module: "Service Tracker", action: "New Entry" });
     if (gate.block) return { alertGate: gate.block };
     await gate.commit(() => getStore().transaction(async (tx) => {
-      const sv = await tx.create("serviceVehicles", { dealerId: dealer.id, branchId: branch.id, ...d, sourceVehicleId: "" });
+      // the CRE is set from the first follow-up call
+      const sv = await tx.create("serviceVehicles", { dealerId: dealer.id, branchId: branch.id, ...d, assignedCre: "", assignedCreId: "", sourceVehicleId: "" });
       id = sv.id;
       for (let n = 1; n <= 6; n++) await createServiceEntry(tx, sv, n);
       await audit(user, "create", "service vehicle", sv.id, `${d.frameNo} (${d.customerName}) added with services 1-6`, { dealerId: dealer.id, branchId: branch.id }, tx);
@@ -97,9 +82,6 @@ export async function updateServiceVehicleAction(id: string, _prev: ActionState,
       if (existing.some((x) => x.id !== id && normalizeFrame(x.frameNo) === d.frameNo)) return fail({ frameNo: "This frame number is already in Service Tracker." });
     }
     if (d.customerType !== sv.customerType) await assertCustomerType(sv.branchId, d.customerType);
-    const cre = await creFields(parsed.values.assignedCreId, sv.branchId, sv);
-    if (cre === "invalid") return fail({ assignedCreId: "Choose an active CRE of this branch." });
-    Object.assign(d, cre);
     const gate = await alertGate(user, formData, { dealerId: sv.dealerId, refs: [sv, d], module: "Service Tracker", action: "Edit" });
     if (gate.block) return { alertGate: gate.block };
     await gate.commit(() => getStore().transaction(async (tx) => {
@@ -194,9 +176,16 @@ export async function addCallAction(vehicleId: string, _prev: ActionState, formD
     const service = services.find((s) => s.id === v.serviceId);
     if (!service) return fail({ serviceId: "Select a service of this vehicle." });
     if (v.nextFollowUpDate && v.nextFollowUpDate < v.callDate) return fail({ nextFollowUpDate: "Next follow-up cannot be before the call date." });
+    const cre = await pickEmployee(v.creId, sv.branchId, "CRE", sv.assignedCreId);
+    if (cre === "invalid") return fail({ creId: "Choose an active CRE of this branch." });
+    // the CRE picked on a call becomes the customer's CRE (default of the next call); none picked = keep the current one
+    const callCre = cre ? { assignedCre: cre.name, assignedCreId: cre.id } : { assignedCre: sv.assignedCre, assignedCreId: sv.assignedCreId ?? "" };
+    const creChanged = !!cre && cre.id !== sv.assignedCreId;
     const gate = await alertGate(user, formData, { dealerId: sv.dealerId, refs: [sv], module: "Service Tracker call", action: "New Entry" });
     if (gate.block) return { alertGate: gate.block };
-    const call = await gate.commit(() => getStore().create("serviceCalls", {
+    const call = await gate.commit(() => getStore().transaction(async (tx) => {
+      if (creChanged) await tx.update("serviceVehicles", sv.id, callCre);
+      return tx.create("serviceCalls", {
       dealerId: sv.dealerId,
       branchId: sv.branchId,
       serviceId: service.id,
@@ -206,11 +195,13 @@ export async function addCallAction(vehicleId: string, _prev: ActionState, formD
       customerResponse: v.customerResponse,
       nextFollowUpDate: v.nextFollowUpDate,
       callRemarks: v.callRemarks,
-      assignedCre: sv.assignedCre,
+      ...callCre,
       calledBy: user.username,
+      });
     }), (r) => ({ id: r.id, href: `/service-tracker/${sv.id}` }));
-    await audit(user, "create", "service call", call.id, `${sv.frameNo} ${serviceLabel(service.serviceNo)}: ${v.callStatus}${v.customerResponse ? ` / ${v.customerResponse}` : ""}`, { dealerId: sv.dealerId, branchId: sv.branchId });
-    return { ok: true, message: "Call logged." };
+    const creNote = creChanged ? `; CRE ${sv.assignedCre || "none"} → ${callCre.assignedCre}` : "";
+    await audit(user, "create", "service call", call.id, `${sv.frameNo} ${serviceLabel(service.serviceNo)}: ${v.callStatus}${v.customerResponse ? ` / ${v.customerResponse}` : ""}${creNote}`, { dealerId: sv.dealerId, branchId: sv.branchId });
+    return { ok: true, message: creChanged ? `Call logged. ${callCre.assignedCre} is now the CRE of this customer.` : "Call logged." };
   });
 }
 

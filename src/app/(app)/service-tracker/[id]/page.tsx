@@ -203,8 +203,10 @@ export default async function ServiceVehiclePage({ params, searchParams }: { par
                 <div className="grid-2">
                   <Card title="Log a follow-up call">
                     <EntityForm
+                      key={sv.updatedAt} // after a CRE change the next call starts with the new CRE
                       sections={callSections(services)}
-                      defaults={{ callDate: today, serviceId: services.find((s) => !s.completedDate)?.id ?? "" }}
+                      dynamicOptions={{ creId: cres.filter((o) => o.group === sv.branchId) }}
+                      defaults={{ callDate: today, serviceId: services.find((s) => !s.completedDate)?.id ?? "", creId: sv.assignedCreId ?? "" }}
                       action={addCallAction.bind(null, sv.id)}
                       submitLabel="Save call"
                     />
@@ -221,6 +223,7 @@ export default async function ServiceVehiclePage({ params, searchParams }: { par
                             <div>{c.callRemarks}</div>
                             <small>
                               {formatDate(c.callDate)} by {c.calledBy}
+                              {c.assignedCre && <> · CRE {c.assignedCre}</>}
                               {c.nextFollowUpDate && <> · next follow-up {formatDate(c.nextFollowUpDate)}</>}
                             </small>
                           </li>
@@ -240,7 +243,7 @@ export default async function ServiceVehiclePage({ params, searchParams }: { par
                 <Card title="Edit vehicle & customer" description={sv.sourceVehicleId ? "Vehicle and sale date come from the RTO update; change them in Vehicle Master." : undefined}>
                   <EntityForm
                     sections={vehicleSections}
-                    dynamicOptions={{ customerType: customerTypes, assignedCreId: cres }}
+                    dynamicOptions={{ customerType: customerTypes }}
                     defaults={{ ...valuesFrom(vehicleSections, sv), branchId: sv.branchId }}
                     action={updateServiceVehicleAction.bind(null, sv.id)}
                     submitLabel="Save vehicle"

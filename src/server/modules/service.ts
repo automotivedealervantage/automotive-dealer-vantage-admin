@@ -29,7 +29,6 @@ export const serviceVehicleSections: FormSection[] = [
       { name: "mobileNumber", label: "Customer mobile", type: "mobile", required: true },
       { name: "customerType", label: "Customer type", type: "select", dynamic: true, dependsOn: "branchId", required: true },
       { name: "saleDate", label: "Sale date", type: "date", required: true, notFuture: true, hint: "Services 1-6 are scheduled from this date." },
-      { name: "assignedCreId", label: "Assigned CRE", type: "select", dynamic: true, dependsOn: "branchId", hint: "Who calls the customer. From Employees of this branch with designation CRE." },
     ],
   },
 ];
@@ -66,6 +65,7 @@ export function callSections(services: ServiceEntry[]): FormSection[] {
           required: true,
           options: services.map((s) => ({ value: s.id, label: serviceLabel(s.serviceNo) })),
         },
+        { name: "creId", label: "CRE", type: "select", dynamic: true, hint: "From Employees (designation CRE). Filled with this customer's CRE; a change here becomes the customer's CRE." },
         { name: "callDate", label: "Call date", type: "date", required: true, notFuture: true },
         { name: "callStatus", label: "Call status", type: "select", options: CALL_STATUSES, required: true },
         { name: "customerResponse", label: "Customer response", type: "select", options: CUSTOMER_RESPONSES, showIf: { field: "callStatus", in: ["Connected"] }, requiredIf: { field: "callStatus", in: ["Connected"] } },
