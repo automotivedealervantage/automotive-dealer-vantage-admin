@@ -3,8 +3,8 @@ import type { InvoiceAmounts, VehicleBillingProfile, VehicleSale } from "./types
 
 /** The three billing steps of one vehicle sale. */
 export const BILLING_STEPS = [
-  { no: 1, title: "RTO", side: "Customer details", doc: "RTO Invoice" },
-  { no: 2, title: "Finance & Insurance", side: "Finance and insurance details", doc: "Finance & Insurance Invoice" },
+  { no: 1, title: "RTO", side: "Customer details", doc: "Tax Invoice" },
+  { no: 2, title: "Finance & Insurance", side: "Finance and insurance details", doc: "Tax Invoice" },
   { no: 3, title: "Tax Invoice", side: "RTO and insurance details", doc: "Tax Invoice" },
 ] as const;
 

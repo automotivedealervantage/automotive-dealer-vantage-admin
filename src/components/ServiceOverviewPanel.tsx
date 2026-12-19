@@ -80,7 +80,7 @@ export function ServiceOverviewPanel({ data, monthParam, scope }: { data: Servic
     { label: "Today's appointments", value: data.todaysAppointments, icon: "calendar", tone: "green", href: link({ status: "Appointment Booked" }) },
     { label: "Appointment missed", value: data.appointmentsMissed, icon: "calendar", tone: "red", href: link({ status: "Appointment Missed / Service Not Done" }), title: `Appointment date in ${name}, service not done` },
     { label: "Follow-ups due today", value: data.followUpsDueToday, icon: "phone", tone: "orange", href: link({ module: "Follow-up call" }, "/alerts") },
-    { label: "Today's calls", value: data.todaysCalls, icon: "chat", tone: "purple" },
+    { label: "Today's calls", value: data.todaysCalls, icon: "chat", tone: "purple", href: link({ view: "calls" }), title: "Follow-up calls logged today" },
     { label: "Free services due", value: data.freeDue, icon: "tag", tone: "green", title: "1st to 3rd service" },
     { label: "Paid services due", value: data.paidDue, icon: "rupee", tone: "blue", title: "4th service onwards" },
   ];

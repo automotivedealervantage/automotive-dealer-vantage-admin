@@ -300,7 +300,9 @@ export interface ServiceVehicle extends ScopedRecord {
   purchaseType: string;
   purchaseDealerName: string;
   registrationNo?: string;
+  /** CRE name (shown in lists); assignedCreId is the Employee it came from */
   assignedCre: string;
+  assignedCreId?: string;
   sourceVehicleId: string;
 }
 

@@ -11,6 +11,7 @@ import { canAccess } from "@/lib/permissions";
 import { serviceLabel, serviceStatus } from "@/lib/rules";
 import { requireModule } from "@/server/auth/dal";
 import { customerTypeOptions, readSP } from "@/server/common";
+import { employeeOptions } from "@/server/modules/employees";
 import { callSections, serviceVehicleSections } from "@/server/modules/service";
 import { addCallAction, addNextServiceAction, updateServiceVehicleAction } from "@/server/modules/service.actions";
 import { catchUpSchedules } from "@/server/modules/serviceSync";
@@ -27,13 +28,16 @@ export default async function ServiceVehiclePage({ params, searchParams }: { par
   const sp = await readSP(searchParams);
   const store = getStore();
   const sv = ensureVisible(user, await store.get("serviceVehicles", id));
-  const [entries, calls, names, customerTypes, updates] = await Promise.all([
+  const [entries, calls, names, customerTypes, updates, cres] = await Promise.all([
     store.list("serviceEntries", { vehicleId: sv.id }),
     store.list("serviceCalls", { vehicleId: sv.id }),
     nameMaps(),
     customerTypeOptions(user),
     store.list("serviceUpdates", { vehicleId: sv.id }),
+    employeeOptions(user, "CRE"),
   ]);
+  // the saved CRE stays listed even if made inactive since
+  if (sv.assignedCreId && !cres.some((o) => o.value === sv.assignedCreId)) cres.unshift({ value: sv.assignedCreId, label: `${sv.assignedCre} (inactive)`, group: sv.branchId });
   entries.push(...(await catchUpSchedules(user, [sv], () => entries)));
   const history = updates.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
   const today = todayIST();
@@ -236,7 +240,7 @@ export default async function ServiceVehiclePage({ params, searchParams }: { par
                 <Card title="Edit vehicle & customer" description={sv.sourceVehicleId ? "Vehicle and sale date come from the RTO update; change them in Vehicle Master." : undefined}>
                   <EntityForm
                     sections={vehicleSections}
-                    dynamicOptions={{ customerType: customerTypes }}
+                    dynamicOptions={{ customerType: customerTypes, assignedCreId: cres }}
                     defaults={{ ...valuesFrom(vehicleSections, sv), branchId: sv.branchId }}
                     action={updateServiceVehicleAction.bind(null, sv.id)}
                     submitLabel="Save vehicle"

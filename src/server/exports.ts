@@ -14,7 +14,7 @@ import { jobCardColumns, listJobCards } from "./modules/jobCards";
 import { buildInflowReport, inflowDetailColumns, inflowSummaryColumns, inflowSummaryExportRows } from "./modules/serviceInflow";
 import { creditBillColumns, listCreditBills, listMotorChassis, motorChassisColumns } from "./modules/finance";
 import { listOtherClaims, otherClaimColumns } from "./modules/otherClaims";
-import { dueColumns, listDue, listServiceVehicles, vehicleListColumns } from "./modules/service";
+import { callListColumns, dueColumns, listCalls, listDue, listServiceVehicles, vehicleListColumns } from "./modules/service";
 import { listTickets, ticketColumns } from "./modules/support";
 import { listTat, tatColumns } from "./modules/tat";
 import { alertColumns as vehicleAlertColumns, listVehicleAlerts } from "./modules/vehicleAlerts";
@@ -57,6 +57,7 @@ export const EXPORTS: Record<string, ExportDef> = {
   tat: { module: "tat", title: "TAT", columns: tatColumns, rows: async (u, sp) => (await listTat(u, sp)).rows },
   "service-due": { module: "serviceTracker", title: "Service due list", columns: dueColumns, rows: async (u, sp) => (await listDue(u, sp)).rows },
   "service-vehicles": { module: "serviceTracker", title: "Service vehicles", columns: vehicleListColumns, rows: (u, sp) => listServiceVehicles(u, sp) },
+  "service-calls": { module: "serviceTracker", title: "Service Tracker calls", columns: callListColumns, rows: (u, sp) => listCalls(u, sp) },
   "credit-bills": { module: "creditBills", title: "Credit bills", columns: creditBillColumns, rows: async (u, sp) => (await listCreditBills(u, sp)).rows },
   "motor-chassis": { module: "motorChassis", title: "Motor and chassis", columns: motorChassisColumns, rows: async (u, sp) => (await listMotorChassis(u, sp)).rows },
   support: { module: "support", title: "Support tickets", columns: ticketColumns, rows: async (u, sp) => (await listTickets(u, sp)).rows },

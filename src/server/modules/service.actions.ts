@@ -10,6 +10,7 @@ import { assertModule } from "@/server/auth/dal";
 import { audit, changedFields } from "@/server/audit";
 import { assertCustomerType, deleteRecords, fail, getOwned, guarded, parseForm, RuleError, writeScope } from "@/server/common";
 import { getStore } from "@/server/store";
+import { pickEmployee } from "./employees";
 import { callSections, serviceEntrySections, serviceVehicleSections } from "./service";
 import { createServiceEntry, scheduleNextService } from "./serviceSync";
 
@@ -26,8 +27,20 @@ function vehicleData(v: FormValues) {
     mobileNumber: v.mobileNumber,
     customerType: v.customerType,
     saleDate: v.saleDate,
-    assignedCre: v.assignedCre,
+    assignedCre: "",
+    assignedCreId: "",
   };
+}
+
+/**
+ * The CRE picked from Employees (designation CRE, same branch). A name typed
+ * before CREs came from Employees stays until a CRE is picked.
+ */
+async function creFields(pickedId: string, branchId: string, current?: { assignedCre: string; assignedCreId?: string }) {
+  const cre = await pickEmployee(pickedId, branchId, "CRE", current?.assignedCreId);
+  if (cre === "invalid") return "invalid" as const;
+  if (!cre && current?.assignedCre && !current.assignedCreId) return { assignedCre: current.assignedCre, assignedCreId: "" };
+  return { assignedCre: cre ? cre.name : "", assignedCreId: cre?.id ?? "" };
 }
 
 /** Manual entry for vehicles sold before the DMS (RTO update adds new sales automatically). */
@@ -41,6 +54,9 @@ export async function createServiceVehicleAction(_prev: ActionState, formData: F
     if (d.tvsmBillingDate && d.saleDate < d.tvsmBillingDate) return fail({ saleDate: "Sale date cannot be before the TVSM billing date." });
     const { dealer, branch } = await writeScope(user, formData);
     await assertCustomerType(branch.id, d.customerType);
+    const cre = await creFields(parsed.values.assignedCreId, branch.id);
+    if (cre === "invalid") return fail({ assignedCreId: "Choose an active CRE of this branch." });
+    Object.assign(d, cre);
     const existing = await getStore().list("serviceVehicles", { dealerId: dealer.id });
     if (existing.some((x) => normalizeFrame(x.frameNo) === d.frameNo)) return fail({ frameNo: "This frame number is already in Service Tracker." });
     const gate = await alertGate(user, formData, { dealerId: dealer.id, refs: [d], module: "Service Tracker", action: "New Entry" });
@@ -81,6 +97,9 @@ export async function updateServiceVehicleAction(id: string, _prev: ActionState,
       if (existing.some((x) => x.id !== id && normalizeFrame(x.frameNo) === d.frameNo)) return fail({ frameNo: "This frame number is already in Service Tracker." });
     }
     if (d.customerType !== sv.customerType) await assertCustomerType(sv.branchId, d.customerType);
+    const cre = await creFields(parsed.values.assignedCreId, sv.branchId, sv);
+    if (cre === "invalid") return fail({ assignedCreId: "Choose an active CRE of this branch." });
+    Object.assign(d, cre);
     const gate = await alertGate(user, formData, { dealerId: sv.dealerId, refs: [sv, d], module: "Service Tracker", action: "Edit" });
     if (gate.block) return { alertGate: gate.block };
     await gate.commit(() => getStore().transaction(async (tx) => {

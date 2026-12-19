@@ -29,7 +29,7 @@ export const serviceVehicleSections: FormSection[] = [
       { name: "mobileNumber", label: "Customer mobile", type: "mobile", required: true },
       { name: "customerType", label: "Customer type", type: "select", dynamic: true, dependsOn: "branchId", required: true },
       { name: "saleDate", label: "Sale date", type: "date", required: true, notFuture: true, hint: "Services 1-6 are scheduled from this date." },
-      { name: "assignedCre", label: "Assigned CRE", maxLength: 80 },
+      { name: "assignedCreId", label: "Assigned CRE", type: "select", dynamic: true, dependsOn: "branchId", hint: "Who calls the customer. From Employees of this branch with designation CRE." },
     ],
   },
 ];
@@ -222,7 +222,60 @@ export async function listServiceVehicles(user: SessionUser, sp: SP): Promise<Ro
     });
 }
 
-export { SERVICE_STATUSES };
+export const callListColumns: Column[] = [
+  { key: "callDate", label: "Call date", type: "date" },
+  { key: "frameNo", label: "Frame no.", type: "mono", link: true },
+  { key: "customerName", label: "Customer" },
+  { key: "mobileNumber", label: "Mobile" },
+  { key: "service", label: "Service" },
+  { key: "callStatus", label: "Call status", type: "badge" },
+  { key: "customerResponse", label: "Customer response" },
+  { key: "nextFollowUpDate", label: "Next follow-up", type: "date" },
+  { key: "callRemarks", label: "Remarks" },
+  { key: "assignedCre", label: "CRE" },
+  { key: "calledBy", label: "Called by" },
+  { key: "branch", label: "Branch" },
+  { key: "dealer", label: "Dealer", exportOnly: true },
+  { key: "partDesc", label: "Model", exportOnly: true },
+];
+
+/** Follow-up calls logged in Service Tracker; today's calls unless a date range is chosen. */
+export async function listCalls(user: SessionUser, sp: SP): Promise<Row[]> {
+  const today = todayIST();
+  const range = sp.from || sp.to ? sp : { ...sp, from: today, to: today };
+  const { vehicles, entries, calls, names } = await loadServiceData(user, sp);
+  const vehicleById = new Map(vehicles.map((v) => [v.id, v]));
+  const entryById = new Map(entries.map((e) => [e.id, e]));
+  return calls
+    .filter((c) => vehicleById.has(c.vehicleId) && dateFilter(range, c.callDate))
+    .filter((c) => !sp.callStatus || c.callStatus === sp.callStatus)
+    .map((c) => ({ c, v: vehicleById.get(c.vehicleId)! }))
+    .filter(({ c, v }) => matches(sp.q, v.frameNo, v.customerName, v.mobileNumber, c.assignedCre, c.calledBy, c.callRemarks))
+    .sort((a, b) => b.c.callDate.localeCompare(a.c.callDate) || b.c.createdAt.localeCompare(a.c.createdAt))
+    .map(({ c, v }) => {
+      const e = entryById.get(c.serviceId);
+      return {
+        id: c.id,
+        href: `/service-tracker/${v.id}`,
+        callDate: c.callDate,
+        frameNo: v.frameNo,
+        customerName: v.customerName,
+        mobileNumber: v.mobileNumber,
+        partDesc: v.partDesc,
+        service: e ? serviceLabel(e.serviceNo) : "—",
+        callStatus: c.callStatus,
+        customerResponse: c.customerResponse,
+        nextFollowUpDate: c.nextFollowUpDate,
+        callRemarks: c.callRemarks,
+        assignedCre: c.assignedCre || v.assignedCre,
+        calledBy: c.calledBy,
+        branch: names.branch.get(c.branchId) ?? "—",
+        dealer: names.dealer.get(c.dealerId) ?? "—",
+      };
+    });
+}
+
+export { CALL_STATUSES, SERVICE_STATUSES };
 
 // ---------------------------------------------------------------------------
 // Overview panel (Service Tracker page + Dashboard)
