@@ -3672,3 +3672,127 @@ table.table {
   margin-top: 48px;
   text-align: right;
 }
+
+/* ---------- Vendor warranty letter (dealer letterhead, no DMS branding) ---------- */
+@page letter {
+  size: A4 portrait;
+  margin: 14mm 16mm;
+  @bottom-left {
+    content: none;
+  }
+  @bottom-right {
+    content: none;
+  }
+}
+.print-letter {
+  page: letter;
+  max-width: 820px;
+}
+.wl {
+  --wl-blue: #1d1f6e;
+  --wl-red: #d52b1e;
+  background: #fff;
+  color: #111;
+  font-size: 13px;
+  line-height: 1.55;
+}
+.wl p {
+  margin: 0 0 10px;
+}
+.wl-head {
+  display: flex;
+  justify-content: flex-end;
+  padding-bottom: 10px;
+  border-bottom: 3px solid var(--wl-blue);
+  box-shadow: 0 2px 0 var(--wl-red);
+  margin-bottom: 16px;
+}
+.wl-dealer {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  text-align: right;
+  max-width: 340px;
+  font-size: 12px;
+  line-height: 1.45;
+}
+.wl-logo {
+  width: 190px;
+  height: auto;
+  margin-bottom: 8px;
+}
+.wl-dealer b {
+  color: var(--wl-blue);
+  font-size: 14px;
+}
+.wl-meta {
+  display: flex;
+  justify-content: space-between;
+  margin-bottom: 12px;
+}
+.wl-to {
+  margin-bottom: 12px;
+}
+.wl-pre {
+  white-space: pre-line;
+}
+.wl-subject b {
+  color: var(--wl-red);
+}
+.wl-table {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 4px 0 14px;
+}
+.wl-table th {
+  background: var(--wl-blue);
+  color: #fff;
+  text-align: left;
+  padding: 6px 10px;
+}
+.wl-table td {
+  border: 1px solid #b9bfd6;
+  padding: 6px 10px;
+}
+.wl-table td:first-child {
+  width: 34%;
+  font-weight: 600;
+  color: var(--wl-blue);
+}
+.wl-sign {
+  margin-top: 56px;
+}
+.wl-paper {
+  max-width: 820px;
+  margin: 0 auto;
+  padding: 32px 36px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: #fff;
+  box-shadow: var(--shadow-sm);
+}
+.wl-types {
+  display: flex;
+  gap: 18px;
+  flex-wrap: wrap;
+  padding-top: 6px;
+}
+.wl-search {
+  display: flex;
+  gap: 8px;
+  align-items: flex-end;
+  flex-wrap: wrap;
+  margin-bottom: 12px;
+}
+.wl-search .field {
+  flex: 1 1 280px;
+}
+@media print {
+  .wl {
+    font-size: 11pt;
+  }
+  .wl-table th {
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+}

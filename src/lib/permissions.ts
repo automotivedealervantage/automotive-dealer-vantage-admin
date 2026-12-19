@@ -268,6 +268,7 @@ export const NAV: NavGroup[] = [
       { href: "/claims/fsc", label: "FSC Claim", module: "fsc", icon: "ticket" },
       { href: "/other-claims", label: "Other Claim", module: "otherClaims", icon: "file" },
       { href: "/accident-claims", label: "Accident Claim", module: "accident", icon: "alert" },
+      { href: "/warranty-letters", label: "Warranty Letters", module: "warranty", icon: "mail" },
     ],
   },
   {
@@ -398,6 +399,8 @@ const AUDIT_ENTITY_MODULES: Record<string, ModuleKey[]> = {
   "vehicle billing": ["vehicles"],
   "vehicle billing master": ["vehicles"],
   "warranty claim": ["warranty"],
+  "warranty letter": ["warranty"],
+  "warranty letter recipient": ["warranty"],
   "fsc claim": ["fsc"],
   claim: ["warranty", "fsc"],
   "other claim": ["otherClaims"],

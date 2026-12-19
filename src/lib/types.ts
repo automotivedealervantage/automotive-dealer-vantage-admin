@@ -1057,6 +1057,8 @@ export interface AppSetting extends BaseRecord {
   complaintGroups?: ComplaintGroup[];
   /** last complaint number of a year (id "complaintSeries_<year>") */
   lastComplaintSerial?: number;
+  /** last vendor warranty letter number (id "warrantyLetterSeries_<dealerId>_<TYRE|AUX>_<fy>") */
+  lastWarrantyLetterSerial?: number;
   updatedBy?: string;
 }
 
@@ -1372,6 +1374,41 @@ export interface ComplaintNumber extends BaseRecord {
   complaintId: string;
 }
 
+/** Vendor / recipient of warranty letters (dealer-level, branchId ""). */
+export interface WarrantyRecipient extends ScopedRecord {
+  name: string;
+  address: string;
+  active: boolean;
+}
+
+export type WarrantyLetterType = "Tyre" | "Aux Battery";
+
+/**
+ * A vendor warranty letter: a snapshot of everything printed, so an old letter
+ * prints the same after the masters change. No PDF is stored.
+ */
+export interface WarrantyLetter extends ScopedRecord {
+  letterNo: string;
+  letterDate: string;
+  fy: string;
+  type: WarrantyLetterType;
+  subject: string;
+  recipientId: string;
+  recipientName: string;
+  recipientAddress: string;
+  /** dealer details printed under the logo */
+  sender: { name: string; address: string; phone: string; gstin: string; email: string };
+  customerName: string;
+  mobile: string;
+  registrationNo: string;
+  frameNo: string;
+  model: string;
+  /** where the vehicle details came from */
+  vehicleSource: "Vehicle Master" | "Service Tracker" | "Manual";
+  createdBy: string;
+  templateVersion: number;
+}
+
 export interface CollectionMap {
   dealers: Dealer;
   branches: Branch;
@@ -1416,6 +1453,8 @@ export interface CollectionMap {
   complaintNumbers: ComplaintNumber;
   billingMasters: BillingMaster;
   vehicleSales: VehicleSale;
+  warrantyRecipients: WarrantyRecipient;
+  warrantyLetters: WarrantyLetter;
 }
 
 export type CollectionName = keyof CollectionMap;

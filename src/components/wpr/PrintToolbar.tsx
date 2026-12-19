@@ -3,12 +3,13 @@
 import Link from "@/components/AppLink";
 import { useEffect } from "react";
 
-/** Opens the browser's print dialog once (Save as PDF). Hidden when printing. */
-export function PrintToolbar({ backHref, backLabel = "Back to report", paper = "Paper A4, landscape." }: { backHref: string; backLabel?: string; paper?: string }) {
+/** Opens the browser's print dialog once (Save as PDF) unless `auto` is false. Hidden when printing. */
+export function PrintToolbar({ backHref, backLabel = "Back to report", paper = "Paper A4, landscape.", auto = true }: { backHref: string; backLabel?: string; paper?: string; auto?: boolean }) {
   useEffect(() => {
+    if (!auto) return;
     const t = window.setTimeout(() => window.print(), 600);
     return () => window.clearTimeout(t);
-  }, []);
+  }, [auto]);
   return (
     <div className="print-toolbar">
       <Link href={backHref} className="btn btn-ghost">
