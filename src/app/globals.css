@@ -3674,9 +3674,10 @@ table.table {
 }
 
 /* ---------- Vendor warranty letter (dealer letterhead, no DMS branding) ---------- */
+/* margin 0 + padding on the sheet: the same white margins whatever the browser's margin setting */
 @page letter {
   size: A4 portrait;
-  margin: 14mm 16mm;
+  margin: 0;
   @bottom-left {
     content: none;
   }
@@ -3691,6 +3692,10 @@ table.table {
 .wl {
   --wl-blue: #1d1f6e;
   --wl-red: #d52b1e;
+  padding: 40px 48px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  box-shadow: var(--shadow-sm);
   background: #fff;
   color: #111;
   font-size: 13px;
@@ -3704,8 +3709,18 @@ table.table {
   justify-content: flex-end;
   padding-bottom: 10px;
   border-bottom: 3px solid var(--wl-blue);
-  box-shadow: 0 2px 0 var(--wl-red);
   margin-bottom: 16px;
+  position: relative;
+}
+/* red rule under the blue one (a box-shadow leaves hairlines at the sides in PDFs) */
+.wl-head::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -5px;
+  height: 2px;
+  background: var(--wl-red);
 }
 .wl-dealer {
   display: flex;
@@ -3765,11 +3780,6 @@ table.table {
 .wl-paper {
   max-width: 820px;
   margin: 0 auto;
-  padding: 32px 36px;
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  background: #fff;
-  box-shadow: var(--shadow-sm);
 }
 .wl-types {
   display: flex;
@@ -3799,6 +3809,10 @@ table.table {
   }
   .wl {
     font-size: 11pt;
+    padding: 14mm 16mm;
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
   }
   .wl-table th {
     -webkit-print-color-adjust: exact;
