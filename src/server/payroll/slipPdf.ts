@@ -6,7 +6,7 @@ import type { SalarySlip } from "@/lib/types";
 
 /** Standard PDF fonts cannot print the rupee sign; "Rs." is used instead. */
 const rs = (n: number) => `Rs. ${n.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
-const plain = (s: string) => s.replace(/[^\x20-\x7E]/g, (c) => (c === "–" || c === "—" ? "-" : c === "₹" ? "Rs." : c === "·" ? "-" : "")).trim();
+export const plain = (s: string) => s.replace(/[^\x20-\x7E]/g, (c) => (c === "–" || c === "—" ? "-" : c === "₹" ? "Rs." : c === "·" ? "-" : "")).trim();
 
 const NAVY = rgb(0.055, 0.118, 0.2);
 const INK = rgb(0.09, 0.13, 0.18);
@@ -122,7 +122,7 @@ export async function salarySlipPdf(slip: SalarySlip): Promise<Uint8Array> {
   return doc.save();
 }
 
-function wrap(s: string, font: PDFFont, size: number, width: number): string[] {
+export function wrap(s: string, font: PDFFont, size: number, width: number): string[] {
   const words = s.split(" ");
   const lines: string[] = [];
   let line = "";

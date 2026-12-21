@@ -2,7 +2,7 @@ import "server-only";
 import { isValidDate, todayIST, yearsAndDays } from "@/lib/dates";
 import type { FormSection } from "@/lib/forms";
 import type { SessionUser } from "@/lib/permissions";
-import { CALL_STATUSES, CUSTOMER_RESPONSES, SERVICE_PAYMENT_STATUSES, SERVICE_STATUSES, serviceLabel, serviceStatus } from "@/lib/rules";
+import { CALL_STATUSES, CUSTOMER_RESPONSES, FOLLOW_UP_MODES, SERVICE_PAYMENT_STATUSES, SERVICE_STATUSES, serviceLabel, serviceStatus } from "@/lib/rules";
 import type { Column, Row, Stat } from "@/lib/table";
 import type { ServiceCall, ServiceEntry } from "@/lib/types";
 import { dateFilter, loadScoped, matches, type SP } from "@/server/common";
@@ -43,6 +43,7 @@ export const serviceEntrySections: FormSection[] = [
     fields: [
       { name: "completedDate", label: "Service completed date", type: "date", notFuture: true },
       { name: "serviceInvoiceNo", label: "Service invoice / job card no.", uppercase: true, maxLength: 40 },
+      { name: "serviceKm", label: "Odometer reading (KM)", type: "number", max: 999999, hint: "Leave blank if not known." },
       { name: "serviceCenter", label: "Service center", maxLength: 120 },
       { name: "advisorName", label: "Service advisor", maxLength: 80 },
       { name: "billAmount", label: "Bill amount (₹)", type: "money" },
@@ -66,7 +67,11 @@ export function callSections(services: ServiceEntry[]): FormSection[] {
           options: services.map((s) => ({ value: s.id, label: serviceLabel(s.serviceNo) })),
         },
         { name: "creId", label: "CRE", type: "select", dynamic: true, hint: "From Employees (designation CRE). Filled with this customer's CRE; a change here becomes the customer's CRE." },
+        { name: "mode", label: "Follow-up mode", type: "select", options: FOLLOW_UP_MODES, required: true },
         { name: "callDate", label: "Call date", type: "date", required: true, notFuture: true },
+        { name: "callTime", label: "Call time", type: "time", hint: "Empty = the time it is saved." },
+        { name: "contactPerson", label: "Contact person", maxLength: 120 },
+        { name: "contactMobile", label: "Contacted mobile number", type: "mobile" },
         { name: "callStatus", label: "Call status", type: "select", options: CALL_STATUSES, required: true },
         { name: "customerResponse", label: "Customer response", type: "select", options: CUSTOMER_RESPONSES, showIf: { field: "callStatus", in: ["Connected"] }, requiredIf: { field: "callStatus", in: ["Connected"] } },
         { name: "appointmentDate", label: "Appointment date", type: "date", showIf: { field: "callStatus", in: ["Connected"] }, hint: "If the customer gave an appointment: it is saved on this service (same as Services → Appointment)." },
@@ -229,6 +234,7 @@ export const callListColumns: Column[] = [
   { key: "customerName", label: "Customer" },
   { key: "mobileNumber", label: "Mobile" },
   { key: "service", label: "Service" },
+  { key: "mode", label: "Mode" },
   { key: "callStatus", label: "Call status", type: "badge" },
   { key: "customerResponse", label: "Customer response" },
   { key: "appointmentDate", label: "Appointment", type: "date" },
@@ -265,6 +271,7 @@ export async function listCalls(user: SessionUser, sp: SP): Promise<Row[]> {
         mobileNumber: v.mobileNumber,
         partDesc: v.partDesc,
         service: e ? serviceLabel(e.serviceNo) : "—",
+        mode: c.mode || "Call",
         callStatus: c.callStatus,
         customerResponse: c.customerResponse,
         // the service's current appointment, also when it was booked or moved outside this call

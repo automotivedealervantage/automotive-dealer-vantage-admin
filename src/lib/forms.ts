@@ -14,6 +14,7 @@ export type FieldType =
   | "money"
   | "date"
   | "datetime"
+  | "time"
   | "select"
   | "textarea"
   | "mobile"
@@ -147,6 +148,9 @@ export function validateForm(sections: FormSection[], formData: FormData, opts: 
       case "datetime":
         if (!isValidDateTime(v.slice(0, 16))) fieldErrors[f.name] = `${f.label} must be a valid date and time.`;
         else values[f.name] = v.slice(0, 16);
+        break;
+      case "time":
+        if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(v)) fieldErrors[f.name] = `${f.label} must be a valid time.`;
         break;
       case "mobile":
         if (!isMobile(v)) fieldErrors[f.name] = `${f.label} must be a valid 10-digit mobile number.`;

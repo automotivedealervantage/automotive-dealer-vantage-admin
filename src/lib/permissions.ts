@@ -273,6 +273,7 @@ export const NAV: NavGroup[] = [
       { href: "/courier-dockets", label: "Courier Docket Tracking", module: "courierDockets", icon: "send" },
       { href: "/accident-claims", label: "Accident Claim", module: "accident", icon: "alert" },
       { href: "/warranty-letters", label: "Warranty Letters", module: "warranty", icon: "mail" },
+      { href: "/warranty-rejections", label: "Warranty Rejection", module: "warranty", icon: "alert" },
     ],
   },
   {

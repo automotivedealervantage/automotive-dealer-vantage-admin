@@ -357,6 +357,8 @@ export interface ServiceEntry extends ScopedRecord {
   serviceCenter: string;
   advisorName: string;
   remarks: string;
+  /** odometer reading at the service (entered by hand; job cards do not have it) */
+  serviceKm?: number;
   /** job card that completed this service automatically (idempotency key) */
   completedByJobCardId?: string;
   /** how the completion was recorded */
@@ -373,6 +375,11 @@ export interface ServiceCall extends ScopedRecord {
   /** appointment given on this call (also saved on the service entry) */
   appointmentDate?: string;
   callRemarks: string;
+  /** follow-up register (absent on calls saved before this register) */
+  callTime?: string;
+  mode?: string;
+  contactPerson?: string;
+  contactMobile?: string;
   /** CRE of this call (name); assignedCreId is the Employee */
   assignedCre: string;
   assignedCreId?: string;
@@ -1108,6 +1115,10 @@ export interface AppSetting extends BaseRecord {
   lastComplaintSerial?: number;
   /** last vendor warranty letter number (id "warrantyLetterSeries_<dealerId>_<TYRE|AUX>_<fy>") */
   lastWarrantyLetterSerial?: number;
+  /** contact and policy of the vehicle warranty rejection notices (id "warrantyRejection_<dealerId>") */
+  warrantyRejection?: RejectionConfig;
+  /** last rejection notice number (id "warrantyRejectionSeries_<dealerId>_<fy>") */
+  lastRejectionSerial?: number;
   updatedBy?: string;
 }
 
@@ -1458,6 +1469,67 @@ export interface WarrantyLetter extends ScopedRecord {
   templateVersion: number;
 }
 
+export interface RejectionConfig {
+  contactName: string;
+  contactMobile: string;
+  /** days after the due window before a service counts as overdue */
+  graceDays: number;
+  /** due km of service 1, 2, 3... separated by commas ("" = not used) */
+  dueKm: string;
+  decisionText: string;
+  /** who confirmed that the policy and wording follow the manufacturer's terms; empty = notices cannot be issued */
+  approvedBy: string;
+  approvedAt: string;
+}
+
+/** One scheduled service as printed on a rejection notice. 0 / "" = not recorded. */
+export interface RejectionService {
+  serviceId: string;
+  service: string;
+  dueDate: string;
+  dueKm: number;
+  actualDate: string;
+  actualKm: number;
+  delayDays: number;
+  status: "Completed" | "Overdue" | "Due" | "Upcoming" | "Record Not Available";
+  followUps: number;
+}
+
+/** Vehicle Warranty Rejection Notice: a snapshot of everything printed. "Draft" is only a preview, never saved. */
+export interface RejectionLetter extends ScopedRecord {
+  letterNo: string;
+  letterDate: string;
+  fy: string;
+  status: "Draft" | "Issued" | "Replaced" | "Cancelled";
+  /** Service Tracker vehicle */
+  vehicleId: string;
+  sender: WarrantyLetter["sender"];
+  customerName: string;
+  mobile: string;
+  address: string;
+  registrationNo: string;
+  frameNo: string;
+  engineNo: string;
+  model: string;
+  saleDate: string;
+  contactName: string;
+  contactMobile: string;
+  decisionText: string;
+  graceDays: number;
+  policyApprovedBy: string;
+  policyApprovedAt: string;
+  overdueCount: number;
+  services: RejectionService[];
+  createdBy: string;
+  templateVersion: number;
+  reissueOf?: string;
+  reissueReason?: string;
+  /** cancelled or replaced */
+  closedBy?: string;
+  closedAt?: string;
+  closedReason?: string;
+}
+
 export interface CollectionMap {
   dealers: Dealer;
   branches: Branch;
@@ -1504,6 +1576,7 @@ export interface CollectionMap {
   vehicleSales: VehicleSale;
   warrantyRecipients: WarrantyRecipient;
   warrantyLetters: WarrantyLetter;
+  rejectionLetters: RejectionLetter;
   couriers: Courier;
 }
 

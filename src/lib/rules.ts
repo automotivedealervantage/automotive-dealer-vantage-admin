@@ -84,6 +84,7 @@ export const TICKET_PRIORITIES = ["Low", "Medium", "High", "Critical"] as const;
 export const TICKET_STATUSES = ["Open", "In Progress", "Resolved", "Closed"] as const;
 
 export const CALL_STATUSES = ["Connected", "Not Connected", "Busy", "Switched Off", "Wrong Number"] as const;
+export const FOLLOW_UP_MODES = ["Call", "SMS", "WhatsApp", "Email", "Visit", "Other"] as const;
 export const CUSTOMER_RESPONSES = [
   "Interested",
   "Will Visit",

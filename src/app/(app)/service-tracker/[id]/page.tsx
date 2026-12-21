@@ -206,7 +206,7 @@ export default async function ServiceVehiclePage({ params, searchParams }: { par
                       key={sv.updatedAt} // after a CRE change the next call starts with the new CRE
                       sections={callSections(services)}
                       dynamicOptions={{ creId: cres.filter((o) => o.group === sv.branchId) }}
-                      defaults={{ callDate: today, serviceId: services.find((s) => !s.completedDate)?.id ?? "", creId: sv.assignedCreId ?? "" }}
+                      defaults={{ callDate: today, mode: "Call", contactPerson: sv.customerName, contactMobile: sv.mobileNumber, serviceId: services.find((s) => !s.completedDate)?.id ?? "", creId: sv.assignedCreId ?? "" }}
                       action={addCallAction.bind(null, sv.id)}
                       submitLabel="Save call"
                     />
@@ -222,7 +222,9 @@ export default async function ServiceVehiclePage({ params, searchParams }: { par
                             {c.customerResponse && <> · {c.customerResponse}</>}
                             <div>{c.callRemarks}</div>
                             <small>
-                              {formatDate(c.callDate)} by {c.calledBy}
+                              {c.mode && `${c.mode} · `}
+                              {formatDate(c.callDate)}
+                              {c.callTime && `, ${c.callTime}`} by {c.calledBy}
                               {c.assignedCre && <> · CRE {c.assignedCre}</>}
                               {c.appointmentDate && <> · appointment {formatDate(c.appointmentDate)}</>}
                               {c.nextFollowUpDate && <> · next follow-up {formatDate(c.nextFollowUpDate)}</>}

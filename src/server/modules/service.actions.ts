@@ -2,6 +2,7 @@
 
 import { redirect } from "next/navigation";
 import type { ActionState } from "@/lib/action-state";
+import { nowISTLocal } from "@/lib/dates";
 import { normalizeFrame } from "@/lib/format";
 import { num, type FormValues } from "@/lib/forms";
 import { LAST_SERVICE, serviceDueDates, serviceLabel } from "@/lib/rules";
@@ -123,6 +124,7 @@ export async function updateServiceEntryAction(entryId: string, _prev: ActionSta
       serviceCenter: v.serviceCenter,
       advisorName: v.advisorName,
       billAmount: num(v.billAmount),
+      serviceKm: num(v.serviceKm),
       paymentStatus: v.paymentStatus,
       remarks: v.remarks,
     };
@@ -196,6 +198,10 @@ export async function addCallAction(vehicleId: string, _prev: ActionState, formD
       serviceId: service.id,
       vehicleId: sv.id,
       callDate: v.callDate,
+      callTime: v.callTime || nowISTLocal().slice(11, 16),
+      mode: v.mode,
+      contactPerson: v.contactPerson,
+      contactMobile: v.contactMobile,
       callStatus: v.callStatus,
       customerResponse: v.customerResponse,
       nextFollowUpDate: v.nextFollowUpDate,

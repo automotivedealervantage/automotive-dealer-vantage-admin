@@ -36,6 +36,8 @@ const nextConfig: NextConfig = {
   // Dev only: also allow http://127.0.0.1:3001 (when another app holds localhost:3001).
   allowedDevOrigins: ["127.0.0.1"],
   reactStrictMode: true,
+  // the letter PDFs read the logo from disk
+  outputFileTracingIncludes: { "/api/warranty-rejections/[kind]": ["./public/brand/tvs-logo.png"] },
   serverExternalPackages: ["exceljs", "bcryptjs", "pdf-lib"],
   experimental: {
     serverActions: {
