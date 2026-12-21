@@ -56,7 +56,7 @@ export async function ownedComplaint(user: SessionUser, id: string, tx: DataStor
   return c;
 }
 
-async function visibleComplaints(user: SessionUser, sp: SP): Promise<Complaint[]> {
+export async function visibleComplaints(user: SessionUser, sp: SP): Promise<Complaint[]> {
   return (await loadScoped(user, "complaints", sp)).rows.filter((c) => canSeeComplaint(user, c));
 }
 

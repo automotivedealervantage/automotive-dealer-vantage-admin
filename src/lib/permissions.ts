@@ -9,7 +9,7 @@
  *      SALES   -> Dashboard, Vehicle Master group, Other Claims (Sales dept
  *                 only), Other Claim report, Support, Alerts, Email follow-up
  *      SERVICE -> everything except the Vehicle Master group and admin setup
- *      ADMIN   -> Sales + Service modules (no admin setup)
+ *      ADMIN   -> Sales + Service modules + Smart Management (no admin setup)
  *
  * Employee attendance & salary (ADMIN department, the dealer's / branch's
  * management login):
@@ -94,6 +94,7 @@ export type ModuleKey =
   | "payroll"
   | "attendanceSettings"
   | "attendanceQr"
+  | "smartManagement"
   | "adminSetup"
   | "auditLog";
 
@@ -134,7 +135,7 @@ const SERVICE_MODULES: ModuleKey[] = [
   "reportOtherClaims",
 ];
 
-const ADMIN_MODULES: ModuleKey[] = Array.from(new Set<ModuleKey>([...SALES_MODULES, ...SERVICE_MODULES]));
+const ADMIN_MODULES: ModuleKey[] = Array.from(new Set<ModuleKey>([...SALES_MODULES, ...SERVICE_MODULES, "smartManagement"]));
 
 const MANAGER_MODULES: ModuleKey[] = ["dashboard", "employees", "attendance", "attendanceManage", "attendanceQr"];
 
@@ -219,6 +220,8 @@ export interface NavItem {
   label: string;
   module: ModuleKey;
   icon: string;
+  /** useless for one branch */
+  notBranch?: boolean;
 }
 
 /** Category colour in the Quick Menu (TVS-style tiles); see .menu-cat-* in globals.css. */
@@ -244,6 +247,17 @@ export const NAV: NavGroup[] = [
       { href: "/alerts", label: "Follow-up & Alerts", module: "alerts", icon: "bell" },
       { href: "/vehicle-alerts", label: "Customer Vehicle Alerts", module: "vehicleAlerts", icon: "alert" },
       { href: "/complaints", label: "Customer Complaints", module: "complaints", icon: "chat" },
+    ],
+  },
+  {
+    title: "Smart Management",
+    short: "Smart",
+    icon: "chart",
+    tone: "green",
+    items: [
+      { href: "/smart", label: "Owner Dashboard", module: "smartManagement", icon: "dashboard" },
+      { href: "/smart/compare", label: "Branch Comparison", module: "smartManagement", icon: "swap", notBranch: true },
+      { href: "/smart/reports", label: "MIS Reports", module: "smartManagement", icon: "list" },
     ],
   },
   {
@@ -393,7 +407,7 @@ const MANAGER_NAV: NavGroup[] = [
 ];
 
 export function navFor(user: SessionUser): NavGroup[] {
-  return (user.department === "EMPLOYEE_MANAGER" ? MANAGER_NAV : NAV).map((g) => ({ ...g, items: g.items.filter((i) => canAccess(user, i.module)) })).filter((g) => g.items.length > 0);
+  return (user.department === "EMPLOYEE_MANAGER" ? MANAGER_NAV : NAV).map((g) => ({ ...g, items: g.items.filter((i) => canAccess(user, i.module) && !(i.notBranch && user.role === "BRANCH")) })).filter((g) => g.items.length > 0);
 }
 
 /** Module(s) an audit entry belongs to, so activity feeds never leak another department's work. */

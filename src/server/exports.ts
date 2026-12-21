@@ -3,6 +3,7 @@ import { todayIST } from "@/lib/dates";
 import type { ModuleKey, SessionUser } from "@/lib/permissions";
 import type { Column, Row } from "@/lib/table";
 import type { SP } from "./common";
+import { kpiColumns, kpiRecords, reportInfo, reportRows, SMART_REPORTS } from "./smart/reports";
 import { listAccidents, accidentColumns } from "./modules/accident";
 import { auditColumns, branchColumns, dealerColumns, listAudit, listBranches, listDealers } from "./modules/admin";
 import { alertColumns, listAlerts } from "./modules/alerts";
@@ -28,8 +29,10 @@ export interface ExportDef {
   module: ModuleKey;
   title: string;
   /** fixed columns, or per user (e.g. salary only for payroll users) */
-  columns: Column[] | ((user: SessionUser) => Column[]);
+  columns: Column[] | ((user: SessionUser, sp: SP) => Column[]);
   rows: (user: SessionUser, sp: SP) => Promise<Row[]>;
+  /** period, scope and who made it, on a second sheet */
+  info?: (user: SessionUser, sp: SP) => Promise<[string, string][]>;
 }
 
 /** Every Excel export. Each uses the same list function (scope + filters) as its screen. */
@@ -73,5 +76,7 @@ export const EXPORTS: Record<string, ExportDef> = {
   "complaint-employees": { module: "complaints", title: "Employee rating report", columns: complaintEmployeeColumns, rows: async (u, sp) => (await complaintReport(u, sp)).employees },
   "complaint-ratings": { module: "complaints", title: "Customer ratings", columns: complaintRatingColumns, rows: async (u, sp) => (await complaintReport(u, sp)).rated },
   "email-logs": { module: "emailFollowups", title: "Follow-up emails", columns: emailLogColumns, rows: (u, sp) => listEmailLogs(u, sp) },
+  ...Object.fromEntries(SMART_REPORTS.map((r): [string, ExportDef] => [`smart-${r.key}`, { module: "smartManagement", title: r.title, columns: r.columns, rows: (u, sp) => reportRows(u, r.key, sp), info: reportInfo }])),
+  "smart-kpi": { module: "smartManagement", title: "KPI records", columns: (u, sp) => kpiColumns(u, sp.kpi), rows: async (u, sp) => (await kpiRecords(u, sp.kpi ?? "", sp))?.rows ?? [], info: reportInfo },
   psf: { module: "psf", title: "PSF NPS", columns: psfColumns, rows: async (u, sp) => (await listPsf(u, sp)).rows },
 };

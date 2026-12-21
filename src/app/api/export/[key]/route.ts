@@ -46,7 +46,7 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
     if (v.length <= 200) sp[k] = v.trim();
   });
   const rows = (await def.rows(user, sp)).slice(0, MAX_ROWS);
-  const columns = (typeof def.columns === "function" ? def.columns(user) : def.columns).filter((c) => !c.screenOnly);
+  const columns = (typeof def.columns === "function" ? def.columns(user, sp) : def.columns).filter((c) => !c.screenOnly);
 
   const wb = new ExcelJS.Workbook();
   wb.creator = "ADV DMS";
@@ -98,6 +98,12 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
       cell.alignment = { horizontal: "center", vertical: "middle", wrapText: !!columns[col - 1]?.wrap };
     });
   });
+
+  if (def.info) {
+    const sheet = wb.addWorksheet("Report info");
+    sheet.columns = [{ width: 22 }, { width: 60 }];
+    sheet.addRows(await def.info(user, sp));
+  }
 
   const buffer = await wb.xlsx.writeBuffer();
   await audit(user, "export", def.title, key, `Exported ${rows.length} row(s) of ${def.title}`);
