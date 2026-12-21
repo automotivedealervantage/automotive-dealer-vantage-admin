@@ -1,4 +1,5 @@
 import "server-only";
+import { COURIER_REMARKS_FIELD, DESTINATION_FIELD, REASON_FIELD } from "@/lib/courier";
 import { todayIST } from "@/lib/dates";
 import { moneyShort } from "@/lib/format";
 import type { FormSection } from "@/lib/forms";
@@ -24,7 +25,7 @@ export function allowedDepartments(user: SessionUser): string[] {
   return only ? [only] : [...CLAIM_DEPARTMENTS];
 }
 
-export function otherClaimSections(user: SessionUser): FormSection[] {
+export function otherClaimSections(user: SessionUser, delivered = false): FormSection[] {
   const depts = allowedDepartments(user);
   return [
     {
@@ -45,10 +46,13 @@ export function otherClaimSections(user: SessionUser): FormSection[] {
         { name: "claimValue", label: "Claim value (₹)", type: "money", required: true, min: 0.01 },
         { name: "claimSent", label: "Claim sent to company", type: "select", options: ["No", "Yes"], required: true },
         { name: "claimSentDate", label: "Claim sent date", type: "date", notFuture: true, showIf: SENT, requiredIf: SENT },
-        { name: "courierName", label: "Courier company", maxLength: 80, showIf: SENT, requiredIf: SENT },
-        { name: "lrNo", label: "LR no.", uppercase: true, maxLength: 40, showIf: SENT, requiredIf: SENT },
-        { name: "lrDate", label: "LR date", type: "date", notFuture: true, showIf: SENT },
+        { name: "courierName", label: "Courier company", maxLength: 80, suggest: true, showIf: SENT, requiredIf: SENT },
+        { name: "lrNo", label: "Docket / LR no.", uppercase: true, maxLength: 40, showIf: SENT, requiredIf: SENT },
+        { name: "lrDate", label: "Dispatch / LR date", type: "date", notFuture: true, showIf: SENT, hint: "The docket then shows in Courier Docket Tracking." },
+        { ...DESTINATION_FIELD, showIf: SENT },
+        { ...COURIER_REMARKS_FIELD, showIf: SENT },
         { name: "deliveryDate", label: "Delivery date", type: "date", notFuture: true, showIf: SENT, hint: "When the papers reached the company." },
+        ...(delivered ? [REASON_FIELD] : []),
       ],
     },
     {

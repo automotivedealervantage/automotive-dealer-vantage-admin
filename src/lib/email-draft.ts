@@ -8,6 +8,9 @@ export interface DraftEdit {
   subject: string;
   intro: string;
   closing: string;
+  /** courier dockets: kept with the email, not part of it */
+  nextFollowUpDate: string;
+  followUpNote: string;
 }
 
 export interface EmailDraft extends DraftEdit {

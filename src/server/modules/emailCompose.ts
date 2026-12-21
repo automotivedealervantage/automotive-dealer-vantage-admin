@@ -8,6 +8,7 @@ import { todayIST } from "@/lib/dates";
 import type { Dealer, EmailSection, EmailSettings, MailSender } from "@/lib/types";
 import { RuleError } from "@/server/common";
 import { getStore } from "@/server/store";
+import { couriers, findCourier, followUpDateError, plainCourier } from "./courierDockets";
 import { emailClosing, emailIntro, emailTotals, signatureNames, withoutRepeatedLines } from "./email";
 import { buildSection, EMAIL_MODULE, EMAIL_MODULE_DEFS, isEmailModule, loadEmailRecords, type EmailModuleKey, type EmailRecord } from "./emailModules";
 
@@ -118,6 +119,15 @@ export function defaultTexts(dealer: Dealer, modules: EmailModuleKey[], records:
       })(),
     };
   }
+  if (modules.length === 1 && modules[0] === "courier") {
+    const courier = records[0]?.courier || "Courier";
+    const one = records.length === 1;
+    return {
+      subject: `Delivery Status Follow-up - ${courier} - ${one ? `Docket ${records[0].reference}` : `${records.length} dockets`}`,
+      intro: `Dear Sir / Madam,\n\nThe docket${one ? "" : "s"} below, sent by ${dealer.name} through ${courier}, ${one ? "is" : "are"} not delivered yet as per our records.`,
+      closing: `Kindly share the latest delivery status and the expected delivery date.\n\nThanks & Regards,\n${signatureNames(senderName, dealer.name).join("\n")}`,
+    };
+  }
   return {
     subject: `Follow-up: ${listLabel(modules.map((m) => EMAIL_MODULE[m].label))} - ${dealer.name}`,
     intro: `Dear Sir / Madam,\n\nPlease find below the selected follow-up details from ${dealer.name}.`,
@@ -158,10 +168,20 @@ export async function composeEmails(user: SessionUser, input: ComposeInput): Pro
   const senderName = sender?.senderName || dealer.name;
 
   // group modules by their configured To
-  const groups = new Map<string, { modules: EmailModuleKey[]; to: string; cc: string }>();
+  const groups = new Map<string, { modules: EmailModuleKey[]; to: string; cc: string; courier?: string }>();
   for (const def of EMAIL_MODULE_DEFS) {
     if (!chosen.some((r) => r.module === def.key)) continue;
     const rec = moduleRecipients(settings, def.key);
+    if (def.key === "courier") {
+      // one email per courier company, to its own address (else the module's recipient)
+      const list = await couriers(dealer.id);
+      for (const r of chosen) {
+        if (r.module !== "courier") continue;
+        const name = plainCourier(r.courier ?? "");
+        groups.set(`courier:${name}`, { modules: ["courier"], to: findCourier(list, name)?.email || rec.to, cc: rec.cc, courier: name });
+      }
+      continue;
+    }
     const to = splitEmails(rec.to).sort().join(", ");
     const key = to ? `to:${to}` : `manual:${def.key}`;
     const g = groups.get(key) ?? { modules: [], to, cc: "" };
@@ -174,7 +194,7 @@ export async function composeEmails(user: SessionUser, input: ComposeInput): Pro
   const edits = new Map((input.edits ?? []).map((e) => [e.key, e]));
   const emails: ComposedEmail[] = [];
   for (const [key, g] of groups) {
-    const records = chosen.filter((r) => g.modules.includes(r.module));
+    const records = chosen.filter((r) => g.modules.includes(r.module) && (g.courier === undefined || plainCourier(r.courier ?? "") === g.courier));
     const defaults = defaultTexts(dealer, g.modules, records, senderName);
     const e: DraftEdit | undefined = edits.get(key);
     const subject = (e?.subject ?? defaults.subject).replace(/[\r\n]+/g, " ").trim();
@@ -192,6 +212,9 @@ export async function composeEmails(user: SessionUser, input: ComposeInput): Pro
       ),
     );
     const content = { intro, sections, closing };
+    const nextFollowUpDate = g.courier === undefined ? "" : e?.nextFollowUpDate ?? "";
+    const dateError = followUpDateError(nextFollowUpDate);
+    if (dateError) throw new RuleError(dateError);
     const branches = new Set(records.map((r) => r.branchId));
     emails.push({
       draft: {
@@ -202,6 +225,8 @@ export async function composeEmails(user: SessionUser, input: ComposeInput): Pro
         subject,
         intro,
         closing,
+        nextFollowUpDate,
+        followUpNote: g.courier === undefined ? "" : (e?.followUpNote ?? "").trim().slice(0, 500),
         modules: g.modules.map((m) => ({ key: m, label: EMAIL_MODULE[m].label, count: records.filter((r) => r.module === m).length })),
         records: records.length,
         configured: !!g.to,

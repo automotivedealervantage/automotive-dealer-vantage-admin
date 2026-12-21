@@ -22,7 +22,7 @@ export default async function EmailSettingsPage({ searchParams }: { searchParams
   const [settings, sender] = dealer ? await Promise.all([store.list("emailSettings", { dealerId: dealer.id }).then((l) => l[0]), store.list("mailSenders", { dealerId: dealer.id }).then((l) => l[0])]) : [undefined, undefined];
   const editable = canEditEmailSettings(user);
   const query = user.role === "SUPER_ADMIN" && dealer ? `?dealer=${dealer.id}` : "";
-  const defaults: Record<string, string> = { toEmails: settings?.toEmails ?? "", ccEmails: settings?.ccEmails ?? "" };
+  const defaults: Record<string, string> = { toEmails: settings?.toEmails ?? "", ccEmails: settings?.ccEmails ?? "", courierReminderDays: settings?.courierReminderDays ? String(settings.courierReminderDays) : "" };
   for (const m of RECIPIENT_MODULES) {
     defaults[`to_${m.key}`] = settings?.modules?.[m.key]?.to ?? "";
     defaults[`cc_${m.key}`] = settings?.modules?.[m.key]?.cc ?? "";
@@ -57,6 +57,7 @@ export default async function EmailSettingsPage({ searchParams }: { searchParams
               <Card title={`Recipients for ${dealer.name}`} description="Only Super Admin or the dealer's Admin login can change these.">
                 <Details
                   items={[
+                    { label: "Courier docket reminder", value: settings?.courierReminderDays ? `${settings.courierReminderDays} days after dispatch` : "Off" },
                     { label: "Claims: To", value: settings?.toEmails },
                     { label: "Claims: CC", value: settings?.ccEmails },
                     ...RECIPIENT_MODULES.map((m) => ({ label: `${m.label}: To`, value: settings?.modules?.[m.key]?.to })),

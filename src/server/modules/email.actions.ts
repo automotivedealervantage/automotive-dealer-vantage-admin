@@ -8,15 +8,16 @@ import { EMAIL_RE } from "@/lib/forms";
 import { roleLabel, type SessionUser } from "@/lib/permissions";
 import type { Dealer, EmailLog, EmailLogClaim, MailSender } from "@/lib/types";
 import { AccessError, assertModule } from "@/server/auth/dal";
-import { audit } from "@/server/audit";
+import { audit, changedFields } from "@/server/audit";
 import { guarded, parseForm, RuleError } from "@/server/common";
 import { sendMail } from "@/server/mail/smtp";
 import { encryptSecret, MailKeyError } from "@/server/mail/secret";
 import { ScopeError, userCanSee } from "@/server/scope";
 import { getStore } from "@/server/store";
 import { canEditEmailSettings, canSeeEmailLog, emailClosing, emailIntro, emailTotals, withClaimDetails } from "./email";
+import { followUpDateError } from "./courierDockets";
 import { composeEmails, parseAddresses, renderEmailHtml, renderEmailText, usableSender, type EmailContent } from "./emailCompose";
-import { claimSection, recipientSections, RECIPIENT_MODULES, senderSections } from "./emailModules";
+import { claimSection, followUpSections, recipientSections, RECIPIENT_MODULES, senderSections } from "./emailModules";
 
 function resolveDealerId(user: SessionUser, requested: string): string {
   if (user.role === "SUPER_ADMIN") {
@@ -50,11 +51,11 @@ export async function saveEmailSettingsAction(dealerIdInput: string, _prev: Acti
     const v = parsed.values;
     const modules: Record<string, { to: string; cc: string }> = {};
     for (const m of RECIPIENT_MODULES) if (v[`to_${m.key}`] || v[`cc_${m.key}`]) modules[m.key] = { to: v[`to_${m.key}`] ?? "", cc: v[`cc_${m.key}`] ?? "" };
-    const data = { toEmails: v.toEmails ?? "", ccEmails: v.ccEmails ?? "", modules };
+    const data = { toEmails: v.toEmails ?? "", ccEmails: v.ccEmails ?? "", modules, courierReminderDays: Math.round(Number(v.courierReminderDays || 0)) };
     const existing = (await store.list("emailSettings", { dealerId }))[0];
     if (existing) await store.update("emailSettings", existing.id, data);
     else await store.create("emailSettings", { dealerId, ...data });
-    const summary = [`Claims: ${data.toEmails || "none"}`, ...Object.entries(modules).map(([k, r]) => `${k}: ${r.to || "none"}`)].join("; ");
+    const summary = [`Docket reminder: ${data.courierReminderDays ? `${data.courierReminderDays} days` : "off"}`, `Claims: ${data.toEmails || "none"}`, ...Object.entries(modules).map(([k, r]) => `${k}: ${r.to || "none"}`)].join("; ");
     await audit(user, "update", "email settings", dealerId, `${dealer.code}: ${summary}`.slice(0, 900), { dealerId, branchId: "" });
     return { ok: true, message: "Email recipients saved." };
   });
@@ -179,6 +180,8 @@ interface LogContent {
   requestId: string;
   groupKey: string;
   resentFrom?: string;
+  nextFollowUpDate?: string;
+  followUpNote?: string;
 }
 
 /** Saves the email as Pending, sends it, then marks it Sent or Failed. */
@@ -211,6 +214,7 @@ async function sendAndLog(user: SessionUser, sender: MailSender, e: LogContent):
     requestId: e.requestId,
     groupKey: e.groupKey,
     ...(e.resentFrom ? { resentFrom: e.resentFrom } : {}),
+    ...(e.modules.includes("courier") ? { hasDockets: true, nextFollowUpDate: e.nextFollowUpDate ?? "", followUpNote: e.followUpNote ?? "", followUpResponse: "" } : {}),
   });
   const res = await sendMail(sender, { to: e.to, cc: e.cc, bcc: e.bcc, subject: e.subject, html: renderEmailHtml(e.content), text: renderEmailText(e.content) });
   const now = new Date().toISOString();
@@ -220,7 +224,7 @@ async function sendAndLog(user: SessionUser, sender: MailSender, e: LogContent):
     "email",
     "follow-up email",
     log.id,
-    `${res.ok ? "Sent" : "Failed"}: ${e.modules.join(", ")} (${e.records.length} record(s)) to ${e.to}${e.cc ? `; CC ${e.cc}` : ""}${e.bcc ? `; BCC ${e.bcc}` : ""}${res.ok ? "" : `: ${res.error}`}`.slice(0, 900),
+    `${res.ok ? "Sent" : "Failed"}: ${e.modules.join(", ")} (${e.records.length} record(s)) to ${e.to}${e.cc ? `; CC ${e.cc}` : ""}${e.bcc ? `; BCC ${e.bcc}` : ""}${e.nextFollowUpDate ? `; next follow-up ${e.nextFollowUpDate}` : ""}${res.ok ? "" : `: ${res.error}`}`.slice(0, 900),
     { dealerId: e.dealer.id, branchId: e.branchId },
   );
   return { key: e.groupKey, to: e.to, subject: e.subject, status: res.ok ? "Sent" : "Failed", error: res.ok ? "" : res.error, logId: log.id };
@@ -261,6 +265,8 @@ export async function sendEmailsAction(input: ComposeInput & { requestId: string
           claims: e.records.flatMap((r) => (r.claim ? [r.claim] : [])),
           requestId: input.requestId,
           groupKey: e.draft.key,
+          nextFollowUpDate: e.draft.nextFollowUpDate,
+          followUpNote: e.draft.followUpNote,
         }),
       );
     }
@@ -269,6 +275,25 @@ export async function sendEmailsAction(input: ComposeInput & { requestId: string
   } catch (e) {
     return { ok: false, error: errorText(e) };
   }
+}
+
+/** Next follow-up date, note and the reply received for a courier docket email (the sent email itself never changes). */
+export async function saveFollowUpAction(id: string, _prev: ActionState, formData: FormData): Promise<ActionState> {
+  return guarded(async () => {
+    const user = await assertModule("emailFollowups");
+    const store = getStore();
+    const log = await store.get("emailLogs", id);
+    if (!log || !userCanSee(user, log) || !canSeeEmailLog(user, log) || !log.hasDockets) throw new RuleError("Email not found.");
+    const parsed = parseForm(followUpSections, formData);
+    if ("state" in parsed) return parsed.state;
+    const v = parsed.values;
+    const dateError = v.nextFollowUpDate !== (log.nextFollowUpDate ?? "") ? followUpDateError(v.nextFollowUpDate) : "";
+    if (dateError) return { error: "Please correct the highlighted fields.", fieldErrors: { nextFollowUpDate: dateError } };
+    const next = { nextFollowUpDate: v.nextFollowUpDate, followUpNote: v.followUpNote, followUpResponse: v.followUpResponse };
+    await store.update("emailLogs", id, next);
+    await audit(user, "update", "follow-up email", id, changedFields(log, next, { nextFollowUpDate: "Next follow-up", followUpNote: "Remarks", followUpResponse: "Response" }), { dealerId: log.dealerId, branchId: log.branchId });
+    return { ok: true, message: "Follow-up saved." };
+  });
 }
 
 /** Sends a saved email again (a new history entry; the old one is kept as it was). */
@@ -316,6 +341,8 @@ export async function resendEmailAction(id: string, requestId: string, confirmSe
       requestId,
       groupKey: log.groupKey ?? "resend",
       resentFrom: log.id,
+      nextFollowUpDate: log.nextFollowUpDate,
+      followUpNote: log.followUpNote,
     });
     return out.status === "Sent" ? { ok: true, message: `${log.status === "Queued" ? "Sent" : "Sent again"} to ${out.to}. It is saved as a new entry in the history.`, data: { logId: out.logId } } : { error: `Sending failed: ${out.error}`, data: { logId: out.logId } };
   });

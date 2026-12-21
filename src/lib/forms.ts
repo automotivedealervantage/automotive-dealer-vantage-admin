@@ -39,6 +39,8 @@ export interface FieldDef {
   options?: readonly (string | Option)[];
   /** options supplied at runtime by the page (validated by the module action) */
   dynamic?: boolean;
+  /** text field that offers the page's dynamic options while typing (any value is allowed) */
+  suggest?: boolean;
   /** filter options by the value of another field (option.group) */
   dependsOn?: string;
   placeholder?: string;

@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import Link from "@/components/AppLink";
+import { EntityForm } from "@/components/EntityForm";
 import { EmailHtml } from "@/components/email/EmailHtml";
 import { ResendEmail } from "@/components/email/ResendEmail";
 import { SectionTabs } from "@/components/SectionTabs";
@@ -9,8 +10,10 @@ import { requireModule } from "@/server/auth/dal";
 import { readSP } from "@/server/common";
 import { canSeeEmailLog, EMAIL_MODULE_LABELS, emailClosing, emailIntro, emailTotals, logModules, withClaimDetails } from "@/server/modules/email";
 import { renderEmailHtml, type EmailContent } from "@/server/modules/emailCompose";
-import { claimSection } from "@/server/modules/emailModules";
-import { resendEmailAction } from "@/server/modules/email.actions";
+import { findDocket } from "@/server/modules/courierDockets";
+import { claimSection, followUpSections } from "@/server/modules/emailModules";
+import { valuesFrom } from "@/lib/forms";
+import { resendEmailAction, saveFollowUpAction } from "@/server/modules/email.actions";
 import { ensureVisible, nameMaps } from "@/server/scope";
 import { getStore } from "@/server/store";
 
@@ -40,6 +43,8 @@ export default async function EmailLogPage({ params, searchParams }: { params: P
   }
   const html = renderEmailHtml(content);
   const records = log.records ?? log.claims.map((c) => ({ module: c.module, id: c.id, reference: c.number, branchId: log.branchId }));
+  // linked dockets as they are now (null = removed with its claim)
+  const dockets = new Map(await Promise.all(records.filter((r) => r.module === "courier").map(async (r) => [r.id, (await findDocket(user, r.id))?.docket ?? null] as const)));
   const canResend = log.status === "Failed" || log.status === "Queued" || log.status === "Sent";
 
   return (
@@ -101,6 +106,15 @@ export default async function EmailLogPage({ params, searchParams }: { params: P
               </Card>
             ),
           },
+          log.hasDockets && {
+            key: "followup",
+            label: "Follow-up",
+            content: (
+              <Card title="Follow-up" description="Kept with this email; the email itself is not changed.">
+                <EntityForm sections={followUpSections} defaults={valuesFrom(followUpSections, log)} action={saveFollowUpAction.bind(null, log.id)} submitLabel="Save follow-up" />
+              </Card>
+            ),
+          },
           {
             key: "records",
             label: "Records",
@@ -114,14 +128,16 @@ export default async function EmailLogPage({ params, searchParams }: { params: P
                         <th>Module</th>
                         <th>Reference</th>
                         <th>Branch</th>
+                        {dockets.size > 0 && <th>Docket now</th>}
                       </tr>
                     </thead>
                     <tbody>
                       {records.map((r) => (
                         <tr key={`${r.module}:${r.id}`}>
                           <td>{EMAIL_MODULE_LABELS[r.module] ?? r.module}</td>
-                          <td>{r.reference}</td>
+                          <td>{dockets.get(r.id) ? <Link href={`/courier-dockets/${r.id}`}>{r.reference}</Link> : r.reference}</td>
                           <td>{names.branch.get(r.branchId) ?? ""}</td>
+                          {dockets.size > 0 && <td>{dockets.get(r.id) ? `${dockets.get(r.id)!.status}, ${dockets.get(r.id)!.days ?? "—"} days` : r.module === "courier" ? "Removed" : ""}</td>}
                         </tr>
                       ))}
                     </tbody>

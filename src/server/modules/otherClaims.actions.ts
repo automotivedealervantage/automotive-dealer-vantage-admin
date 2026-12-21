@@ -9,6 +9,7 @@ import { assertModule } from "@/server/auth/dal";
 import { audit, changedFields } from "@/server/audit";
 import { deleteRecords, fail, getOwned, guarded, parseForm, RuleError, writeScope } from "@/server/common";
 import { getStore } from "@/server/store";
+import { auditDocket, courierSpelling, deliveredPatch, docketErrors, docketValues, EMPTY_DOCKET, FIRST_DOCKET, firstDocket } from "./courierDockets";
 import { otherClaimSections } from "./otherClaims";
 
 function checks(v: FormValues): Record<string, string> {
@@ -40,10 +41,7 @@ function data(v: FormValues) {
     claimSent: v.claimSent as "Yes" | "No",
     claimTypeOther: v.claimType === "Other" ? (v.claimTypeOther ?? "").trim() : "",
     claimSentDate: v.claimSent === "Yes" ? v.claimSentDate : "",
-    courierName: v.claimSent === "Yes" ? (v.courierName ?? "") : "",
-    lrNo: v.claimSent === "Yes" ? (v.lrNo ?? "") : "",
-    lrDate: v.claimSent === "Yes" ? (v.lrDate ?? "") : "",
-    deliveryDate: v.claimSent === "Yes" ? (v.deliveryDate ?? "") : "",
+    ...(v.claimSent === "Yes" ? docketValues(v) : EMPTY_DOCKET),
     claimValue: num(v.claimValue),
     creditValue: num(v.creditValue),
     creditDate: v.creditDate,
@@ -64,9 +62,17 @@ export async function createOtherClaimAction(_prev: ActionState, formData: FormD
     const e = checks(v);
     if (Object.keys(e).length) return fail(e);
     const { dealer, branch } = await writeScope(user, formData);
-    const claim = await getStore().create("otherClaims", { dealerId: dealer.id, branchId: branch.id, ...data(v) });
-    id = claim.id;
-    await audit(user, "create", "other claim", claim.id, `${claim.claimType} (${claim.claimDepartment}) ${claim.documentsNo || ""} value ${claim.claimValue}`, { dealerId: dealer.id, branchId: branch.id });
+    v.courierName = await courierSpelling(dealer.id, v.courierName);
+    const next = data(v);
+    const docket = docketValues(next);
+    const missing = docketErrors(EMPTY_DOCKET, docket, [], "");
+    if (Object.keys(missing).length) return fail(missing);
+    await getStore().transaction(async (tx) => {
+      const claim = await tx.create("otherClaims", { dealerId: dealer.id, branchId: branch.id, ...next, ...deliveredPatch(EMPTY_DOCKET, docket, user) });
+      id = claim.id;
+      await audit(user, "create", "other claim", claim.id, `${claim.claimType} (${claim.claimDepartment}) ${claim.documentsNo || ""} value ${claim.claimValue}`, { dealerId: dealer.id, branchId: branch.id }, tx);
+      await auditDocket(user, claim, FIRST_DOCKET, EMPTY_DOCKET, docket, "", tx);
+    });
     return { ok: true };
   });
   if (result.ok && id) redirect(`/other-claims/${id}?saved=1`);
@@ -77,17 +83,26 @@ export async function updateOtherClaimAction(id: string, _prev: ActionState, for
   return guarded(async () => {
     const user = await assertModule("otherClaims");
     const claim = await getOwned(user, "otherClaims", id);
+    const before = firstDocket(claim);
     const forced = otherClaimDepartmentFilter(user);
     if (forced && claim.claimDepartment !== forced) throw new RuleError("Record not found, or you do not have access to it.");
-    const parsed = parseForm(otherClaimSections(user), formData);
+    const parsed = parseForm(otherClaimSections(user, !!before.deliveryDate), formData);
     if ("state" in parsed) return parsed.state;
     const v = parsed.values;
     if (forced) v.claimDepartment = forced;
     const e = checks(v);
-    if (Object.keys(e).length) return fail(e);
+    v.courierName = await courierSpelling(claim.dealerId, v.courierName);
     const next = data(v);
-    await getStore().update("otherClaims", id, next);
-    await audit(user, "update", "other claim", id, changedFields(claim, next), { dealerId: claim.dealerId, branchId: claim.branchId });
+    const docket = docketValues(next);
+    const extra = claim.extraDockets ?? [];
+    if (v.claimSent !== "Yes" && extra.length) e.claimSent = "This claim has further courier dockets, so it stays sent.";
+    Object.assign(e, docketErrors(before, docket, extra.map((d) => d.lrNo), v.deliveryReason ?? ""));
+    if (Object.keys(e).length) return fail(e);
+    await getStore().transaction(async (tx) => {
+      await tx.update("otherClaims", id, { ...next, ...deliveredPatch(before, docket, user) });
+      await audit(user, "update", "other claim", id, changedFields(claim, next), { dealerId: claim.dealerId, branchId: claim.branchId }, tx);
+      await auditDocket(user, claim, FIRST_DOCKET, before, docket, v.deliveryReason ?? "", tx);
+    });
     return { ok: true, message: "Other claim saved." };
   });
 }

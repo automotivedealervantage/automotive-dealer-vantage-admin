@@ -8,6 +8,7 @@ import { auditColumns, branchColumns, dealerColumns, listAudit, listBranches, li
 import { alertColumns, listAlerts } from "./modules/alerts";
 import { CLAIM_KINDS, claimColumns, listClaims } from "./modules/claims";
 import { complaintColumns, complaintEmployeeColumns, complaintRatingColumns, complaintReport, listComplaints } from "./modules/complaints";
+import { deliveredColumns, docketEmailColumns, listDockets, onTheWayColumns } from "./modules/courierDockets";
 import { emailLogColumns, listEmailLogs } from "./modules/email";
 import { listPsf, psfColumns } from "./modules/psf";
 import { jobCardColumns, listJobCards } from "./modules/jobCards";
@@ -44,6 +45,9 @@ export const EXPORTS: Record<string, ExportDef> = {
   "claims-warranty": { module: "warranty", title: "Warranty claims", columns: claimColumns, rows: async (u, sp) => (await listClaims(u, CLAIM_KINDS.warranty.type, "warranty", sp)).rows },
   "claims-fsc": { module: "fsc", title: "FSC claims", columns: claimColumns, rows: async (u, sp) => (await listClaims(u, CLAIM_KINDS.fsc.type, "fsc", sp)).rows },
   "other-claims": { module: "otherClaims", title: "Other claims", columns: otherClaimColumns, rows: async (u, sp) => (await listOtherClaims(u, sp)).rows },
+  "dockets-way": { module: "courierDockets", title: "Courier dockets On The Way", columns: onTheWayColumns, rows: async (u, sp) => (await listDockets(u, { ...sp, view: "way" })).rows },
+  "dockets-delivered": { module: "courierDockets", title: "Courier dockets Delivered", columns: deliveredColumns, rows: async (u, sp) => (await listDockets(u, { ...sp, view: "delivered" })).rows },
+  "dockets-emails": { module: "courierDockets", title: "Courier docket emails", columns: docketEmailColumns, rows: async (u, sp) => (await listDockets(u, { ...sp, view: "emails" })).rows },
   "accident-claims": { module: "accident", title: "Accident claims", columns: accidentColumns, rows: async (u, sp) => (await listAccidents(u, sp)).rows },
   employees: { module: "employees", title: "Employees", columns: employeeColumnsFor, rows: async (u, sp) => (await listEmployees(u, sp)).rows },
   "job-cards": { module: "jobCards", title: "Job cards", columns: jobCardColumns, rows: async (u, sp) => (await listJobCards(u, sp)).rows },

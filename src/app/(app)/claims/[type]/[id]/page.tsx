@@ -1,13 +1,16 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
+import { ClaimDockets } from "@/components/ClaimDockets";
 import { EntityForm } from "@/components/EntityForm";
 import { SectionTabs } from "@/components/SectionTabs";
 import { Badge, Card, Details, PageHeader, SavedNotice } from "@/components/ui";
+import { DELIVERY_CONFIRM } from "@/lib/courier";
 import { valuesFrom } from "@/lib/forms";
 import { canEditClaimCore } from "@/lib/permissions";
 import { claimExtraCredit, claimPending, stageDays } from "@/lib/rules";
 import { requireModule } from "@/server/auth/dal";
 import { readSP } from "@/server/common";
+import { courierOptions } from "@/server/modules/courierDockets";
 import { claimKind, claimSections } from "@/server/modules/claims";
 import { updateClaimAction } from "@/server/modules/claims.actions";
 import { ensureVisible, nameMaps } from "@/server/scope";
@@ -22,9 +25,9 @@ export default async function ClaimPage({ params, searchParams }: { params: Prom
   const sp = await readSP(searchParams);
   const claim = ensureVisible(user, await getStore().get("claims", p.id));
   if (claim.claimType !== kind.type) notFound();
-  const names = await nameMaps();
+  const [names, courierNames] = await Promise.all([nameMaps(), courierOptions(user, claim.dealerId)]);
   const canCore = canEditClaimCore(user);
-  const sections = claimSections("edit", canCore, kind.slug);
+  const sections = claimSections("edit", canCore, kind.slug, !!claim.deliveryDate);
   const pending = claimPending(claim.claimValue, claim.creditValue, claim.rejectionValue);
   return (
     <>
@@ -61,6 +64,7 @@ export default async function ClaimPage({ params, searchParams }: { params: Prom
                     ]}
                   />
                 </Card>
+                <ClaimDockets claim={claim} />
               </>
             ),
           },
@@ -75,6 +79,8 @@ export default async function ClaimPage({ params, searchParams }: { params: Prom
                     calc="claim"
                     defaults={{ ...valuesFrom(sections, claim), branchId: claim.branchId }}
                     action={updateClaimAction.bind(null, kind.slug, claim.id)}
+                    dynamicOptions={{ courierName: courierNames }}
+                    confirm={DELIVERY_CONFIRM}
                     submitLabel="Save claim"
                   />
                 </Card>

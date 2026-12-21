@@ -55,6 +55,19 @@ function display(col: Column, value: CellValue | undefined) {
             </a>
           );
         });
+    case "links":
+      return (
+        <span style={{ display: "flex", gap: 6 }}>
+          {String(value)
+            .split("\n")
+            .map((line) => line.split("|"))
+            .map(([label, href]) => (
+              <Link key={label} href={href} className="btn btn-secondary btn-sm">
+                {label}
+              </Link>
+            ))}
+        </span>
+      );
     case "mono":
       return <code style={{ fontSize: 12.5 }}>{String(value)}</code>;
     default:
@@ -288,7 +301,9 @@ export function DataTable({
                   const content = display(c, r[c.key]);
                   return (
                     <td key={c.key} className={[numeric ? "num" : "", c.wrap ? "wrap" : ""].join(" ").trim() || undefined}>
-                      {c.link && r.href ? (
+                      {c.hrefKey && r[c.hrefKey] ? (
+                        <Link href={String(r[c.hrefKey])}>{content}</Link>
+                      ) : c.link && r.href ? (
                         <Link href={r.href} className="fw-bold">
                           {content}
                         </Link>

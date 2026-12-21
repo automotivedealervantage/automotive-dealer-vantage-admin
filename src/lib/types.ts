@@ -173,7 +173,41 @@ export type ClaimType = "Warranty" | "FSC";
 export type ClaimStatus = "Pending" | "Partially Credited" | "Credited" | "Rejected" | "Hold";
 export type DeliveryStatus = "On The Way" | "Delivered";
 
-export interface Claim extends ScopedRecord {
+/** What the user enters for a courier dispatch (names as on the claim). */
+export interface DocketFields {
+  courierName: string;
+  lrNo: string;
+  /** dispatch date */
+  lrDate: string;
+  destination: string;
+  courierRemarks: string;
+  deliveryDate: string;
+}
+
+export interface CourierDocket extends DocketFields {
+  key: string;
+  deliveredBy: string;
+  deliveredAt: string;
+}
+
+/** Courier details of a claim beyond its own courier name, LR no. / date and delivery date. */
+export interface ClaimCourier {
+  destination?: string;
+  courierRemarks?: string;
+  deliveredBy?: string;
+  deliveredAt?: string;
+  /** further separate dispatches of the same claim */
+  extraDockets?: CourierDocket[];
+}
+
+/** Courier company of a dealer (branchId ""), with the email used for delivery follow-ups. */
+export interface Courier extends ScopedRecord {
+  name: string;
+  email: string;
+  active: boolean;
+}
+
+export interface Claim extends ScopedRecord, ClaimCourier {
   claimType: ClaimType;
   invoiceNo: string;
   invoiceDate: string;
@@ -201,7 +235,7 @@ export interface Claim extends ScopedRecord {
 
 export type ClaimDepartment = "Sales" | "Service";
 
-export interface OtherClaim extends ScopedRecord {
+export interface OtherClaim extends ScopedRecord, ClaimCourier {
   claimDate: string;
   documentsNo: string;
   claimType: string;
@@ -439,6 +473,8 @@ export interface EmailSettings extends BaseRecord {
   ccEmails: string;
   /** recipients configured per module (key = email module key, e.g. "accident") */
   modules?: Record<string, { to: string; cc: string }>;
+  /** a docket On The Way for this many days is shown as a reminder (0 / empty = off) */
+  courierReminderDays?: number;
 }
 
 /** Dealer's own sending mailbox (SMTP). One per dealer; set by Super Admin only. */
@@ -532,6 +568,11 @@ export interface EmailLog extends BaseRecord {
   groupKey?: string;
   /** id of the email this one re-sends */
   resentFrom?: string;
+  /** holds courier dockets (to find them without reading every email) */
+  hasDockets?: boolean;
+  nextFollowUpDate?: string;
+  followUpNote?: string;
+  followUpResponse?: string;
 }
 
 /**
@@ -1457,6 +1498,7 @@ export interface CollectionMap {
   vehicleSales: VehicleSale;
   warrantyRecipients: WarrantyRecipient;
   warrantyLetters: WarrantyLetter;
+  couriers: Courier;
 }
 
 export type CollectionName = keyof CollectionMap;

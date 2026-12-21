@@ -18,6 +18,7 @@ import type { EmailLogClaim, EmailSection } from "@/lib/types";
 import { dateFilter, loadScoped, matches, type SP } from "@/server/common";
 import { nameMaps } from "@/server/scope";
 import { pendingComplaints } from "./complaints";
+import { DOCKET_SOURCES, loadDockets } from "./courierDockets";
 import { delayReasonLabel } from "./tat";
 import { emailColumns, emailTotals, pendingClaims, PRE_SETTLEMENT_REMARK } from "./email";
 
@@ -27,7 +28,7 @@ import { emailColumns, emailTotals, pendingClaims, PRE_SETTLEMENT_REMARK } from 
  * active TAT jobs, credit bills not fully credited...), inside the user's
  * dealer / branch scope, and builds its own table for the email.
  */
-export type EmailModuleKey = "warranty" | "fsc" | "other" | "accident" | "tat" | "creditBills" | "motorChassis" | "serviceTracker" | "jobCards" | "insurance" | "support" | "complaints";
+export type EmailModuleKey = "warranty" | "fsc" | "other" | "accident" | "tat" | "creditBills" | "motorChassis" | "serviceTracker" | "jobCards" | "insurance" | "support" | "complaints" | "courier";
 
 export interface EmailRecord {
   key: string;
@@ -48,6 +49,8 @@ export interface EmailRecord {
   claim?: EmailLogClaim;
   /** amounts that are totalled in the email (by column label) */
   amounts?: Record<string, number>;
+  /** courier dockets: the courier company (each courier gets its own email) */
+  courier?: string;
 }
 
 export interface EmailModuleDef {
@@ -253,6 +256,22 @@ export const EMAIL_MODULE_DEFS: EmailModuleDef[] = [
       const again = r.filter((x) => x.highlight).length;
       return `${r.length} customer complaint${r.length === 1 ? "" : "s"} pending${again ? `, ${again} repeated or reopened` : ""}.`;
     },
+  },
+  {
+    key: "courier",
+    label: "Courier Dockets",
+    rule: "Dockets On The Way (one email per courier company)",
+    permission: "courierDockets",
+    columns: [
+      { label: "Courier company" },
+      { label: "Docket no." },
+      { label: "Dispatch date" },
+      { label: "Destination" },
+      { label: "Days count", num: true },
+      { label: "Claim reference" },
+      { label: "Branch" },
+    ],
+    lead: (r) => `${r.length} docket${r.length === 1 ? "" : "s"} not delivered yet.`,
   },
 ];
 
@@ -489,6 +508,23 @@ export async function loadEmailRecords(user: SessionUser, sp: SP, modules: Email
     }
   }
 
+  if (want.has("courier")) {
+    for (const k of await loadDockets(user, scopeSp)) {
+      if (k.status !== "On The Way") continue;
+      const days = k.days === null ? "" : String(k.days);
+      const claim = `${DOCKET_SOURCES[k.source].label} ${k.claimNo}`;
+      out.push({
+        ...base("courier", k),
+        reference: k.lrNo || k.claimNo,
+        date: k.lrDate,
+        status: k.status,
+        summary: `${k.courierName || "No courier"} · ${claim}${days ? ` · ${days} day${days === "1" ? "" : "s"}` : ""}`,
+        row: [or(k.courierName), or(k.lrNo), d(k.lrDate), or(k.destination), days, claim, branchName(k.branchId)],
+        courier: k.courierName,
+      });
+    }
+  }
+
   // dealer of every record comes from its branch id ("<dealer>_<branch>")
   for (const r of out) if (!r.dealerId) r.dealerId = r.branchId.split("_")[0] ?? "";
   const order = new Map(EMAIL_MODULE_DEFS.map((m, i) => [m.key, i]));
@@ -527,6 +563,10 @@ export const RECIPIENT_MODULES = EMAIL_MODULE_DEFS.filter((m) => !m.claim);
 
 export const recipientSections: FormSection[] = [
   {
+    title: "Courier docket reminder",
+    fields: [{ name: "courierReminderDays", label: "Remind when a docket is On The Way for (days)", type: "number", min: 1, max: 365, hint: "Days after the dispatch date. Leave empty for no reminder. Only a reminder on this screen: no email is sent by itself." }],
+  },
+  {
     title: "Warranty, FSC and Other claims",
     fields: [
       { name: "toEmails", label: "To", type: "emails", maxLength: 1000, hint: "Company claim team addresses, separated by commas." },
@@ -540,6 +580,17 @@ export const recipientSections: FormSection[] = [
       { name: `cc_${m.key}`, label: "CC", type: "emails" as const, maxLength: 1000 },
     ],
   })),
+];
+
+/** What the user keeps with a courier docket email after sending it. */
+export const followUpSections: FormSection[] = [
+  {
+    fields: [
+      { name: "nextFollowUpDate", label: "Next follow-up date", type: "date", hint: "A reminder shows on the Email Follow-up screen from this date." },
+      { name: "followUpNote", label: "Remarks", type: "textarea", maxLength: 500 },
+      { name: "followUpResponse", label: "Response received", type: "textarea", maxLength: 1000, hint: "The courier's reply, typed by hand." },
+    ],
+  },
 ];
 
 /** Dealer sender account form (Super Admin). The password is never shown again after saving. */

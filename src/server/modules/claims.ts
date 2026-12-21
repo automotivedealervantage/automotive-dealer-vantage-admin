@@ -1,5 +1,6 @@
 import "server-only";
 import { notFound } from "next/navigation";
+import { COURIER_REMARKS_FIELD, DESTINATION_FIELD, REASON_FIELD } from "@/lib/courier";
 import { todayIST } from "@/lib/dates";
 import { moneyShort } from "@/lib/format";
 import type { FormSection } from "@/lib/forms";
@@ -25,7 +26,7 @@ export function claimKind(slug: string) {
 }
 
 /** Core fields (claim no., invoice date, SAP RSO, claim value) are Super Admin-only after creation. */
-export function claimSections(mode: "create" | "edit", canEditCore: boolean, kind: ClaimKind = "warranty"): FormSection[] {
+export function claimSections(mode: "create" | "edit", canEditCore: boolean, kind: ClaimKind = "warranty", delivered = false): FormSection[] {
   const lockCore = mode === "edit" && !canEditCore;
   const sections: FormSection[] = [
     {
@@ -40,11 +41,14 @@ export function claimSections(mode: "create" | "edit", canEditCore: boolean, kin
     {
       title: "Dispatch & delivery",
       fields: [
-        { name: "lrNo", label: "LR no.", uppercase: true, maxLength: 40 },
-        { name: "lrDate", label: "LR date", type: "date", notFuture: true },
-        { name: "courierName", label: "Courier name", maxLength: 80 },
+        { name: "courierName", label: "Courier company", maxLength: 80, suggest: true, hint: "Courier, docket no. and dispatch date go together. The docket then shows in Courier Docket Tracking." },
+        { name: "lrNo", label: "Docket / LR no.", uppercase: true, maxLength: 40 },
+        { name: "lrDate", label: "Dispatch / LR date", type: "date", notFuture: true },
+        DESTINATION_FIELD,
+        COURIER_REMARKS_FIELD,
         { name: "deliveryStatus", label: "Delivery status", type: "select", options: DELIVERY_STATUSES, required: true, hint: "Entering a delivery date marks it Delivered." },
         { name: "deliveryDate", label: "Delivery date", type: "date", notFuture: true, requiredIf: { field: "deliveryStatus", in: ["Delivered"] } },
+        ...(delivered ? [REASON_FIELD] : []),
       ],
     },
   ];
@@ -147,7 +151,7 @@ export async function listClaims(user: SessionUser, type: ClaimType, slug: strin
     { label: "Pending value", value: moneyShort(pendingTotal), tone: "orange", sub: `${count("Pending") + count("Partially Credited")} open claims`, href: `/claims/${slug}?status=Pending` },
     { label: "Rejected", value: moneyShort(sum("rejectionValue")), tone: "red", sub: `${count("Rejected")} rejected` },
     { label: "On hold", value: String(count("Hold")), tone: "purple", href: `/claims/${slug}?status=Hold` },
-    { label: "In transit", value: String(list.filter((c) => c.deliveryStatus === "On The Way").length), tone: "teal", href: `/claims/${slug}?delivery=On+The+Way` },
+    { label: "On The Way", value: String(list.filter((c) => c.deliveryStatus === "On The Way").length), tone: "teal", href: `/claims/${slug}?delivery=On+The+Way` },
   ];
   return { rows, stats };
 }

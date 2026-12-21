@@ -11,6 +11,7 @@ import { audit, changedFields } from "@/server/audit";
 import { deleteRecords, fail, getOwned, guarded, parseForm, RuleError, writeScope } from "@/server/common";
 import { getStore } from "@/server/store";
 import { claimKind, claimSections } from "./claims";
+import { auditDocket, courierSpelling, deliveredPatch, docketErrors, docketValues, EMPTY_DOCKET, FIRST_DOCKET, firstDocket } from "./courierDockets";
 
 /** Blank = not entered (null, shown as Pending in the workshop report); otherwise the amount. */
 function optionalMoney(value: string | undefined): number | null {
@@ -42,6 +43,10 @@ export async function createClaimAction(slug: string, _prev: ActionState, formDa
     if (delivery.error) errors.deliveryDate = delivery.error;
     if (Object.keys(errors).length) return fail(errors);
     const { dealer, branch } = await writeScope(user, formData);
+    v.courierName = await courierSpelling(dealer.id, v.courierName);
+    const docket = docketValues(v);
+    const missing = docketErrors(EMPTY_DOCKET, docket, [], "");
+    if (Object.keys(missing).length) return fail(missing);
 
     await getStore().transaction(async (tx) => {
       // running number per dealer + branch + claim type, generated inside the transaction
@@ -54,12 +59,10 @@ export async function createClaimAction(slug: string, _prev: ActionState, formDa
         invoiceNo,
         invoiceDate: v.invoiceDate,
         sapRsoNo: v.sapRsoNo,
-        lrNo: v.lrNo,
-        lrDate: v.lrDate,
-        courierName: v.courierName,
+        ...docket,
+        ...deliveredPatch(EMPTY_DOCKET, docket, user),
         claimValue: num(v.claimValue),
         deliveryStatus: delivery.status,
-        deliveryDate: v.deliveryDate,
         creditDate: "",
         creditValue: 0,
         rejectionValue: 0,
@@ -70,6 +73,7 @@ export async function createClaimAction(slug: string, _prev: ActionState, formDa
       });
       id = claim.id;
       await audit(user, "create", `${kind.type} claim`, claim.id, `${invoiceNo} created, value ${claim.claimValue}`, { dealerId: dealer.id, branchId: branch.id }, tx);
+      await auditDocket(user, claim, FIRST_DOCKET, EMPTY_DOCKET, docket, "", tx);
     });
     return { ok: true };
   });
@@ -84,7 +88,7 @@ export async function updateClaimAction(slug: string, id: string, _prev: ActionS
     const claim = await getOwned(user, "claims", id);
     if (claim.claimType !== kind.type) throw new RuleError("Claim not found.");
     const canCore = canEditClaimCore(user);
-    const parsed = parseForm(claimSections("edit", canCore, kind.slug), formData);
+    const parsed = parseForm(claimSections("edit", canCore, kind.slug, !!claim.deliveryDate), formData);
     if ("state" in parsed) return parsed.state;
     const v = parsed.values;
     if (!canCore) {
@@ -93,18 +97,19 @@ export async function updateClaimAction(slug: string, id: string, _prev: ActionS
       v.sapRsoNo = claim.sapRsoNo;
       v.claimValue = String(claim.claimValue);
     }
-    const errors = dateErrors(v);
+    v.courierName = await courierSpelling(claim.dealerId, v.courierName);
+    const docket = docketValues(v);
+    const before = firstDocket(claim);
+    const errors = { ...dateErrors(v), ...docketErrors(before, docket, (claim.extraDockets ?? []).map((d) => d.lrNo), v.deliveryReason ?? "") };
     const delivery = resolveDelivery(v.deliveryStatus, v.deliveryDate);
     if (delivery.error) errors.deliveryDate = delivery.error;
     const next: Partial<Claim> = {
       invoiceDate: v.invoiceDate,
       sapRsoNo: v.sapRsoNo,
       claimValue: num(v.claimValue),
-      lrNo: v.lrNo,
-      lrDate: v.lrDate,
-      courierName: v.courierName,
+      ...docket,
+      ...deliveredPatch(before, docket, user),
       deliveryStatus: delivery.status,
-      deliveryDate: v.deliveryDate,
       creditValue: num(v.creditValue),
       creditDate: v.creditDate,
       rejectionValue: num(v.rejectionValue),
@@ -126,12 +131,15 @@ export async function updateClaimAction(slug: string, id: string, _prev: ActionS
     if ((next.status === "Credited" || next.status === "Partially Credited") && !next.creditDate) errors.creditDate = "Enter the credit date.";
     if (Object.keys(errors).length) return fail(errors);
 
-    await getStore().update("claims", id, next);
-    await audit(user, "update", `${kind.type} claim`, id, `${claim.invoiceNo}: ${changedFields(claim, next)}`, { dealerId: claim.dealerId, branchId: claim.branchId });
+    await getStore().transaction(async (tx) => {
+      await tx.update("claims", id, next);
+      await audit(user, "update", `${kind.type} claim`, id, `${claim.invoiceNo}: ${changedFields(claim, next)}`, { dealerId: claim.dealerId, branchId: claim.branchId }, tx);
+      await auditDocket(user, claim, FIRST_DOCKET, before, docket, v.deliveryReason ?? "", tx);
+    });
     return { ok: true, message: "Claim saved." };
   });
 }
 
 export async function deleteClaimsAction(ids: string[]): Promise<ActionState> {
-  return deleteRecords("claims", ids, "claim", (c) => `${c.claimType} ${c.invoiceNo}`);
+  return deleteRecords("claims", ids, "claim", (c) => `${c.claimType} ${c.invoiceNo}${c.lrNo ? ` with docket ${[c.lrNo, ...(c.extraDockets ?? []).map((d) => d.lrNo)].join(", ")}` : ""}`);
 }

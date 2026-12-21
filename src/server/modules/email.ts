@@ -8,6 +8,7 @@ import type { EmailLog, EmailLogClaim } from "@/lib/types";
 import { dateFilter, loadScoped, matches, type SP } from "@/server/common";
 import { nameMaps } from "@/server/scope";
 import { getStore } from "@/server/store";
+import { DOCKET_SOURCES, parseDocketId } from "./courierDockets";
 
 export function canEditEmailSettings(user: SessionUser): boolean {
   return user.role === "SUPER_ADMIN" || (user.role === "DEALER" && user.department === "ADMIN");
@@ -315,6 +316,7 @@ const MODULE_PERMISSION: Record<string, ModuleKey> = {
   insurance: "vehicles",
   support: "support",
   complaints: "complaints",
+  courier: "courierDockets",
 };
 export const EMAIL_MODULE_LABELS: Record<string, string> = {
   warranty: "Warranty Claims",
@@ -329,6 +331,7 @@ export const EMAIL_MODULE_LABELS: Record<string, string> = {
   insurance: "Vehicle Insurance",
   support: "Support Tickets",
   complaints: "Customer Complaints",
+  courier: "Courier Dockets",
 };
 const CLAIM_KEY: Record<EmailLogClaim["module"], string> = { Warranty: "warranty", FSC: "fsc", Other: "other" };
 
@@ -338,8 +341,10 @@ export function logModules(log: Pick<EmailLog, "claims" | "modules">): string[] 
 }
 
 /** An email is visible only to users who may see every module it lists. */
-export function canSeeEmailLog(user: SessionUser, log: Pick<EmailLog, "claims" | "modules">): boolean {
-  return logModules(log).every((m) => !!MODULE_PERMISSION[m] && canAccess(user, MODULE_PERMISSION[m]));
+export function canSeeEmailLog(user: SessionUser, log: Pick<EmailLog, "claims" | "modules" | "records">): boolean {
+  // a courier docket belongs to its claim module
+  const dockets = (log.records ?? []).filter((r) => r.module === "courier").map((r) => parseDocketId(r.id));
+  return logModules(log).every((m) => !!MODULE_PERMISSION[m] && canAccess(user, MODULE_PERMISSION[m])) && dockets.every((k) => !!k && canAccess(user, DOCKET_SOURCES[k.source].module));
 }
 
 export async function listEmailLogs(user: SessionUser, sp: SP): Promise<Row[]> {

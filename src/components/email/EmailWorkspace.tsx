@@ -1,11 +1,11 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useMemo, useState, useTransition } from "react";
+import { useEffect, useMemo, useState, useTransition } from "react";
 import Link from "@/components/AppLink";
 import { EmailHtml } from "@/components/email/EmailHtml";
 import { Card, Notice } from "@/components/ui";
-import { formatDate } from "@/lib/dates";
+import { formatDate, todayIST } from "@/lib/dates";
 import type { ComposeInput, ComposeResult, DraftEdit, EmailDraft, SendOutcome, SendResult } from "@/lib/email-draft";
 
 export interface PickerModule {
@@ -42,6 +42,7 @@ export function EmailWorkspace({
   modules,
   selectedModules,
   records,
+  picked,
   sender,
   prepare,
   send,
@@ -51,13 +52,15 @@ export function EmailWorkspace({
   modules: PickerModule[];
   selectedModules: string[];
   records: PickerRecord[];
+  /** record opened from its own screen: selected and prepared at once */
+  picked?: string;
   sender: { usable: boolean; message: string };
   prepare: (input: ComposeInput) => Promise<ComposeResult>;
   send: (input: ComposeInput & { requestId: string }) => Promise<SendResult>;
 }) {
   const router = useRouter();
   const [moduleChoice, setModuleChoice] = useState<Set<string>>(new Set(selectedModules));
-  const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [selected, setSelected] = useState<Set<string>>(new Set(picked ? [picked] : []));
   const [drafts, setDrafts] = useState<EmailDraft[] | null>(null);
   const [edits, setEdits] = useState<Record<string, DraftEdit>>({});
   const [dirty, setDirty] = useState(false);
@@ -82,6 +85,7 @@ export function EmailWorkspace({
     const params = new URLSearchParams(window.location.search);
     if (moduleChoice.size) params.set("modules", [...moduleChoice].join(","));
     else params.delete("modules");
+    params.delete("pick");
     setSelected(new Set());
     setDrafts(null);
     setResults(null);
@@ -107,13 +111,20 @@ export function EmailWorkspace({
         return;
       }
       setDrafts(res.drafts);
-      setEdits(Object.fromEntries(res.drafts.map((d) => [d.key, { key: d.key, to: d.to, cc: d.cc, bcc: d.bcc, subject: d.subject, intro: d.intro, closing: d.closing }])));
+      setEdits(Object.fromEntries(res.drafts.map((d) => [d.key, { key: d.key, to: d.to, cc: d.cc, bcc: d.bcc, subject: d.subject, intro: d.intro, closing: d.closing, nextFollowUpDate: d.nextFollowUpDate, followUpNote: d.followUpNote }])));
       setDirty(false);
       setConfirm(false);
       setResults(null);
       if (!withEdits) setRequestId(newRequestId());
     });
   }
+
+  useEffect(() => {
+    if (!picked) return;
+    const t = setTimeout(() => runPrepare(false), 0);
+    return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once, when opened for one record
+  }, []);
 
   function runSend() {
     if (!drafts) return;
@@ -174,7 +185,7 @@ export function EmailWorkspace({
                 <span>
                   <b>{m.label}</b>
                   <small>{m.rule}</small>
-                  <small className={m.to ? "text-green" : "text-orange"}>{m.to ? `To: ${m.to}` : "No recipient set: enter it when sending"}</small>
+                  <small className={m.to || m.key === "courier" ? "text-green" : "text-orange"}>{m.to ? `To: ${m.to}` : m.key === "courier" ? "To: the email of each courier company" : "No recipient set: enter it when sending"}</small>
                 </span>
               </label>
             ))}
@@ -222,7 +233,7 @@ export function EmailWorkspace({
           {drafts.map((d, i) => {
             const e = edits[d.key] ?? d;
             return (
-              <Card key={d.key} title={`Email ${i + 1} of ${drafts.length}: ${d.modules.map((m) => `${m.label} (${m.count})`).join(", ")}`} description={d.configured ? "To is taken from the dealer's email recipients for this module." : "No recipient is set for this module: enter the To address."}>
+              <Card key={d.key} title={`Email ${i + 1} of ${drafts.length}: ${d.modules.map((m) => `${m.label} (${m.count})`).join(", ")}`} description={d.configured ? `To is taken from the ${d.key.startsWith("courier:") ? "list of courier companies or the" : "dealer's"} email recipients for this module.` : "No recipient is set for this module: enter the To address."}>
                 <div className="form-grid">
                   <EmailField label="To" value={e.to} onChange={(v) => edit(d.key, "to", v)} required />
                   <EmailField label="CC" value={e.cc} onChange={(v) => edit(d.key, "cc", v)} />
@@ -240,6 +251,19 @@ export function EmailWorkspace({
                     <textarea className="textarea" rows={4} maxLength={2000} value={e.closing} onChange={(ev) => edit(d.key, "closing", ev.target.value)} />
                     <span className="field-hint">The record tables come from the DMS records and cannot be edited here; change the record itself if a value is wrong.</span>
                   </div>
+                  {d.modules.some((m) => m.key === "courier") && (
+                    <>
+                      <div className="field">
+                        <label htmlFor={`next-${i}`}>Next follow-up date</label>
+                        <input id={`next-${i}`} className="input" type="date" min={todayIST()} value={e.nextFollowUpDate} onChange={(ev) => edit(d.key, "nextFollowUpDate", ev.target.value)} />
+                        <span className="field-hint">Optional. Your own reminder; not part of the email.</span>
+                      </div>
+                      <div className="field field-wide">
+                        <label htmlFor={`note-${i}`}>Remarks (not sent)</label>
+                        <input id={`note-${i}`} className="input" maxLength={500} value={e.followUpNote} onChange={(ev) => edit(d.key, "followUpNote", ev.target.value)} />
+                      </div>
+                    </>
+                  )}
                 </div>
                 <div className="email-preview-head">
                   <b>Preview</b>

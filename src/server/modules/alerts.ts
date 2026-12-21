@@ -76,7 +76,7 @@ export async function collectAlerts(user: SessionUser, sp: SP): Promise<Alert[]>
         id: `claim:${c.id}`,
         module: c.claimType,
         reference: c.invoiceNo,
-        detail: c.status === "Hold" ? `On hold: ${c.holdReason}` : c.deliveryStatus === "On The Way" ? `In transit, pending ${money(pending)}` : `Credit pending ${money(pending)}`,
+        detail: c.status === "Hold" ? `On hold: ${c.holdReason}` : c.deliveryStatus === "On The Way" ? `On The Way, pending ${money(pending)}` : `Credit pending ${money(pending)}`,
         since: c.invoiceDate,
         ageDays: age(c.invoiceDate),
         dueDate: "",

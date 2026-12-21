@@ -215,7 +215,8 @@ function FieldInput({
           min={f.type === "money" || f.type === "number" ? f.min ?? 0 : undefined}
           max={f.type === "date" && f.notFuture ? todayIST() : f.max}
           inputMode={f.type === "money" ? "decimal" : f.type === "number" || f.type === "mobile" ? "numeric" : undefined}
-          autoComplete={f.type === "password" ? "new-password" : "off"}
+          autoComplete={f.type === "password" ? "new-password" : f.suggest ? undefined : "off"}
+          list={f.suggest ? `${id}-list` : undefined}
           onBlur={onBlur}
           onChange={(e) => onChange(f.uppercase ? e.target.value.toUpperCase() : e.target.value)}
         />
@@ -238,6 +239,13 @@ function FieldInput({
         {required && <span className="req"> *</span>}
       </label>
       {control}
+      {f.suggest && (
+        <datalist id={`${id}-list`}>
+          {options.map((o) => (
+            <option key={o.value} value={o.value} />
+          ))}
+        </datalist>
+      )}
       {f.hint && !error && !note && (
         <span className="field-hint" id={`${id}-hint`}>
           {f.hint}
@@ -273,6 +281,7 @@ export function EntityForm({
   branchFields,
   check,
   clearOnSuccess,
+  confirm,
 }: {
   sections: FormSection[];
   action: (prev: ActionState, formData: FormData) => Promise<ActionState>;
@@ -293,6 +302,8 @@ export function EntityForm({
   check?: FormCheckConfig;
   /** fields emptied after a successful save (e.g. a password) */
   clearOnSuccess?: string[];
+  /** asked before saving when this field is filled with a new value */
+  confirm?: { field: string; message: string };
 }) {
   const [state, formAction] = useActionState(action, initialActionState);
   const [pending, startTransition] = useTransition();
@@ -439,6 +450,8 @@ export function EntityForm({
   function onSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const fd = new FormData(e.currentTarget);
+    const asked = confirm ? String(fd.get(confirm.field) ?? "") : "";
+    if (confirm && asked && asked !== (defaults[confirm.field] ?? "") && !window.confirm(confirm.message)) return;
     lastSubmit.current = fd;
     startTransition(() => formAction(fd));
   }
@@ -526,7 +539,7 @@ export function EntityForm({
                   f={f}
                   value={values[f.name] ?? ""}
                   onChange={(v) => set(f.name, v)}
-                  options={f.type === "select" ? optionsFor(f) : []}
+                  options={f.type === "select" ? optionsFor(f) : f.suggest ? dynamicOptions[f.name] ?? [] : []}
                   error={errors[f.name]}
                   required={isFieldRequired(f, ctx)}
                   note={autofill?.field === f.name ? lookupNote : undefined}

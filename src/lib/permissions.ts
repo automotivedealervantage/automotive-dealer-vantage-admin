@@ -72,6 +72,7 @@ export type ModuleKey =
   | "warranty"
   | "fsc"
   | "otherClaims"
+  | "courierDockets"
   | "accident"
   | "tat"
   | "serviceTracker"
@@ -100,6 +101,7 @@ const SALES_MODULES: ModuleKey[] = [
   "dashboard",
   "vehicles",
   "otherClaims",
+  "courierDockets",
   "reportOtherClaims",
   "support",
   "alerts",
@@ -117,6 +119,7 @@ const SERVICE_MODULES: ModuleKey[] = [
   "warranty",
   "fsc",
   "otherClaims",
+  "courierDockets",
   "accident",
   "tat",
   "serviceTracker",
@@ -267,6 +270,7 @@ export const NAV: NavGroup[] = [
       { href: "/claims/warranty", label: "Warranty Claim", module: "warranty", icon: "shield" },
       { href: "/claims/fsc", label: "FSC Claim", module: "fsc", icon: "ticket" },
       { href: "/other-claims", label: "Other Claim", module: "otherClaims", icon: "file" },
+      { href: "/courier-dockets", label: "Courier Docket Tracking", module: "courierDockets", icon: "send" },
       { href: "/accident-claims", label: "Accident Claim", module: "accident", icon: "alert" },
       { href: "/warranty-letters", label: "Warranty Letters", module: "warranty", icon: "mail" },
     ],
@@ -404,6 +408,10 @@ const AUDIT_ENTITY_MODULES: Record<string, ModuleKey[]> = {
   "fsc claim": ["fsc"],
   claim: ["warranty", "fsc"],
   "other claim": ["otherClaims"],
+  "warranty courier docket": ["warranty"],
+  "fsc courier docket": ["fsc"],
+  "other courier docket": ["otherClaims"],
+  "courier company": ["courierDockets"],
   "accident claim": ["accident"],
   tat: ["tat"],
   "job card": ["jobCards"],
