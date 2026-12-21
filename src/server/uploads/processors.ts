@@ -5,6 +5,7 @@ import type { SessionUser } from "@/lib/permissions";
 import { ACCIDENT_STATUSES, autoClaimStatus, serviceDueDates, serviceType, validateAccidentShares } from "@/lib/rules";
 import { EMPLOYEE_DEPARTMENTS, EMPLOYEE_DESIGNATIONS, type Branch, type Claim, type ClaimType, type Dealer, type ServiceVehicle, type Vehicle } from "@/lib/types";
 import type { UploadKey, UploadRowResult } from "@/lib/uploads";
+import { auditDocket, deliveredPatch, docketErrors, EMPTY_DOCKET, FIRST_DOCKET, firstDocket } from "@/server/modules/courierDockets";
 import { canSeeSalary, employeeSerial, freeEmployeeCode, reserveEmployeeId, takenEmployeeCodes } from "@/server/modules/employees";
 import { STOCK_LOCATIONS, syncServiceTracker } from "@/server/modules/vehicles";
 import { getStore, type DataStore } from "@/server/store";
@@ -224,7 +225,7 @@ function optionalAmount(value: Cell, label: string, current: number | null | und
 }
 
 function claimProcessor(type: ClaimType): Processor {
-  return async (rows, { dealer, branch }) => {
+  return async (rows, { user, dealer, branch }) => {
     const existing = await getStore().list("claims", { dealerId: dealer.id, branchId: branch!.id, claimType: type });
     const byRef = new Map(existing.map((c) => [c.invoiceNo.trim().toUpperCase(), c]));
     const seen = new Set<string>();
@@ -243,7 +244,20 @@ function claimProcessor(type: ClaimType): Processor {
         const current = byRef.get(ref);
         if (current && type === "Warranty") throw new RowError(`Ref No ${ref} already exists for this branch.`);
         const rejectionValue = current?.rejectionValue ?? 0;
-        const deliveryDate = date(r.get("deliveryDate"), "Delivery Date", { notFuture: true });
+        // blank cells keep the saved courier details; a saved delivery date is corrected only on the docket (with a reason)
+        const before = current ? firstDocket(current) : EMPTY_DOCKET;
+        const fileDelivery = date(r.get("deliveryDate"), "Delivery Date", { notFuture: true });
+        const docket = {
+          ...before,
+          lrNo: code(r.get("lrNo")) || before.lrNo,
+          lrDate: date(r.get("lrDate"), "LR Date", { notFuture: true }) || before.lrDate,
+          courierName: text(r.get("courierName"), 80) || before.courierName,
+          deliveryDate: before.deliveryDate || fileDelivery,
+        };
+        const wrong = docketErrors(before, docket, (current?.extraDockets ?? []).map((d) => d.lrNo), "");
+        if (wrong.deliveryDate) throw new RowError(wrong.deliveryDate);
+        if (docket.lrNo && wrong.lrNo) throw new RowError(wrong.lrNo);
+        const keptDelivery = !!before.deliveryDate && !!fileDelivery && fileDelivery !== before.deliveryDate;
         const notes = [text(r.get("excelClaimType"), 80) && `Excel claim type: ${text(r.get("excelClaimType"), 80)}`, text(r.get("excelStatus"), 60) && `Excel status: ${text(r.get("excelStatus"), 60)}`]
           .filter(Boolean)
           .join("; ");
@@ -258,12 +272,10 @@ function claimProcessor(type: ClaimType): Processor {
             invoiceNo: ref,
             invoiceDate,
             sapRsoNo: code(r.get("sapRsoNo")),
-            lrNo: code(r.get("lrNo")),
-            lrDate: date(r.get("lrDate"), "LR Date", { notFuture: true }),
-            courierName: text(r.get("courierName"), 80),
+            ...docket,
+            ...deliveredPatch(before, docket, user),
             claimValue,
-            deliveryStatus: deliveryDate ? "Delivered" : "On The Way",
-            deliveryDate,
+            deliveryStatus: docket.deliveryDate ? "Delivered" : "On The Way",
             creditDate: date(r.get("creditDate"), "Credit Date", { notFuture: true }),
             creditValue,
             rejectionValue,
@@ -278,7 +290,7 @@ function claimProcessor(type: ClaimType): Processor {
             remarks: current ? (notes ? `${current.remarks ? `${current.remarks}\n` : ""}${notes}` : current.remarks) : notes,
           },
         });
-        results.push(ok(r.row, ref, current ? "Updated" : "Added", current ? "Existing claim updated." : `Saved as ${autoClaimStatus(claimValue, creditValue, rejectionValue)}.`));
+        results.push(ok(r.row, ref, current ? "Updated" : "Added", current ? `Existing claim updated.${keptDelivery ? " Its saved delivery date was kept; correct it on the docket." : ""}` : `Saved as ${autoClaimStatus(claimValue, creditValue, rejectionValue)}.`));
       } catch (err) {
         results.push(ok(r.row, ref, "Failed", failMessage(err)));
       }
@@ -290,10 +302,12 @@ function claimProcessor(type: ClaimType): Processor {
       for (const p of chunk) {
         if (p.existing) {
           await tx.update("claims", p.existing.id, p.data);
+          await auditDocket(user, p.existing, FIRST_DOCKET, firstDocket(p.existing), firstDocket(p.data), "", tx);
         } else {
           const clash = await tx.list("claims", { dealerId: dealer.id, branchId: branch!.id, claimType: type, invoiceNo: p.ref });
           if (clash.length) throw new RowError(`Ref No ${p.ref} was added by someone else meanwhile. Upload again.`);
-          await tx.create("claims", p.data);
+          const made = await tx.create("claims", p.data);
+          await auditDocket(user, made, FIRST_DOCKET, EMPTY_DOCKET, firstDocket(p.data), "", tx);
         }
       }
     });

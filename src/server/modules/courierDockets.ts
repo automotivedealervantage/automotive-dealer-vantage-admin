@@ -59,7 +59,7 @@ export const claimNoOf = (c: ClaimRecord) => (isOtherClaim(c) ? c.documentsNo ||
 export const claimHrefOf = (c: ClaimRecord) => (isOtherClaim(c) ? `/other-claims/${c.id}` : `/claims/${sourceOf(c)}/${c.id}`);
 
 /** The claim's own courier fields. */
-export function firstDocket(c: ClaimRecord): DocketFields {
+export function firstDocket(c: Partial<DocketFields>): DocketFields {
   return {
     courierName: c.courierName ?? "",
     lrNo: c.lrNo ?? "",

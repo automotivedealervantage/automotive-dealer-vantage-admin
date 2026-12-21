@@ -63,7 +63,7 @@ const claimColumns: UploadColumn[] = [
   { key: "claimValue", label: "Claim Value", aliases: ["Claim Amount"], required: true, format: AMOUNT },
   { key: "creditValue", label: "Credit Value", aliases: ["Credit Amount"], format: AMOUNT },
   { key: "creditDate", label: "Credit Date", format: DATE },
-  { key: "deliveryDate", label: "Delivery Date", format: `${DATE}; filled = Delivered, blank = On The Way` },
+  { key: "deliveryDate", label: "Delivery Date", format: `${DATE}; filled = Delivered, blank = On The Way (or as saved before)` },
   { key: "excelClaimType", label: "Claim Type", aliases: ["Claim Type Name"], format: "Optional, kept in remarks" },
   { key: "excelStatus", label: "Status", format: "Optional, kept in remarks (status is calculated from the amounts)" },
 ];
