@@ -231,6 +231,7 @@ export const callListColumns: Column[] = [
   { key: "service", label: "Service" },
   { key: "callStatus", label: "Call status", type: "badge" },
   { key: "customerResponse", label: "Customer response" },
+  { key: "appointmentDate", label: "Appointment", type: "date" },
   { key: "nextFollowUpDate", label: "Next follow-up", type: "date" },
   { key: "callRemarks", label: "Remarks" },
   { key: "assignedCre", label: "CRE" },
@@ -266,6 +267,8 @@ export async function listCalls(user: SessionUser, sp: SP): Promise<Row[]> {
         service: e ? serviceLabel(e.serviceNo) : "—",
         callStatus: c.callStatus,
         customerResponse: c.customerResponse,
+        // the service's current appointment, also when it was booked or moved outside this call
+        appointmentDate: e?.appointmentDate || c.appointmentDate || "",
         nextFollowUpDate: c.nextFollowUpDate,
         callRemarks: c.callRemarks,
         assignedCre: c.assignedCre || v.assignedCre,

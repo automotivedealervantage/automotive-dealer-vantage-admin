@@ -181,6 +181,27 @@ export const step3Sections: FormSection[] = [
   },
 ];
 
+/** All details of an invoiced bill on one form; each step keeps its own price. */
+export const modifySections: FormSection[] = [
+  {
+    title: "Invoice & prices",
+    fields: [
+      { name: "invoiceNo", label: "Invoice no.", required: true, maxLength: 30, uppercase: true },
+      { name: "invoiceDate", label: "Invoice date", type: "date", required: true, notFuture: true },
+      { name: "rtoPrice", label: "Step 1 · RTO price incl. GST (₹)", type: "money", required: true, min: 1 },
+      { name: "financePrice", label: "Step 2 · Finance price incl. GST (₹)", type: "money", required: true, min: 1 },
+      { name: "price", label: "Step 3 · Invoice price incl. GST (₹)", type: "money", required: true, min: 1 },
+      { name: "received", label: "Received (₹)", type: "money" },
+    ],
+  },
+  ...step1Sections.slice(1),
+  ...step3Sections.slice(1),
+  {
+    title: "Reason",
+    fields: [{ name: "reason", label: "Reason for the change", type: "textarea", required: true, maxLength: 300, hint: "Kept in the bill's History." }],
+  },
+];
+
 export const form21Sections: FormSection[] = [
   {
     title: "Form 21",

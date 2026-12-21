@@ -23,6 +23,7 @@ import {
   modelFor,
   modelKey,
   modelSections,
+  modifySections,
   nameMasterSections,
   profileId,
   profileSections,
@@ -324,6 +325,118 @@ export async function saveStep3Action(saleId: string, _prev: ActionState, formDa
     return { ok: true };
   });
   if (result.ok) redirect(`/vehicle-billing/${saleId}?saved=3`);
+  return result;
+}
+
+/**
+ * Changes a bill after its Tax Invoice. GST rate and seller details stay as invoiced. Only the
+ * fields changed here go to the Vehicle Master, so a later RTO / insurance update there is kept.
+ */
+export async function modifyInvoicedSaleAction(saleId: string, _prev: ActionState, formData: FormData): Promise<ActionState> {
+  const result = await guarded(async () => {
+    const user = await assertModule("vehicles");
+    const sale = await getOwned(user, "vehicleSales", saleId);
+    if (sale.status !== "Invoiced") throw new RuleError("Only an invoiced bill is modified here.");
+    const vehicle = await getOwned(user, "vehicles", sale.vehicleId);
+    const parsed = parseForm(modifySections, formData);
+    if ("state" in parsed) return parsed.state;
+    const v = parsed.values;
+    const store = getStore();
+    const errors: Record<string, string> = {};
+    const aadhaar = digits(v.aadhaar);
+    if (v.aadhaar && aadhaar.length !== 12) errors.aadhaar = "Aadhaar must have 12 digits.";
+    if (v.pan && !PAN_RE.test(v.pan)) errors.pan = "Enter a valid PAN, e.g. ABCDE1234F.";
+    if (v.pinCode && !/^\d{6}$/.test(v.pinCode)) errors.pinCode = "PIN code must have 6 digits.";
+    if (vehicle.billingDate && v.invoiceDate < vehicle.billingDate) errors.invoiceDate = "Invoice date cannot be before the TVSM billing date.";
+    else if (sale.form21 && v.invoiceDate > sale.form21.deliveryDate) errors.invoiceDate = "Invoice date cannot be after the Form 21 delivery date; correct Form 21 first.";
+    const sameNo = (await store.list("vehicleSales", { dealerId: sale.dealerId, invoiceNo: v.invoiceNo })).find((s) => s.id !== saleId);
+    if (sameNo) errors.invoiceNo = `Invoice no. ${v.invoiceNo} is already used (chassis ${sameNo.chassisNo}).`;
+    const registrationNo = normalizeRegNo(v.registrationNo);
+    if (!isRegNo(registrationNo)) errors.registrationNo = "Enter a valid registration number, e.g. DL1LAB1234.";
+    else if (registrationNo !== sale.registrationNo) {
+      const same = (await store.list("vehicles", { dealerId: vehicle.dealerId, registrationNo }, { fields: ["chassisNo"] })).find((x) => x.id !== vehicle.id);
+      if (same) errors.registrationNo = `Registration number already used for chassis ${same.chassisNo}.`;
+    }
+    if (v.registrationDate < v.invoiceDate) errors.registrationDate = "Registration date cannot be before the invoice date.";
+    if (v.insuranceExpiryDate <= v.insuranceDate) errors.insuranceExpiryDate = "Expiry date must be after the insurance date.";
+    const received = Number(v.received || 0);
+    if (received > Number(v.price)) errors.received = "Received cannot be more than the invoice price.";
+    const masters = await billingMasters(sale.dealerId);
+    if (v.financierName !== sale.financierName && !activeName(masters, "Financier", v.financierName)) errors.financierName = "Choose a financier from the Financier master.";
+    if (v.insuranceCompany !== sale.insuranceCompany && !activeName(masters, "Insurance", v.insuranceCompany)) errors.insuranceCompany = "Choose an insurance company from the Insurance master.";
+    if (Object.keys(errors).length) return fail(errors);
+    if (v.customerType !== sale.customerType) await assertCustomerType(sale.branchId, v.customerType);
+
+    const gate = await alertGate(user, formData, { dealerId: vehicle.dealerId, refs: [{ frameNo: vehicle.chassisNo }], module: "Vehicle Billing", action: "Edit" });
+    if (gate.block) return { alertGate: gate.block };
+    await gate.commit(
+      () =>
+        store.transaction(async (tx) => {
+          const s = await tx.get("vehicleSales", saleId);
+          if (!s || s.status !== "Invoiced" || !s.finance || !s.invoice) throw new RuleError("This billing was changed meanwhile; open it again.");
+          const fresh = await tx.get("vehicles", s.vehicleId);
+          if (fresh?.status !== "SOLD") throw new RuleError(`The vehicle is ${fresh?.status ?? "missing"} in the Vehicle Master; this bill can no longer be modified.`);
+          const text = {
+            invoiceNo: v.invoiceNo,
+            invoiceDate: v.invoiceDate,
+            customerName: v.customerName,
+            relationName: v.relationName,
+            address: v.address,
+            pinCode: v.pinCode,
+            state: v.state,
+            mobile: v.mobile,
+            dob: v.dob,
+            aadhaar,
+            pan: v.pan,
+            customerType: v.customerType,
+            colour: v.colour,
+            financierName: v.financierName,
+            registrationNo,
+            registrationDate: v.registrationDate,
+            insuranceCompany: v.insuranceCompany,
+            insurancePolicyNo: v.insurancePolicyNo,
+            insuranceDate: v.insuranceDate,
+            insuranceExpiryDate: v.insuranceExpiryDate,
+          };
+          const changed = (k: keyof typeof text) => (s[k] ?? "") !== text[k];
+          const labels = new Map(modifySections.flatMap((x) => x.fields).map((f) => [f.name, f.label]));
+          const changes = (Object.keys(text) as (keyof typeof text)[])
+            .filter(changed)
+            // identity numbers are not written into the history
+            .map((k) => (k === "aadhaar" || k === "pan" ? `${labels.get(k)} changed` : `${labels.get(k)}: ${s[k] || "blank"} → ${text[k] || "blank"}`));
+          const amount = (label: string, from: number, to: number) => from !== to && changes.push(`${label}: ${money(from)} → ${money(to)}`);
+          amount("RTO price", s.rto.price, Number(v.rtoPrice));
+          amount("Finance price", s.finance.price, Number(v.financePrice));
+          amount("Invoice price", s.invoice.price, Number(v.price));
+          amount("Received", s.invoice.received, received);
+          if (!changes.length) throw new RuleError("Nothing was changed.");
+          const sameState = stateCode(v.state) === stateCode(s.seller.state);
+          await tx.update("vehicleSales", saleId, {
+            ...text,
+            fy: fyOf(v.invoiceDate),
+            rto: splitGst(Number(v.rtoPrice), s.rto.gstRate, sameState),
+            finance: { ...s.finance, ...splitGst(Number(v.financePrice), s.finance.gstRate, sameState) },
+            invoice: splitGst(Number(v.price), s.invoice.gstRate, sameState, received),
+            history: [...s.history, { at: at(), by: user.username, changes: [`Bill modified (${v.reason})`, ...changes] }],
+          });
+          const patch = {
+            ...(changed("customerName") ? { customerName: text.customerName } : {}),
+            ...(changed("mobile") ? { mobileNo: text.mobile } : {}),
+            ...(changed("customerType") ? { customerType: text.customerType } : {}),
+            ...(changed("registrationNo") ? { registrationNo } : {}),
+            ...(changed("registrationDate") ? { registrationDate: text.registrationDate } : {}),
+            ...(changed("insuranceCompany") ? { insuranceCompany: text.insuranceCompany } : {}),
+            ...(changed("insurancePolicyNo") ? { insurancePolicyNo: text.insurancePolicyNo } : {}),
+            ...(changed("insuranceExpiryDate") ? { insuranceExpiryDate: text.insuranceExpiryDate } : {}),
+          };
+          if (Object.keys(patch).length) await syncServiceTracker(tx, await tx.update("vehicles", s.vehicleId, patch));
+          await audit(user, "update", "vehicle billing", saleId, `Invoiced bill ${s.invoiceNo} of ${s.chassisNo} modified (${v.reason}): ${changes.join("; ")}`, { dealerId: s.dealerId, branchId: s.branchId }, tx);
+        }),
+      () => ({ id: saleId, href: `/vehicle-billing/${saleId}` }),
+    );
+    return { ok: true };
+  });
+  if (result.ok) redirect(`/vehicle-billing/${saleId}?saved=modified`);
   return result;
 }
 

@@ -22,6 +22,7 @@ const SAVED: Record<string, string> = {
   "2": "Step 2 (Finance & Insurance) saved. Go to step 3.",
   "3": "Tax invoice saved. The vehicle is SOLD in the Vehicle Master with its RTO and insurance details, and is in Service Tracker.",
   form21: "Form 21 saved.",
+  modified: "Bill modified. Print it again; the old values are in History.",
 };
 
 function Amounts({ a }: { a: InvoiceAmounts }) {
@@ -210,7 +211,17 @@ export default async function VehicleSalePage({ params, searchParams }: { params
           </>
         }
         back={{ href: "/vehicle-billing", label: "Vehicle Billing" }}
-        actions={open && <ActionButton action={cancelSaleAction.bind(null, s.id)} label="Cancel billing" icon="x" variant="danger" confirm={`Cancel billing ${s.invoiceNo}? The vehicle stays in STOCK and this invoice number is not used again.`} />}
+        actions={
+          open ? (
+            <ActionButton action={cancelSaleAction.bind(null, s.id)} label="Cancel billing" icon="x" variant="danger" confirm={`Cancel billing ${s.invoiceNo}? The vehicle stays in STOCK and this invoice number is not used again.`} />
+          ) : (
+            s.status === "Invoiced" && (
+              <ButtonLink href={`/vehicle-billing/${s.id}/edit`} icon="edit" variant="primary">
+                Modify bill
+              </ButtonLink>
+            )
+          )
+        }
       />
       {sp.saved && SAVED[sp.saved] && <Notice kind="success">{SAVED[sp.saved]}</Notice>}
       {s.status === "Cancelled" && <Notice kind="warn">{s.cancelReason || "This billing is cancelled."} The vehicle stays in STOCK.</Notice>}
