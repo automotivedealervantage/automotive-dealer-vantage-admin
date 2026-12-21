@@ -12,7 +12,7 @@ import { readSP } from "@/server/common";
 import { commentSections, responseSections, ticketHours } from "@/server/modules/support";
 import { closeTicketAction, commentTicketAction, reopenTicketAction, respondTicketAction } from "@/server/modules/support.actions";
 import { ensureVisible, nameMaps } from "@/server/scope";
-import { cloudinaryReady } from "@/server/cloudinary";
+import { storageReady } from "@/server/storage";
 import { getStore } from "@/server/store";
 
 export const metadata: Metadata = { title: "Ticket" };
@@ -79,7 +79,7 @@ export default async function TicketPage({ params, searchParams }: { params: Pro
             content: (
               <>
                 <Card title="Attachments" description="Screenshots and documents. Stored privately; links open only for users who can see this ticket.">
-                  <Attachments entity="supportTickets" recordId={t.id} files={t.attachments ?? []} enabled={cloudinaryReady()} currentUser={user.username} isSuper={user.role === "SUPER_ADMIN"} />
+                  <Attachments entity="supportTickets" recordId={t.id} files={t.attachments ?? []} enabled={storageReady()} currentUser={user.username} isSuper={user.role === "SUPER_ADMIN"} />
                 </Card>
               </>
             ),

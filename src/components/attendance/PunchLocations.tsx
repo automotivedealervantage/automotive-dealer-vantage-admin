@@ -3,7 +3,7 @@ import { formatDistance, istTime, locationText, locationTone, mapUrl } from "@/l
 import type { EmployeeAttendance, GpsEvidence } from "@/lib/types";
 import "./calendar.css";
 
-function One({ title, at, gps, qr }: { title: string; at: string | null; gps: GpsEvidence | null; qr: boolean | null | undefined }) {
+function One({ title, at, gps, qr, selfie }: { selfie: string; title: string; at: string | null; gps: GpsEvidence | null; qr: boolean | null | undefined }) {
   const url = mapUrl(gps);
   const text = locationText(gps);
   return (
@@ -13,6 +13,12 @@ function One({ title, at, gps, qr }: { title: string; at: string | null; gps: Gp
         {text && <span className={`mark t-${locationTone(gps)}`}>{text}</span>}
       </div>
       <strong>{title}</strong>
+      {selfie && (
+        <a href={selfie} target="_blank" rel="noopener noreferrer">
+          {/* eslint-disable-next-line @next/next/no-img-element -- private, short-lived signed URL */}
+          <img className="loc-selfie" src={selfie} alt={`${title} selfie`} />
+        </a>
+      )}
       {gps && gps.lat !== null ? (
         <dl>
           {gps.distanceM !== null && (
@@ -47,11 +53,11 @@ function One({ title, at, gps, qr }: { title: string; at: string | null; gps: Gp
 }
 
 /** Where the employee was at punch in and punch out. */
-export function PunchLocations({ rec }: { rec: Pick<EmployeeAttendance, "punchInAt" | "punchOutAt" | "gpsIn" | "gpsOut" | "qrIn" | "qrOut"> }) {
+export function PunchLocations({ rec, selfies }: { selfies: { in: string; out: string }; rec: Pick<EmployeeAttendance, "punchInAt" | "punchOutAt" | "gpsIn" | "gpsOut" | "qrIn" | "qrOut"> }) {
   return (
     <div className="loc-grid">
-      <One title="Punch in" at={rec.punchInAt} gps={rec.gpsIn} qr={rec.qrIn} />
-      <One title="Punch out" at={rec.punchOutAt} gps={rec.gpsOut} qr={rec.qrOut} />
+      <One title="Punch in" at={rec.punchInAt} gps={rec.gpsIn} qr={rec.qrIn} selfie={selfies.in} />
+      <One title="Punch out" at={rec.punchOutAt} gps={rec.gpsOut} qr={rec.qrOut} selfie={selfies.out} />
     </div>
   );
 }

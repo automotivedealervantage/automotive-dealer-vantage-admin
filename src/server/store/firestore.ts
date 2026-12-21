@@ -16,7 +16,7 @@ import type { DataStore, NewRecord, Where } from "./types";
 
 const APP_NAME = "adv-dms";
 
-function firebaseApp(): App {
+export function firebaseApp(): App {
   if (getApps().some((a) => a.name === APP_NAME)) return getApp(APP_NAME);
   const projectId = process.env.FIREBASE_PROJECT_ID;
   const clientEmail = process.env.FIREBASE_CLIENT_EMAIL;

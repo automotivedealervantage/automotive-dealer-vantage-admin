@@ -13,7 +13,7 @@ import { customerTypeOptions, readSP } from "@/server/common";
 import { ACCIDENT_AUTOFILL, accidentSections } from "@/server/modules/accident";
 import { updateAccidentAction } from "@/server/modules/accident.actions";
 import { ensureVisible, nameMaps } from "@/server/scope";
-import { cloudinaryReady } from "@/server/cloudinary";
+import { storageReady } from "@/server/storage";
 import { getStore } from "@/server/store";
 
 export const metadata: Metadata = { title: "Accident claim" };
@@ -73,7 +73,7 @@ export default async function AccidentPage({ params, searchParams }: { params: P
             content: (
               <>
                 <Card title="Attachments" description="Photos and documents. Stored privately; links open only for users who can see this record.">
-                  <Attachments entity="accidentClaims" recordId={a.id} files={a.attachments ?? []} enabled={cloudinaryReady()} currentUser={user.username} isSuper={user.role === "SUPER_ADMIN"} />
+                  <Attachments entity="accidentClaims" recordId={a.id} files={a.attachments ?? []} enabled={storageReady()} currentUser={user.username} isSuper={user.role === "SUPER_ADMIN"} />
                 </Card>
               </>
             ),

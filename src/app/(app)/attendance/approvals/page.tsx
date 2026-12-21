@@ -19,7 +19,7 @@ export default async function AttendanceApprovalsPage({ searchParams }: { search
     <>
       <PageHeader
         title="Manual Attendance Approval"
-        description="Manual entries, corrections of existing attendance, and app punches outside the branch rules. Approve the selected rows, or open a row to see the details, the location check and the history, and to reject with a reason."
+        description="App punches with their selfies, manual entries and corrections. Check that the selfie is the right employee, then approve the selected rows, or open a row to see the details, the location check and the history, and to reject with a reason."
       />
       {scope.mode !== "branch" && <FilterBar action="/attendance/approvals" sp={sp} scopeMode={scope.mode} scope={scope.options} />}
       <Card flush>

@@ -11,7 +11,7 @@ import { customerTypeOptions, readSP } from "@/server/common";
 import { MOTOR_CHASSIS_AUTOFILL, motorChassisSections } from "@/server/modules/finance";
 import { updateMotorChassisAction } from "@/server/modules/finance.actions";
 import { ensureVisible, nameMaps } from "@/server/scope";
-import { cloudinaryReady } from "@/server/cloudinary";
+import { storageReady } from "@/server/storage";
 import { getStore } from "@/server/store";
 
 export const metadata: Metadata = { title: "Replacement case" };
@@ -64,7 +64,7 @@ export default async function MotorChassisCasePage({ params, searchParams }: { p
             content: (
               <>
                 <Card title="Attachments" description="Photos and documents. Stored privately; links open only for users who can see this record.">
-                  <Attachments entity="motorChassis" recordId={c.id} files={c.attachments ?? []} enabled={cloudinaryReady()} currentUser={user.username} isSuper={user.role === "SUPER_ADMIN"} />
+                  <Attachments entity="motorChassis" recordId={c.id} files={c.attachments ?? []} enabled={storageReady()} currentUser={user.username} isSuper={user.role === "SUPER_ADMIN"} />
                 </Card>
               </>
             ),

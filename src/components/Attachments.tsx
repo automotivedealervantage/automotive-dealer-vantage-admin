@@ -4,9 +4,10 @@ import { useRouter } from "next/navigation";
 import { useRef, useState, useTransition } from "react";
 import { ATTACHMENT_ACCEPT, MAX_ATTACHMENT_BYTES, MAX_ATTACHMENTS, type AttachmentEntity } from "@/lib/attachments";
 import type { Attachment } from "@/lib/types";
-import { sendFile } from "@/lib/uploadFile";
+import { sendFile, shrinkImage } from "@/lib/uploadFile";
 import { removeAttachment, saveAttachment, startAttachmentUpload } from "@/server/attachments.actions";
 import { Icon } from "./Icon";
+import { useFileDrop } from "./useFileDrop";
 
 function size(bytes: number) {
   return bytes >= 1048576 ? `${(bytes / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1024))} KB`;
@@ -36,31 +37,32 @@ export function Attachments({
   const [, start] = useTransition();
   const [removing, setRemoving] = useState("");
 
+  const drop = useFileDrop(upload, !enabled || !canUpload || !!progress || files.length >= MAX_ATTACHMENTS);
+
   if (!enabled) {
-    return <p className="field-hint">File attachments are not configured yet (Cloudinary keys are missing).</p>;
+    return <p className="field-hint">File attachments are not configured yet (Firebase keys are missing).</p>;
   }
 
-  async function upload(list: FileList | null) {
-    if (!list?.length) return;
+  async function upload(list: File[]) {
+    if (!list.length) return;
     setError("");
-    const chosen = Array.from(list).slice(0, Math.max(0, MAX_ATTACHMENTS - files.length));
-    for (const file of chosen) {
+    const chosen = list.slice(0, Math.max(0, MAX_ATTACHMENTS - files.length));
+    for (const original of chosen) {
+      setProgress({ name: original.name, pct: 0 });
+      const file = await shrinkImage(original);
       if (file.size > MAX_ATTACHMENT_BYTES) {
         setError(`${file.name} is larger than 10 MB.`);
         continue;
       }
       setProgress({ name: file.name, pct: 0 });
-      const started = await startAttachmentUpload(entity, recordId);
+      const started = await startAttachmentUpload(entity, recordId, file.name, file.size);
       if (!started.ticket) {
         setError(started.error ?? "Upload not allowed.");
         break;
       }
-      const body = new FormData();
-      for (const [k, v] of Object.entries(started.ticket.fields)) body.set(k, v);
-      body.set("file", file);
       try {
-        const result = await sendFile(started.ticket.url, body, (pct) => setProgress({ name: file.name, pct }));
-        const saved = await saveAttachment(entity, recordId, result as never, file.name);
+        await sendFile(started.ticket, file, (pct) => setProgress({ name: file.name, pct }));
+        const saved = await saveAttachment(entity, recordId, started.ticket.path, file.name);
         if (saved.error) setError(saved.error);
       } catch (e) {
         setError(`${file.name}: ${(e as Error).message}`);
@@ -120,15 +122,22 @@ export function Attachments({
         <p className="field-hint">No files attached yet.</p>
       )}
       {canUpload && files.length < MAX_ATTACHMENTS && (
-        <label className={`dropzone dropzone-sm ${progress ? "is-busy" : ""}`}>
-          <input ref={input} type="file" multiple accept={ATTACHMENT_ACCEPT} disabled={!!progress} onChange={(e) => upload(e.target.files)} />
-          <Icon name="paperclip" size={18} />
-          <span>
-            <strong>{progress ? `Uploading ${progress.name}… ${progress.pct}%` : "Attach photos or PDF"}</strong>
-            <small>JPG, PNG, WEBP, HEIC or PDF, up to 10 MB each · {MAX_ATTACHMENTS - files.length} more allowed</small>
-          </span>
-          {progress && <i className="attach-progress" style={{ width: `${progress.pct}%` }} />}
-        </label>
+        <>
+          <label {...drop.area} className={`dropzone dropzone-sm ${progress ? "is-busy" : ""} ${drop.over ? "is-over" : ""}`}>
+            <input ref={input} type="file" multiple accept={ATTACHMENT_ACCEPT} disabled={!!progress} onChange={(e) => upload(Array.from(e.target.files ?? []))} />
+            <Icon name="paperclip" size={18} />
+            <span>
+              <strong>{progress ? `Uploading ${progress.name}… ${progress.pct}%` : "Choose photos or PDF, drag them here, or paste (Ctrl + V)"}</strong>
+              <small>JPG, PNG, WEBP, HEIC or PDF, up to 10 MB each · {MAX_ATTACHMENTS - files.length} more allowed</small>
+            </span>
+            {progress && <i className="attach-progress" style={{ width: `${progress.pct}%` }} />}
+          </label>
+          <div>
+            <button type="button" className="btn btn-secondary btn-sm" disabled={!!progress} onClick={async () => setError(await drop.pasteNow())}>
+              Paste image from clipboard
+            </button>
+          </div>
+        </>
       )}
       {error && (
         <div className="notice notice-error" role="alert">

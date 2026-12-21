@@ -13,8 +13,8 @@ export interface Row {
   [key: string]: CellValue | undefined;
 }
 
-/** map = a Google Maps address, shown as a "Map" link; files = one "name|address" per line, shown as links; links = the same as buttons to DMS pages */
-export type ColumnType = "text" | "mono" | "money" | "number" | "date" | "datetime" | "timestamp" | "badge" | "map" | "files" | "links" | "days" | "actions";
+/** map = a Google Maps address, shown as a "Map" link; files = one "name|address" per line, shown as links; links = the same as buttons to DMS pages; photos = "label|address" per line, shown as small pictures */
+export type ColumnType = "text" | "mono" | "money" | "number" | "date" | "datetime" | "timestamp" | "badge" | "map" | "files" | "links" | "photos" | "days" | "actions";
 
 export interface Column {
   key: string;

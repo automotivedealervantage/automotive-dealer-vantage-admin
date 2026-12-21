@@ -1,11 +1,10 @@
 import "server-only";
-import { createHash, timingSafeEqual } from "node:crypto";
+import { createHash } from "node:crypto";
 
 /**
- * Cloudinary (images and documents only; all data stays in Firestore).
+ * Cloudinary: ONLY for files uploaded before Firebase Storage was used (see server/storage.ts).
+ * Nothing new is uploaded here; the old files stay and are opened or removed through it.
  * Uses the REST API directly, signed with the API secret on the server:
- *  - uploads are signed for one folder and "authenticated" (private) delivery
- *  - every upload result is verified with Cloudinary's response signature
  *  - files are opened through short-lived signed download URLs
  * Env: CLOUDINARY_CLOUD_NAME, CLOUDINARY_API_KEY, CLOUDINARY_API_SECRET.
  */
@@ -24,10 +23,6 @@ function config(): Config | null {
   return { cloudName, apiKey, apiSecret };
 }
 
-export function cloudinaryReady(): boolean {
-  return config() !== null;
-}
-
 function need(): Config {
   const c = config();
   if (!c) throw new Error("Cloudinary is not configured (CLOUDINARY_CLOUD_NAME, CLOUDINARY_API_KEY, CLOUDINARY_API_SECRET).");
@@ -42,35 +37,6 @@ function sign(params: Record<string, string | number>, secret: string): string {
     .map((k) => `${k}=${params[k]}`)
     .join("&");
   return createHash("sha1").update(base + secret).digest("hex");
-}
-
-export interface UploadTicket {
-  url: string;
-  fields: Record<string, string>;
-}
-
-/** Signed parameters for ONE browser upload into `folder` (valid for about an hour, per Cloudinary). */
-export function uploadTicket(folder: string): UploadTicket {
-  const c = need();
-  const params = {
-    folder,
-    timestamp: Math.floor(Date.now() / 1000),
-    type: "authenticated",
-    allowed_formats: "jpg,jpeg,png,webp,heic,pdf",
-  };
-  return {
-    url: `https://api.cloudinary.com/v1_1/${c.cloudName}/auto/upload`,
-    fields: { ...Object.fromEntries(Object.entries(params).map(([k, v]) => [k, String(v)])), api_key: c.apiKey, signature: sign(params, c.apiSecret) },
-  };
-}
-
-/** Confirms an upload result really came from Cloudinary for this account. */
-export function verifyUpload(publicId: string, version: number, signature: string): boolean {
-  const c = need();
-  const expected = createHash("sha1").update(`public_id=${publicId}&version=${version}${c.apiSecret}`).digest("hex");
-  const a = Buffer.from(expected);
-  const b = Buffer.from(String(signature));
-  return a.length === b.length && timingSafeEqual(a, b);
 }
 
 /** Short-lived link that downloads / shows a private file. */

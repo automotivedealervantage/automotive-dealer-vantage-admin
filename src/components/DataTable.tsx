@@ -68,6 +68,23 @@ function display(col: Column, value: CellValue | undefined) {
             ))}
         </span>
       );
+    case "photos":
+      return (
+        <span className="cell-photos">
+          {String(value)
+            .split("\n")
+            .map((line) => {
+              const at = line.indexOf("|");
+              const label = line.slice(0, at);
+              return (
+                <a key={label} href={line.slice(at + 1)} target="_blank" rel="noopener noreferrer" title={label}>
+                  {/* eslint-disable-next-line @next/next/no-img-element -- private, short-lived signed URL */}
+                  <img src={line.slice(at + 1)} alt={label} loading="lazy" width={52} height={52} />
+                </a>
+              );
+            })}
+        </span>
+      );
     case "mono":
       return <code style={{ fontSize: 12.5 }}>{String(value)}</code>;
     default:
@@ -126,6 +143,7 @@ export function DataTable({
         visible.some(
           (c) =>
             c.type !== "actions" &&
+            c.type !== "photos" &&
             String(r[c.key] ?? "")
               .toLowerCase()
               .includes(q),

@@ -9,7 +9,7 @@ import type { SessionUser } from "@/lib/permissions";
 import type { CollectionMap, CollectionName, ScopedRecord } from "@/lib/types";
 import { AccessError, assertSuperAdmin } from "@/server/auth/dal";
 import { audit } from "@/server/audit";
-import { destroyFile } from "@/server/cloudinary";
+import { destroyFile } from "@/server/storage";
 import type { Attachment } from "@/lib/types";
 import { inScope, resolveViewScope, resolveWriteScope, ScopeError, scopeOptions, userCanSee, type ViewScope } from "@/server/scope";
 import { getStore } from "@/server/store";
@@ -145,7 +145,7 @@ export async function deleteRecords<C extends Scoped>(
         removed++;
       }
     });
-    // their files in Cloudinary go too (best effort, after the records are gone)
+    // their stored files go too (best effort, after the records are gone)
     await Promise.all(files.map((f) => destroyFile(f)));
     return { ok: true, message: `${removed} ${entity} record(s) deleted.` };
   });

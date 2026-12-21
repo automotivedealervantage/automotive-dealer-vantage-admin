@@ -28,6 +28,7 @@ import { canAccess, canSetBranchLocation, type SessionUser } from "@/lib/permiss
 import type { Column, Row, Stat } from "@/lib/table";
 import type { AttendanceAudit, BranchAttendanceSettings, Employee, EmployeeAttendance } from "@/lib/types";
 import { loadScoped, matches, type SP } from "@/server/common";
+import { signedUrl } from "@/server/storage";
 import { nameMaps, scopeOptions, userCanSee } from "@/server/scope";
 import { getStore, type DataStore } from "@/server/store";
 import { branchRecordId } from "@/server/store/paths";
@@ -170,6 +171,17 @@ export function actorName(user: SessionUser): string {
 // Register (manager screens)
 // ---------------------------------------------------------------------------
 
+/** Links to the punch selfies; only for pages that already checked the record. */
+export async function selfieLinks(r: EmployeeAttendance | undefined): Promise<{ in: string; out: string }> {
+  const [a, b] = await Promise.all([r?.selfieIn ? signedUrl(r.selfieIn) : "", r?.selfieOut ? signedUrl(r.selfieOut) : ""]);
+  return { in: a, out: b };
+}
+async function selfieCell(r: EmployeeAttendance | undefined): Promise<string> {
+  const s = await selfieLinks(r);
+  return [s.in && `Punch in selfie|${s.in}`, s.out && `Punch out selfie|${s.out}`].filter(Boolean).join("\n");
+}
+const SELFIES: Column = { key: "selfies", label: "Selfie (in, out)", type: "photos", screenOnly: true };
+
 export const registerColumns: Column[] = [
   { key: "date", label: "Date", type: "date", exportOnly: true },
   { key: "employeeCode", label: "Employee ID", type: "mono", link: true },
@@ -177,6 +189,7 @@ export const registerColumns: Column[] = [
   { key: "department", label: "Department" },
   { key: "punchIn", label: "Punch in" },
   { key: "punchOut", label: "Punch out" },
+  SELFIES,
   { key: "hours", label: "Working hours" },
   { key: "state", label: "Attendance status", type: "badge" },
   { key: "timing", label: "Late / early / missing", wrap: true },
@@ -241,6 +254,8 @@ export async function dayRegister(user: SessionUser, sp: SP): Promise<{ rows: Ro
       branch: names.branch.get(e.branchId) ?? "—",
       dealer: names.dealer.get(e.dealerId) ?? "—",
     }));
+  const byId = new Map(records.map((r) => [r.id, r]));
+  await Promise.all(rows.map(async (row) => (row.selfies = await selfieCell(byId.get(row.id)))));
   const all = list.map(state);
   const n = (s: string) => all.filter((x) => x === s).length;
   const pending = list.filter((x) => x.r && (x.r.approval === "Pending" || x.r.pendingChange)).length;
@@ -263,8 +278,9 @@ export async function dayRegister(user: SessionUser, sp: SP): Promise<{ rows: Ro
 /** Records waiting for a manager: manual entries, corrections and punches outside the rules. */
 export async function pendingApprovals(user: SessionUser, sp: SP = {}): Promise<Row[]> {
   const [{ rows: records }, names] = await Promise.all([loadScoped(user, "attendance", sp), nameMaps()]);
-  return records
-    .filter((r) => r.approval === "Pending" || r.pendingChange)
+  const waiting = records.filter((r) => r.approval === "Pending" || r.pendingChange);
+  const selfies = new Map(await Promise.all(waiting.map(async (r) => [r.id, await selfieCell(r)] as const)));
+  return waiting
     .sort((a, b) => (a.pendingChange?.requestedAt ?? a.enteredAt ?? a.createdAt).localeCompare(b.pendingChange?.requestedAt ?? b.enteredAt ?? b.createdAt))
     .map((r) => {
       const c = r.pendingChange;
@@ -277,6 +293,7 @@ export async function pendingApprovals(user: SessionUser, sp: SP = {}): Promise<
         date: r.date,
         punchIn: c ? c.punchIn || "—" : r.punchInAt ? istTime(r.punchInAt) : "—",
         punchOut: c ? c.punchOut || "—" : r.punchOutAt ? istTime(r.punchOutAt) : "—",
+        selfies: selfies.get(r.id) ?? "",
         status: c ? c.status : (r.status ?? "—"),
         kind: c ? "Correction" : r.source === "MANUAL" ? "Manual entry" : "Punch review",
         reason: c ? c.reason : r.source === "MANUAL" ? r.reason : r.reviewNote,
@@ -290,6 +307,7 @@ export const approvalColumns: Column[] = [
   { key: "requestDate", label: "Request date", type: "date" },
   { key: "employeeCode", label: "Employee ID", type: "mono", link: true },
   { key: "employeeName", label: "Employee name" },
+  SELFIES,
   { key: "date", label: "Attendance date", type: "date" },
   { key: "punchIn", label: "Punch in" },
   { key: "punchOut", label: "Punch out" },
@@ -502,6 +520,7 @@ export const employeeMonthColumns: Column[] = [
   { key: "day", label: "Day" },
   { key: "punchIn", label: "Punch in" },
   { key: "punchOut", label: "Punch out" },
+  SELFIES,
   { key: "hours", label: "Working hours" },
   { key: "state", label: "Attendance status", type: "badge" },
   { key: "timing", label: "Late / early / missing", wrap: true },
@@ -545,5 +564,7 @@ export async function employeeMonth(user: SessionUser, employeeId: string, month
         note: r ? [r.reviewNote, r.reason, r.rejectReason ? `Rejected: ${r.rejectReason}` : ""].filter(Boolean).join(" · ") : "",
       };
     });
+  const byId = new Map(records.map((r) => [r.id, r]));
+  await Promise.all(rows.map(async (row) => (row.selfies = await selfieCell(byId.get(row.id)))));
   return { employee: e, rows, days };
 }

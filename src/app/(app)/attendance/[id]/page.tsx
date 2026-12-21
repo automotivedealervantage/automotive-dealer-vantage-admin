@@ -10,6 +10,7 @@ import { formatDate, todayIST } from "@/lib/dates";
 import { canAccess } from "@/lib/permissions";
 import { requireModule } from "@/server/auth/dal";
 import { readSP } from "@/server/common";
+import { selfieLinks } from "@/server/modules/attendance";
 import { approveAttendanceAction, rejectAttendanceAction } from "@/server/modules/attendance.actions";
 import { userCanSee } from "@/server/scope";
 import { getStore } from "@/server/store";
@@ -56,6 +57,7 @@ export default async function AttendanceRecordPage({ params, searchParams }: { p
   const rec = await store.get("attendance", id);
   if (!rec || !userCanSee(user, rec)) notFound();
   const history = (await store.list("attendanceAudit", { branchId: rec.branchId, attendanceId: rec.id })).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  const selfies = await selfieLinks(rec);
   const today = todayIST();
   const manage = canAccess(user, "attendanceManage");
   const waiting = rec.approval === "Pending";
@@ -98,7 +100,7 @@ export default async function AttendanceRecordPage({ params, searchParams }: { p
       {!c && rec.approval === "Pending" && (
         <Card
           title="Waiting for approval"
-          description={rec.source === "MANUAL" ? "Manual entry: it counts in payroll once approved." : `App punch outside the branch rules: ${rec.reviewNote || "location not verified"}.`}
+          description={rec.source === "MANUAL" ? "Manual entry: it counts in payroll once approved." : `App punch: check the selfie and the location. ${rec.reviewNote}`}
         >
           {manage ? (
             <div style={{ display: "grid", gap: 14 }}>
@@ -136,8 +138,8 @@ export default async function AttendanceRecordPage({ params, searchParams }: { p
         />
       </Card>
       {(rec.gpsIn || rec.gpsOut) && (
-        <Card title="Punch location" description="Read once at each punch. The employee is never tracked in between.">
-          <PunchLocations rec={rec} />
+        <Card title="Punch selfie and location" description="Taken once at each punch. The employee is never tracked in between.">
+          <PunchLocations rec={rec} selfies={selfies} />
         </Card>
       )}
       <Card title="History" description="Every punch, entry, correction, approval and rejection, with the values before and after." flush>

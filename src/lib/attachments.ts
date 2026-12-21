@@ -1,7 +1,7 @@
 /**
  * File attachments (photos and documents) on records. Files are uploaded by
- * the browser straight to Cloudinary with a short-lived signature from our
- * server, stored privately ("authenticated"), and opened only through
+ * the browser straight to Firebase Storage with a one-time address from our
+ * server, stored privately, and opened only through
  * /api/attachments, which checks the user's access each time.
  */
 

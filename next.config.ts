@@ -8,11 +8,11 @@ const csp = [
   "default-src 'self'",
   `script-src 'self' 'unsafe-inline'${isDev ? " 'unsafe-eval'" : ""}`,
   "style-src 'self' 'unsafe-inline'",
-  // Cloudinary: private attachments are shown through short-lived signed links
-  "img-src 'self' data: blob: https://res.cloudinary.com https://api.cloudinary.com",
+  // private photos are shown through short-lived signed links (Cloudinary: only files from before Firebase Storage)
+  "img-src 'self' data: blob: https://storage.googleapis.com https://res.cloudinary.com https://api.cloudinary.com",
   "font-src 'self' data:",
-  // browser uploads go straight to Cloudinary with a server-issued signature
-  "connect-src 'self' https://api.cloudinary.com",
+  // browser uploads go straight to Firebase Storage with a one-time address from our server
+  "connect-src 'self' https://storage.googleapis.com",
   "frame-ancestors 'none'",
   "base-uri 'self'",
   "form-action 'self'",

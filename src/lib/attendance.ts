@@ -371,7 +371,12 @@ export function sourceLabel(r: Pick<EmployeeAttendance, "source" | "approval">):
   return r.approval === "Pending" ? "EMPLOYEE APP - REVIEW" : "EMPLOYEE APP";
 }
 
-export function verificationLabel(r: Pick<EmployeeAttendance, "gpsIn" | "gpsOut" | "qrIn" | "qrOut" | "source">): string {
+export function verificationLabel(r: Pick<EmployeeAttendance, "gpsIn" | "gpsOut" | "qrIn" | "qrOut" | "source" | "selfieIn" | "selfieOut">): string {
+  const base = checksLabel(r);
+  return r.selfieIn || r.selfieOut ? `${base} + selfie` : base;
+}
+
+function checksLabel(r: Pick<EmployeeAttendance, "gpsIn" | "gpsOut" | "qrIn" | "qrOut" | "source">): string {
   if (r.source === "MANUAL" && !r.gpsIn) return "Manual entry";
   const gps = [r.gpsIn, r.gpsOut].filter((g): g is GpsEvidence => !!g && g.result !== "Not required");
   const qr = [r.qrIn, r.qrOut].filter((q): q is boolean => q !== null && q !== undefined);

@@ -8,10 +8,13 @@
 export type Role = "SUPER_ADMIN" | "DEALER" | "BRANCH";
 export type Department = "SALES" | "SERVICE" | "ADMIN" | "EMPLOYEE_MANAGER";
 
-/** A file stored in Cloudinary (private, "authenticated" delivery); only its metadata is in Firestore. */
+/** An uploaded photo or document (private); only its details are in Firestore. */
 export interface Attachment {
   id: string;
+  /** address of the file in the storage */
   publicId: string;
+  /** Firebase Storage; absent on files uploaded before it was used, which are still in Cloudinary */
+  store?: "firebase";
   resourceType: "image" | "raw" | "video";
   format: string;
   version: number;
@@ -259,7 +262,7 @@ export interface OtherClaim extends ScopedRecord, ClaimCourier {
 }
 
 export interface AccidentClaim extends ScopedRecord {
-  /** photos / documents (Cloudinary) */
+  /** photos / documents */
   attachments?: Attachment[];
   claimNo: string;
   registrationNo: string;
@@ -402,7 +405,7 @@ export interface CreditBill extends ScopedRecord {
 export type ReplacementType = "Motor" | "Chassis";
 
 export interface MotorChassisCase extends ScopedRecord {
-  /** photos / documents (Cloudinary) */
+  /** photos / documents */
   attachments?: Attachment[];
   replacementType: ReplacementType;
   customerName: string;
@@ -432,7 +435,7 @@ export interface MotorChassisCase extends ScopedRecord {
 export type TicketStatus = "Open" | "In Progress" | "Resolved" | "Closed";
 
 export interface SupportTicket extends ScopedRecord {
-  /** photos / documents (Cloudinary) */
+  /** photos / documents */
   attachments?: Attachment[];
   ticketNo: string;
   raisedBy: string;
@@ -821,6 +824,9 @@ export interface EmployeeAttendance extends ScopedRecord {
   durationMin: number | null;
   gpsIn: GpsEvidence | null;
   gpsOut: GpsEvidence | null;
+  /** live selfie of each punch: address in Firebase Storage */
+  selfieIn?: string;
+  selfieOut?: string;
   /** branch QR scanned at the punch (null = QR not required) */
   qrIn: boolean | null;
   qrOut: boolean | null;

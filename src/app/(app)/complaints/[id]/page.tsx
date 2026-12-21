@@ -12,7 +12,7 @@ import { formatTimestamp } from "@/lib/dates";
 import { canAccess } from "@/lib/permissions";
 import type { ComplaintEvent } from "@/lib/types";
 import { requireModule } from "@/server/auth/dal";
-import { cloudinaryReady } from "@/server/cloudinary";
+import { storageReady } from "@/server/storage";
 import { complaintEmployees, complaintEvents, previousComplaints, workClock } from "@/server/modules/complaints";
 import { internalRemarkAction, publicReplyAction, startComplaintAction } from "@/server/modules/complaints.actions";
 import { ensureVisible } from "@/server/scope";
@@ -106,7 +106,7 @@ export default async function ComplaintPage({ params }: { params: Promise<{ id: 
                 </Card>
                 {c.attachments.length > 0 && (
                   <Card title="Files sent by the customer">
-                    <Attachments entity="complaints" recordId={c.id} files={c.attachments} enabled={cloudinaryReady()} canUpload={false} currentUser={user.username} isSuper={false} />
+                    <Attachments entity="complaints" recordId={c.id} files={c.attachments} enabled={storageReady()} canUpload={false} currentUser={user.username} isSuper={false} />
                   </Card>
                 )}
                 <Card title="Customer & vehicle">

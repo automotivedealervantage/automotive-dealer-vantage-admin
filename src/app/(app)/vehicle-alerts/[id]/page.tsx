@@ -10,7 +10,7 @@ import { VehicleAlertTimeline } from "@/components/VehicleAlertTimeline";
 import { formatDate } from "@/lib/dates";
 import { canCloseAlert, dueState } from "@/lib/vehicleAlerts";
 import { requireModule } from "@/server/auth/dal";
-import { cloudinaryReady } from "@/server/cloudinary";
+import { storageReady } from "@/server/storage";
 import { readSP } from "@/server/common";
 import { alertEmployees, alertEvents, currentRegNos } from "@/server/modules/vehicleAlerts";
 import { addAlertNoteAction, closeVehicleAlertAction, resolveVehicleAlertAction } from "@/server/modules/vehicleAlerts.actions";
@@ -104,7 +104,7 @@ export default async function VehicleAlertPage({ params, searchParams }: { param
                       ]}
                     />
                     <p style={{ whiteSpace: "pre-wrap", margin: "14px 0" }}>{a.resolutionRemarks}</p>
-                    <Attachments entity="vehicleAlerts" recordId={a.id} files={files} enabled={cloudinaryReady()} canUpload={false} currentUser={user.username} isSuper={false} />
+                    <Attachments entity="vehicleAlerts" recordId={a.id} files={files} enabled={storageReady()} canUpload={false} currentUser={user.username} isSuper={false} />
                   </Card>
                 )}
               </>
@@ -116,7 +116,7 @@ export default async function VehicleAlertPage({ params, searchParams }: { param
             content: (
               <>
                 <Card title="1. Proof (required)" description="Attach at least one photo, receipt or PDF that shows the issue is solved.">
-                  <Attachments entity="vehicleAlerts" recordId={a.id} files={files} enabled={cloudinaryReady()} currentUser={user.username} isSuper={user.role === "SUPER_ADMIN"} />
+                  <Attachments entity="vehicleAlerts" recordId={a.id} files={files} enabled={storageReady()} currentUser={user.username} isSuper={user.role === "SUPER_ADMIN"} />
                 </Card>
                 <Card title="2. Resolution remarks">
                   {files.length ? (

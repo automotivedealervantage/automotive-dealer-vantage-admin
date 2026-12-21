@@ -16,7 +16,7 @@ export default async function NewTicketPage() {
   const scope = await formScope(user);
   return (
     <>
-      <PageHeader title="Raise support ticket" back={{ href: "/support", label: "Support" }} description="Super Admin is notified in the Support list. You can follow up on the ticket page." />
+      <PageHeader title="Raise support ticket" back={{ href: "/support", label: "Support" }} description="Super Admin is notified in the Support list. After you raise the ticket you can choose, drag or paste screenshots on its Attachments tab." />
       <Card>
         <EntityForm sections={ticketSections} scope={scope} defaults={{ priority: "Medium" }} action={createTicketAction} submitLabel="Raise ticket" cancelHref="/support" />
       </Card>
