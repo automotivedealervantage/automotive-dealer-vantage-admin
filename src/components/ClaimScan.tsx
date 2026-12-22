@@ -67,13 +67,15 @@ function cropOf(page: HTMLCanvasElement, hit: OcrHit, lines: Line[]) {
  * this site (public/ocr): the paper is not uploaded, saved or sent anywhere.
  */
 export function ClaimScan({ fields, values, couriers, onRead, onUse }: { fields: FieldDef[]; values: FormValues; couriers: string[]; onRead: (values: FormValues) => void; onUse: (field: string, value: string) => void }) {
+  // the FSC tax invoice (the form with parts / labour) never carries courier or LR details
+  const isFsc = fields.some((f) => f.name === "partsAmount");
+  const wanted = fields.filter((f) => ["invoiceDate", "sapRsoNo", "claimValue", "partsAmount", "labourAmount", ...(isFsc ? [] : ["courierName", "lrNo", "lrDate"])].includes(f.name));
   const [progress, setProgress] = useState("");
   const [error, setError] = useState("");
   const [result, setResult] = useState<Result | null>(null);
   const last = useRef<{ file: File; turns: number } | null>(null);
   const worker = useRef<Promise<Worker> | null>(null);
   const page = useRef("");
-  const drop = useFileDrop((files) => void read(files[0], 0), !!progress);
 
   // reading takes seconds: what is typed meanwhile must count as typed
   const latest = useRef(onRead);
@@ -192,7 +194,7 @@ export function ClaimScan({ fields, values, couriers, onRead, onUse }: { fields:
         lines.push(...toLines(r.words).map((l) => ({ ...l, page: 0 })));
         pages.push(r.canvas);
       }
-      const names = new Set(fields.map((f) => f.name));
+      const names = new Set(wanted.map((f) => f.name));
       const hits = Object.fromEntries(
         Object.entries(readClaim(lines, { today: todayIST(), couriers }))
           .filter(([field]) => names.has(field))
@@ -210,7 +212,7 @@ export function ClaimScan({ fields, values, couriers, onRead, onUse }: { fields:
     }
   }
 
-  const wanted = fields.filter((f) => ["invoiceDate", "sapRsoNo", "claimValue", "partsAmount", "labourAmount", "courierName", "lrNo", "lrDate"].includes(f.name));
+  const drop = useFileDrop((files) => void read(files[0], 0), !!progress);
   const show = (f: FieldDef, v: string) => (f.type === "date" ? formatDate(v) : f.type === "money" ? money(Number(v)) : v);
   const missing = result ? wanted.filter((f) => !result.hits[f.name as ClaimField]) : [];
 
