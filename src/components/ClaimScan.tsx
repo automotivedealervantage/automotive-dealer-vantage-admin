@@ -1,8 +1,8 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import type { Worker } from "tesseract.js";
-import { amountsOf, readClaim, toLines, type ClaimField, type OcrHit } from "@/lib/claimOcr";
+import type { PSM, Worker } from "tesseract.js";
+import { amountsOf, readClaim, toLines, wordText, type ClaimField, type OcrHit } from "@/lib/claimOcr";
 import { formatDate, todayIST } from "@/lib/dates";
 import type { FieldDef, FormValues } from "@/lib/forms";
 import { money } from "@/lib/format";
@@ -52,7 +52,7 @@ function cropOf(page: HTMLCanvasElement, hit: OcrHit, lines: Line[]) {
   const line = lines[hit.line];
   // a heading can be the last row of the page before
   const top = lines[hit.label.line].page === line.page ? lines[hit.label.line] : line;
-  const pad = (line.y1 - line.y0) * 0.4;
+  const pad = (line.y1 - line.y0) * 0.15;
   const x0 = Math.max(0, hit.label.x0 - pad);
   const x1 = Math.min(page.width, hit.label.x1 + pad);
   const y0 = Math.max(0, top.y0 - pad);
@@ -89,30 +89,48 @@ export function ClaimScan({ fields, values, couriers, onRead, onUse }: { fields:
   );
 
   function reader() {
-    worker.current ??= import("tesseract.js").then(({ createWorker }) =>
-      createWorker("eng", 1, {
+    worker.current ??= import("tesseract.js").then(async ({ createWorker }) => {
+      const w = await createWorker("eng", 1, {
         workerPath: "/ocr/worker.min.js",
         corePath: "/ocr/tesseract-core-simd-lstm.wasm.js",
         langPath: "/ocr",
         workerBlobURL: false,
         logger: (m) => m.status === "recognizing text" && setProgress(`Reading ${page.current}: ${Math.round(m.progress * 100)}%`),
-      }),
-    );
+      });
+      // 11 = separate pieces of text: labels broken over two lines stay readable, toLines() builds the rows
+      await w.setParameters({ tessedit_pageseg_mode: "11" as PSM });
+      return w;
+    });
     return worker.current;
   }
 
   /** Words of a picture, and the picture straightened by the reader (the places of the words belong to it). */
   async function recognise(canvas: HTMLCanvasElement) {
     const { data } = await (await reader()).recognize(canvas, { rotateAuto: true }, { blocks: true, imageColor: true });
-    const words = (data.blocks ?? [])
-      .flatMap((b) => b.paragraphs.flatMap((p) => p.lines.flatMap((l) => l.words)))
-      .filter((w) => w.text.trim())
-      .map((w) => ({ text: w.text.trim(), ...w.bbox, confidence: w.confidence }));
-    if (!data.imageColor) return { words, canvas };
+    if (!data.imageColor) throw new Error("The reader returned no picture");
     const image = new Image();
     image.src = data.imageColor;
     await image.decode();
-    return { words, canvas: turned(image, 0) };
+    const straight = turned(image, 0);
+    const ctx = straight.getContext("2d", { willReadFrequently: true })!;
+    const shades = (x: number, y: number, w: number, h: number) => {
+      const px = ctx.getImageData(x, y, Math.max(1, w), Math.max(1, h)).data;
+      const out: number[] = [];
+      for (let i = 0; i < px.length; i += 4) out.push(px[i] + px[i + 1] + px[i + 2]);
+      return out;
+    };
+    const words = (data.blocks ?? [])
+      .flatMap((b) => b.paragraphs.flatMap((p) => p.lines.flatMap((l) => l.words)))
+      .filter((w) => /[A-Za-z0-9:]/.test(w.text))
+      .map((w) => ({
+        text: wordText(w.symbols, (box, next) => {
+          const ink = shades(next.x0, next.y0, next.x1 - next.x0, next.y1 - next.y0);
+          return Math.min(...shades(box.x0 + 2, box.y0, box.x1 - box.x0 - 4, box.y1 - box.y0)) > (Math.min(...ink) + Math.max(...ink)) / 2;
+        }),
+        ...w.bbox,
+        confidence: w.confidence,
+      }));
+    return { words, canvas: straight };
   }
 
   async function read(file: File | undefined, turns: number) {
@@ -130,6 +148,7 @@ export function ClaimScan({ fields, values, couriers, onRead, onUse }: { fields:
       const lines: Line[] = [];
       let scanned = !isPdf;
       let morePages = false;
+      let digital = false;
       if (isPdf) {
         const pdfjs = await import("pdfjs-dist/legacy/build/pdf.mjs");
         pdfjs.GlobalWorkerOptions.workerSrc = "/ocr/pdf.worker.min.mjs";
@@ -145,8 +164,9 @@ export function ClaimScan({ fields, values, couriers, onRead, onUse }: { fields:
             const { canvas } = newCanvas(viewport.width, viewport.height);
             await p.render({ canvas, viewport }).promise;
             const items = (await p.getTextContent()).items.flatMap((i) => ("str" in i && i.str.trim() ? [i] : []));
-            if (items.reduce((t, i) => t + i.str.length, 0) > 40) {
-              // digital PDF: its own text, exact
+            if (items.reduce((t, i) => t + i.str.length, 0) > 40 || digital) {
+              // digital PDF: its own text, exact. Its last page is often empty or only signed, not a scan.
+              digital = true;
               const words = items.flatMap((i) => {
                 const [x, y] = viewport.convertToViewportPoint(i.transform[4], i.transform[5]);
                 const height = Math.hypot(i.transform[2], i.transform[3]) * viewport.scale;
@@ -178,7 +198,7 @@ export function ClaimScan({ fields, values, couriers, onRead, onUse }: { fields:
           .filter(([field]) => names.has(field))
           .map(([field, hit]) => [field, { ...hit, crop: cropOf(pages[lines[hit.line].page], hit, lines) }]),
       );
-      setResult({ name: file.name, hits, amounts: hits.claimValue ? [] : amountsOf(lines), text: lines.map((l) => l.words.map((w) => w.text).join(" ")).join("\n"), scanned, morePages });
+      setResult({ name: file.name, hits, amounts: hits.claimValue && !hits.claimValue.unsure ? [] : amountsOf(lines), text: lines.map((l) => l.words.map((w) => w.text).join(" ")).join("\n"), scanned, morePages });
       latest.current(Object.fromEntries(Object.entries(hits).map(([field, hit]) => [field, hit.value])));
     } catch (e) {
       console.error(e);
@@ -250,7 +270,12 @@ export function ClaimScan({ fields, values, couriers, onRead, onUse }: { fields:
                           </th>
                           <td>
                             <b>{show(f, hit.value)}</b>
-                            {hit.unsure && <small className="text-red" style={{ display: "block" }}>Not clear, check carefully</small>}
+                            {hit.unsure && <small className="text-red" style={{ display: "block" }}>{hit.other ? "The paper has another date too" : "Not clear, check carefully"}</small>}
+                            {hit.other && (
+                              <button type="button" className="btn btn-ghost btn-sm" onClick={() => onUse(f.name, hit.other!)}>
+                                Use {show(f, hit.other)}
+                              </button>
+                            )}
                           </td>
                           <td>
                             {/* eslint-disable-next-line @next/next/no-img-element -- made in the browser from the chosen file */}

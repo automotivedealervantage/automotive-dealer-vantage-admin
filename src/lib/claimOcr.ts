@@ -11,10 +11,58 @@ export interface OcrWord {
   x0: number;
   x1: number;
 }
+interface Box {
+  x0: number;
+  x1: number;
+  y0: number;
+  y1: number;
+}
+
+/**
+ * Text of a word read from a picture, without the ":" before it. The reader sometimes turns that colon into a "1"
+ * (": 500.00" -> "1500.00"): a "1" that is as low as a colon, or stands where the paper is empty, is not a digit.
+ */
+export function wordText(symbols: { text: string; bbox: Box }[], isEmpty: (box: Box, next: Box) => boolean): string {
+  let i = 0;
+  while (i < symbols.length - 1) {
+    const { text, bbox } = symbols[i];
+    const next = symbols[i + 1].bbox;
+    const low = bbox.y0 > next.y0 + (next.y1 - next.y0) * 0.2;
+    if (text !== ":" && !(/^[1lI|]$/.test(text) && /\d/.test(symbols[i + 1].text) && (low || isEmpty(bbox, next)))) break;
+    i++;
+  }
+  return (i ? ":" : "") + symbols.slice(i).map((s) => s.text).join("");
+}
+
+type PageWord = OcrWord & { y0: number; y1: number; confidence: number; top?: number; bottom?: number };
+const LABEL_TOP = /^(?:claim|invoice|inv\.?|bill|lr|rso|docket|dispatch|net|grand|total|gross|parts?|labou?r|courier|transporter)$/i;
+const LABEL_END = /^(?:date|dt|value|val|amount|amt|total|no|number|name|payable|charges?)[.:]*$/i;
+
+/**
+ * A narrow cell breaks its label in two ("Claim" above "value", the value beside the middle, as on the TVS claim
+ * invoice): the second word is put behind the first, on the height of the value.
+ */
+function joinBrokenLabels(words: PageWord[]): PageWord[] {
+  const out = words.map((w) => ({ ...w }));
+  const mid = (w: PageWord) => (w.y0 + w.y1) / 2;
+  for (const a of out) {
+    if (a.top !== undefined || !LABEL_TOP.test(a.text)) continue;
+    const h = a.y1 - a.y0;
+    const alone = (w: PageWord) => !out.some((o) => o !== w && Math.abs(mid(o) - mid(w)) < h * 0.3 && o.x0 < w.x1 + h * 1.5 && o.x1 > w.x0 - h * 1.5);
+    const b = out.find((w) => w.top === undefined && LABEL_END.test(w.text) && Math.abs(w.x0 - a.x0) < h * 0.5 && mid(w) > mid(a) + h * 0.5 && w.y0 - a.y1 < h * 0.6);
+    if (!b || !alone(a) || !alone(b)) continue;
+    const centre = (a.y0 + b.y1) / 2;
+    const place = { top: a.y0, bottom: b.y1, y0: centre - h / 2, y1: centre + h / 2 };
+    Object.assign(b, place, { x0: a.x1 + 1, x1: a.x1 + 1 + b.x1 - b.x0 });
+    Object.assign(a, place);
+  }
+  return out;
+}
+
 /** Words of a page put into rows by their height on the paper, whatever order they came in. */
-export function toLines(words: (OcrWord & { y0: number; y1: number; confidence: number })[]): (OcrLine & { y0: number; y1: number })[] {
-  const rows: (typeof words)[] = [];
-  for (const w of [...words].sort((a, b) => a.y0 + a.y1 - (b.y0 + b.y1))) {
+export function toLines(words: PageWord[]): (OcrLine & { y0: number; y1: number })[] {
+  const rows: PageWord[][] = [];
+  for (const w of joinBrokenLabels(words).sort((a, b) => a.y0 + a.y1 - (b.y0 + b.y1))) {
     const mid = (w.y0 + w.y1) / 2;
     // same row: the middle of the word lies within the row's last words
     const row = rows.find((r) => r.slice(-3).some((o) => mid > o.y0 + (o.y1 - o.y0) * 0.15 && mid < o.y1 - (o.y1 - o.y0) * 0.15));
@@ -24,8 +72,8 @@ export function toLines(words: (OcrWord & { y0: number; y1: number; confidence: 
   return rows.map((r) => ({
     words: r.sort((a, b) => a.x0 - b.x0),
     confidence: r.reduce((t, w) => t + w.confidence, 0) / r.length,
-    y0: Math.min(...r.map((w) => w.y0)),
-    y1: Math.max(...r.map((w) => w.y1)),
+    y0: Math.min(...r.map((w) => w.top ?? w.y0)),
+    y1: Math.max(...r.map((w) => w.bottom ?? w.y1)),
   }));
 }
 
@@ -42,6 +90,8 @@ export interface OcrHit {
   label: { line: number; x0: number; x1: number };
   /** read badly, or the paper has another value for the same field */
   unsure: boolean;
+  /** the paper has another value too, e.g. the invoice date beside the claim date */
+  other?: string;
 }
 export type ClaimField = "invoiceDate" | "sapRsoNo" | "claimValue" | "courierName" | "lrNo" | "lrDate" | "partsAmount" | "labourAmount";
 
@@ -52,20 +102,23 @@ const AMT = String.raw`(?:value|amount|amt|total)`;
 const TOTAL_END = String.raw`(?:\s*\(?(?:incl?(?:uding|usive)?\b\.?|after|with)\s*(?:of\s*)?(?:all\s*)?(?:gst|tax(?:es)?)\b\)?)?(?![^\d]*\bwords)`;
 const re = (s: string) => new RegExp(String.raw`(?<![a-z0-9])(?:${s})`, "gi");
 
+/** row under a table: a total for each column, so not surely the claim value */
+const TOTAL_ROW = re(String.raw`(?<!sub[\s-]*)total\b(?!\s*(?:tax|gst|cgst|sgst|igst|qty|quantity|nos?\b|items?|pcs|pieces|parts?|labou?r|discount|disc|before|value|amount|amt|job|hours?|hrs|weight|vehicles?|services?))${TOTAL_END}`);
 /** Labels of each field, best first. `null` = a label of something else: it only ends the value before it. */
 const LABELS: [ClaimField | null, RegExp][] = [
   ["lrDate", re(String.raw`${LR}\s*(?:date|dt)\b|dispatch(?:ed)?\s*(?:date|dt|on)\b`)],
   ["lrNo", re(`${LR}${NO}`)],
   [null, re(String.raw`(?:p\.?\s?o\.?|credit|delivery|sale|due|print(?:ed)?|registration|job\s*card|from|to)\s*(?:date|dt)\b`)],
   ["sapRsoNo", re(String.raw`(?:sap\s*)?r\s?[s5]\s?[o0]${NO}|sap\s*(?:rso|order|ref(?:erence)?|doc(?:ument)?)${NO}|sap${NO}|(?:sap\s*)?r[s5][o0](?=\s*[:\-])`)],
-  ["invoiceDate", re(String.raw`(?:claim|invoice|inv\.?|bill|r[s5][o0])\s*(?:date|dt)\b`)],
+  ["invoiceDate", re(String.raw`claim\s*(?:date|dt)\b`)],
+  ["invoiceDate", re(String.raw`(?:invoice|inv\.?|bill|r[s5][o0])\s*(?:date|dt)\b`)],
   ["claimValue", re(String.raw`(?:(?:total|net|gross|final)\s*)?claim(?:ed)?\s*(?:${AMT}|val\b\.?|cost)${TOTAL_END}|(?:total|net|gross)\s*claim\b(?!\s*(?:no|date|qty|count))${TOTAL_END}`)],
   ["partsAmount", re(String.raw`(?:total\s*)?(?:non[\s-]*profit\s*)?parts?\s*${AMT}`)],
   ["labourAmount", re(String.raw`(?:total\s*)?labou?r\s*(?:${AMT}|charges?)`)],
   ["claimValue", re(String.raw`(?:grand\s*total|(?:net|total)\s*payable(?:\s*${AMT})?|payable\s*${AMT}|${AMT}\s*payable|(?:total\s*)?invoice\s*${AMT}|(?:net|final|gross)\s*${AMT}|(?<!sub[\s-]*)total\s*(?:value|amount|amt|cost))(?!\s*before)${TOTAL_END}`)],
-  ["claimValue", re(String.raw`(?<!sub[\s-]*)total\b(?!\s*(?:tax|gst|cgst|sgst|igst|qty|quantity|nos?\b|items?|pcs|pieces|parts?|labou?r|discount|disc|before|value|amount|amt|job|hours?|hrs|weight|vehicles?|services?))${TOTAL_END}`)],
+  ["claimValue", TOTAL_ROW],
   ["invoiceDate", re(String.raw`dated?\b`)],
-  ["courierName", re(String.raw`(?:courier|transporter?|carrier)(?:\s*(?:company|name|partner|by))?(?=\s*[:\-])|(?:courier|transporter)\s*(?:company|name)|(?:sent|dispatched)\s*(?:by|through|via)`)],
+  ["courierName", re(String.raw`(?:courier|transporter?|carrier)(?:\s*(?:company|name|partner|by))?(?=\s*[:\-])|(?:courier|transporter)\s*(?:company|name)|transporter(?=\s+(?!no|id|code|gst|copy|date|details?)[a-z]{2})|(?:sent|dispatched)\s*(?:by|through|via)`)],
   [null, re(String.raw`(?:invoice|claim|bill|po|gstin?|job\s*card|dealer|branch|phone|mobile|pin|hsn|remarks?|state|code)(?:\s*(?:no|code|name)\b\.?)?(?=\s*[:\-])|(?:invoice|claim|bill|job\s*card|dealer|gst)\s*(?:no|code|name)\b|qty|quantity|rate|c?gst|sgst|igst|tax(?:able)?\s*(?:value|amount)?`)],
 ];
 
@@ -88,14 +141,17 @@ export function readDate(text: string): string {
   return plain ? make(plain[3], Number(plain[2]), plain[1]) : "";
 }
 
-/** Last amount of a text ("₹ 1,23,456.50" -> "123456.5"); a total stands at the end of its row. */
-export function readMoney(text: string): string {
+function moneyIn(text: string): number[] {
   // dates and percentages are not amounts; "500/-" is
   const t = digitsOnly(text.replace(/(?<![a-z])(?:rs|inr)(?![a-z])\.?/gi, " ")).replace(/\d{1,2}[-/.]\d{1,2}[-/.]\d{2,4}/g, " ").replace(/\d+(?:\.\d+)?\s*%/g, " ").replace(/\/\s?-/g, " ")
     // "3, 540 .00": spaces the reader put inside a number
     .replace(/(?<=\d),\s+(?=\d{3}(?!\d))/g, ",").replace(/(?<=\d)\s*\.\s*(?=\d{2}(?!\d))/g, ".");
-  const found = [...t.matchAll(/(?<![\d.,A-Za-z/-])\d+(?:,\d{2,3})*(?:\.\d{1,2})?(?![\d/A-Za-z-])(?!,\d)/g)].map((m) => Number(m[0].replace(/,/g, ""))).filter((n) => n > 0 && n < 1e9);
-  return found.length ? String(found[found.length - 1]) : "";
+  return [...t.matchAll(/(?<![\d.,A-Za-z/-])\d+(?:,\d{2,3})*(?:\.\d{1,2})?(?![\d/A-Za-z-])(?!,\d)/g)].map((m) => Number(m[0].replace(/,/g, ""))).filter((n) => n > 0 && n < 1e9);
+}
+
+/** Last amount of a text ("₹ 1,23,456.50" -> "123456.5"); a total stands at the end of its row. */
+export function readMoney(text: string): string {
+  return String(moneyIn(text).pop() ?? "");
 }
 
 /** Amounts printed with paise, biggest first: offered when no total was recognised. */
@@ -173,11 +229,11 @@ export function readClaim(lines: OcrLine[], opts: { today: string; couriers?: st
     const { text, at } = layout(l);
     return { ...l, text, at, labels: labelsOf(text) };
   });
-  const add = (label: Label, value: string, line: number, place: OcrHit["label"], rank = label.rank) => {
+  const add = (label: Label, value: string, line: number, place: OcrHit["label"], rank = label.rank, doubt = false) => {
     const field = label.field!;
     if (!value) return false;
     if ((field === "invoiceDate" || field === "lrDate") && value > opts.today) return false;
-    (found[field] ??= []).push({ value, line, label: place, rank, unsure: rows[line].confidence < 75 });
+    (found[field] ??= []).push({ value, line, label: place, rank, unsure: doubt || rows[line].confidence < 75 });
     return true;
   };
 
@@ -188,8 +244,11 @@ export function readClaim(lines: OcrLine[], opts: { today: string; couriers?: st
       // heading of a table: the value stands under it, between the headings beside it
       const x0 = row.words[row.at[label.start]].x0;
       const x1 = row.words[row.at[label.end - 1]].x1;
+      const own = row.text.slice(label.end, next?.start);
       const lineEnd = row.words[next ? Math.max(row.at[next.start] - 1, row.at[label.start]) : row.words.length - 1].x1;
-      if (add(label, READ[label.field](row.text.slice(label.end, next?.start), couriers), i, { line: i, x0, x1: lineEnd })) return;
+      // the taxable value, tax and amount columns: the biggest, to be checked
+      const totals = LABELS[label.rank][1] === TOTAL_ROW ? moneyIn(own) : [];
+      if (add(label, totals.length > 1 ? String(Math.max(...totals)) : READ[label.field](own, couriers), i, { line: i, x0, x1: lineEnd }, label.rank, totals.filter((n) => n % 1).length > 1)) return;
       const before = row.labels[n - 1];
       const left = before ? (row.words[row.at[before.end - 1]].x1 + x0) / 2 : x0 - (x1 - x0);
       const right = next ? (x1 + row.words[row.at[next.start]].x0) / 2 : x1 + (x1 - x0);
@@ -204,7 +263,9 @@ export function readClaim(lines: OcrLine[], opts: { today: string; couriers?: st
           })
           .map((w) => w.text)
           .join(" ");
-        if (add(label, READ[label.field](text, couriers), j, { line: i, x0: Math.max(left, 0), x1: right }, READ[label.field] === readMoney ? label.rank + LABELS.length : label.rank)) return;
+        // a date can break too: "21-Dec-" above "2026"
+        const value = READ[label.field](text, couriers) || (READ[label.field] === readDate ? readDate(`${own} ${text}`) : "");
+        if (add(label, value, j, { line: i, x0: Math.max(left, 0), x1: right }, READ[label.field] === readMoney ? label.rank + LABELS.length : label.rank)) return;
       }
     });
   });
@@ -223,7 +284,9 @@ export function readClaim(lines: OcrLine[], opts: { today: string; couriers?: st
     const best = Math.min(...hits.map((h) => h.rank));
     const top = hits.filter((h) => h.rank === best);
     const pick = READ[field] === readMoney ? top[top.length - 1] : top[0];
-    out[field] = { value: pick.value, line: pick.line, label: pick.label, unsure: pick.unsure || top.some((h) => h.value !== pick.value) || (field === "claimValue" && hits.some((h) => Number(h.value) > Number(pick.value))) };
+    // claim date and invoice date can differ: both are shown
+    const other = field === "invoiceDate" ? hits.find((h) => h.value !== pick.value)?.value : undefined;
+    out[field] = { other, value: pick.value, line: pick.line, label: pick.label, unsure: pick.unsure || !!other || top.some((h) => h.value !== pick.value) || (field === "claimValue" && hits.some((h) => Number(h.value) > Number(pick.value))) };
   }
   return out;
 }
