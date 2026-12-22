@@ -48,6 +48,8 @@ const nextConfig: NextConfig = {
     // A later entry overrides the same header of an earlier one.
     return [
       { source: "/:path*", headers: securityHeaders },
+      // the claim paper reader runs WebAssembly in a worker; a worker follows the policy of its own file, so the pages stay strict
+      { source: "/ocr/:path*", headers: [{ key: "Content-Security-Policy", value: csp.replace("script-src 'self'", "script-src 'self' 'wasm-unsafe-eval'") }] },
     ];
   },
 };

@@ -21,6 +21,7 @@ import { jobCardStatus } from "@/lib/wpr";
 import { lookupDealerByCode, lookupVehicleByFrame, type LookupKey } from "@/server/lookup.actions";
 import { withAlertReason } from "@/lib/vehicleAlerts";
 import { AlertGatePopup } from "./AlertGatePopup";
+import { ClaimScan } from "./ClaimScan";
 import { InfoPopup } from "./InfoPopup";
 import { ScopeSelects, type ScopeChoice } from "./ScopeSelects";
 
@@ -284,6 +285,7 @@ export function EntityForm({
   check,
   clearOnSuccess,
   confirm,
+  claimScan,
 }: {
   sections: FormSection[];
   action: (prev: ActionState, formData: FormData) => Promise<ActionState>;
@@ -306,6 +308,8 @@ export function EntityForm({
   clearOnSuccess?: string[];
   /** asked before saving when this field is filled with a new value */
   confirm?: { field: string; message: string };
+  /** offer to fill the form from a photo / PDF of the claim paper */
+  claimScan?: boolean;
 }) {
   const [state, formAction] = useActionState(action, initialActionState);
   const [pending, startTransition] = useTransition();
@@ -404,6 +408,14 @@ export function EntityForm({
       }
       return next;
     });
+  }
+
+  /** Values read from a claim paper: what was typed stays; what an earlier paper filled goes. */
+  function fillFromPaper(read: FormValues) {
+    const earlier = new Set(filled.current);
+    const fills = Object.entries(read).filter(([field]) => earlier.has(field) || !values[field]);
+    filled.current = new Set(fills.map(([field]) => field));
+    setValues((prev) => ({ ...prev, ...Object.fromEntries([...earlier].map((field) => [field, ""])), ...Object.fromEntries(fills) }));
   }
 
   function fieldDef(f: FieldDef): FieldDef {
@@ -514,6 +526,8 @@ export function EntityForm({
           </div>
         </div>
       )}
+
+      {claimScan && <ClaimScan fields={sections.flatMap((s) => s.fields)} values={values} couriers={(dynamicOptions.courierName ?? []).map((o) => o.value)} onRead={fillFromPaper} onUse={set} />}
 
       {tabbed && (
         <div className="section-tabs" role="tablist" aria-label="Form sections">

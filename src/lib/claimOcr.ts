@@ -1,0 +1,217 @@
+import { isValidDate } from "./dates";
+
+/**
+ * Finds the fields of a claim form in the text of a claim paper. Works on words with their position, so it
+ * reads both "Label: value" lines and tables with the value under the heading. It only suggests: a field that
+ * is not clearly labelled stays empty, and the user checks every value before saving.
+ */
+
+export interface OcrWord {
+  text: string;
+  x0: number;
+  x1: number;
+}
+/** Words of a page put into rows by their height on the paper, whatever order they came in. */
+export function toLines(words: (OcrWord & { y0: number; y1: number; confidence: number })[]): (OcrLine & { y0: number; y1: number })[] {
+  const rows: (typeof words)[] = [];
+  for (const w of [...words].sort((a, b) => a.y0 + a.y1 - (b.y0 + b.y1))) {
+    const mid = (w.y0 + w.y1) / 2;
+    // same row: the middle of the word lies within the row's last words
+    const row = rows.find((r) => r.slice(-3).some((o) => mid > o.y0 + (o.y1 - o.y0) * 0.15 && mid < o.y1 - (o.y1 - o.y0) * 0.15));
+    if (row) row.push(w);
+    else rows.push([w]);
+  }
+  return rows.map((r) => ({
+    words: r.sort((a, b) => a.x0 - b.x0),
+    confidence: r.reduce((t, w) => t + w.confidence, 0) / r.length,
+    y0: Math.min(...r.map((w) => w.y0)),
+    y1: Math.max(...r.map((w) => w.y1)),
+  }));
+}
+
+export interface OcrLine {
+  words: OcrWord[];
+  /** 0-100; 100 for the text of a digital PDF */
+  confidence: number;
+}
+export interface OcrHit {
+  value: string;
+  /** index of the line the value was read from */
+  line: number;
+  /** where its label stands: line, and the width that belongs to it */
+  label: { line: number; x0: number; x1: number };
+  /** read badly, or the paper has another value for the same field */
+  unsure: boolean;
+}
+export type ClaimField = "invoiceDate" | "sapRsoNo" | "claimValue" | "courierName" | "lrNo" | "lrDate" | "partsAmount" | "labourAmount";
+
+const LR = String.raw`(?:l\.?\s?r\.?|docket|awb|consignment|c\/n|g\.?r\.?)`;
+const NO = String.raw`\s*(?:no|num|number|#)\b\.?`;
+const AMT = String.raw`(?:value|amount|amt|total)`;
+const re = (s: string) => new RegExp(String.raw`(?<![a-z0-9])(?:${s})`, "gi");
+
+/** Labels of each field, best first. `null` = a label of something else: it only ends the value before it. */
+const LABELS: [ClaimField | null, RegExp][] = [
+  ["lrDate", re(String.raw`${LR}\s*(?:date|dt)\b|dispatch(?:ed)?\s*(?:date|dt|on)\b`)],
+  ["lrNo", re(`${LR}${NO}`)],
+  [null, re(String.raw`(?:p\.?\s?o\.?|credit|delivery|sale|due|print(?:ed)?|registration|job\s*card|from|to)\s*(?:date|dt)\b`)],
+  ["sapRsoNo", re(String.raw`(?:sap\s*)?r\s?[s5]\s?[o0]${NO}|sap\s*(?:rso|order|ref(?:erence)?|doc(?:ument)?)${NO}|sap${NO}|(?:sap\s*)?r[s5][o0](?=\s*[:\-])`)],
+  ["invoiceDate", re(String.raw`(?:claim|invoice|inv\.?|bill|r[s5][o0])\s*(?:date|dt)\b`)],
+  ["claimValue", re(String.raw`(?:(?:total|net|gross)\s*)?claim(?:ed)?\s*${AMT}(?!\s*(?:in\s*words|date))`)],
+  ["partsAmount", re(String.raw`(?:total\s*)?(?:non[\s-]*profit\s*)?parts?\s*${AMT}`)],
+  ["labourAmount", re(String.raw`(?:total\s*)?labou?r\s*(?:${AMT}|charges?)`)],
+  ["claimValue", re(String.raw`grand\s*total|net\s*(?:payable|amount|amt|total)|(?:total\s*)?invoice\s*${AMT}|total\s*(?:value|amount|amt)`)],
+  ["invoiceDate", re(String.raw`dated?\b`)],
+  ["courierName", re(String.raw`(?:courier|transporter?|carrier)(?:\s*(?:company|name|partner|by))?(?=\s*[:\-])|(?:courier|transporter)\s*(?:company|name)|(?:sent|dispatched)\s*(?:by|through|via)`)],
+  [null, re(String.raw`(?:invoice|claim|bill|po|gstin?|job\s*card|dealer|branch|phone|mobile|pin|hsn|remarks?|state|code)(?:\s*(?:no|code|name)\b\.?)?(?=\s*[:\-])|(?:invoice|claim|bill|job\s*card|dealer|gst)\s*(?:no|code|name)\b|qty|quantity|rate|c?gst|sgst|igst|tax(?:able)?\s*(?:value|amount)?`)],
+];
+
+const MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
+/** letters OCR often gives for digits; only used next to real digits */
+const digitsOnly = (s: string) => s.replace(/(?<=[\d.,/-])[oO]|[oO](?=[\d.,/-])/g, "0").replace(/(?<=[\d.,/-])[lI|]|[lI|](?=[\d.,/-])/g, "1");
+
+/** First date of a text as YYYY-MM-DD, day before month as on Indian papers. "" = none. */
+export function readDate(text: string): string {
+  const t = digitsOnly(text);
+  const make = (y: string, m: number, d: string) => {
+    const v = `${y.length === 2 ? `20${y}` : y}-${String(m).padStart(2, "0")}-${d.padStart(2, "0")}`;
+    return isValidDate(v) ? v : "";
+  };
+  const iso = /(?<!\d)(20\d{2})\s?[-/.]\s?(\d{1,2})\s?[-/.]\s?(\d{1,2})(?!\d)/.exec(t);
+  if (iso) return make(iso[1], Number(iso[2]), iso[3]);
+  const named = /(?<!\d)(\d{1,2})(?:st|nd|rd|th)?[\s\-/.,]*(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*[\s\-/.,']*(20\d{2}|\d{2})(?!\d)/i.exec(text);
+  if (named) return make(named[3], MONTHS.indexOf(named[2].toLowerCase()) + 1, named[1]);
+  const plain = /(?<!\d)(\d{1,2})\s?[-/.]\s?(\d{1,2})\s?[-/.]\s?(20\d{2}|\d{2})(?!\d)/.exec(t);
+  return plain ? make(plain[3], Number(plain[2]), plain[1]) : "";
+}
+
+/** Last amount of a text ("₹ 1,23,456.50" -> "123456.5"); a total stands at the end of its row. */
+export function readMoney(text: string): string {
+  // dates and percentages are not amounts; "500/-" is
+  const t = digitsOnly(text).replace(/\d{1,2}[-/.]\d{1,2}[-/.]\d{2,4}/g, " ").replace(/\d+(?:\.\d+)?\s*%/g, " ").replace(/\/\s?-/g, " ").replace(/\b(?:rs|inr)\b\.?/gi, " ");
+  const found = [...t.matchAll(/(?<![\d.,A-Za-z/-])\d+(?:,\d{2,3})*(?:\.\d{1,2})?(?![\d/A-Za-z-])(?!,\d)/g)].map((m) => Number(m[0].replace(/,/g, ""))).filter((n) => n > 0 && n < 1e9);
+  return found.length ? String(found[found.length - 1]) : "";
+}
+
+/** A reference number: letters / digits with at least three digits. */
+function readRef(text: string): string {
+  const m = /(?<![A-Za-z0-9])[A-Za-z0-9][A-Za-z0-9/-]{3,38}[A-Za-z0-9](?![A-Za-z0-9])/g;
+  for (const [v] of text.matchAll(m)) if ((v.match(/\d/g) ?? []).length >= 3 && !readDate(v)) return v.toUpperCase();
+  return "";
+}
+
+const plain = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, "");
+
+function readCourier(text: string, couriers: string[]): string {
+  const known = couriers.filter((c) => plain(c).length > 2 && plain(text).includes(plain(c))).sort((a, b) => b.length - a.length)[0];
+  if (known) return known;
+  const v = text.replace(/^[\s:.\-]+/, "").replace(/\s{2,}.*$/, "").trim();
+  return /[A-Za-z]{3}/.test(v) ? v.slice(0, 80) : "";
+}
+
+const READ: Record<ClaimField, (text: string, couriers: string[]) => string> = {
+  invoiceDate: readDate,
+  lrDate: readDate,
+  claimValue: readMoney,
+  partsAmount: readMoney,
+  labourAmount: readMoney,
+  sapRsoNo: readRef,
+  lrNo: readRef,
+  courierName: readCourier,
+};
+
+interface Label {
+  field: ClaimField | null;
+  rank: number;
+  start: number;
+  end: number;
+}
+
+/** Text of a line, and the word that stands at each character. */
+function layout(line: OcrLine) {
+  let text = "";
+  const at: number[] = [];
+  line.words.forEach((w, i) => {
+    if (i) {
+      text += " ";
+      at.push(i);
+    }
+    for (let k = 0; k < w.text.length; k++) at.push(i);
+    text += w.text;
+  });
+  return { text, at };
+}
+
+function labelsOf(text: string): Label[] {
+  const out: Label[] = [];
+  LABELS.forEach(([field, pattern], rank) => {
+    for (const m of text.matchAll(pattern)) {
+      const start = m.index;
+      const end = start + m[0].length;
+      // an earlier (more exact) label already covers this place
+      if (m[0] && !out.some((l) => start < l.end && end > l.start)) out.push({ field, rank, start, end });
+    }
+  });
+  return out.sort((a, b) => a.start - b.start);
+}
+
+export function readClaim(lines: OcrLine[], opts: { today: string; couriers?: string[] }): Partial<Record<ClaimField, OcrHit>> {
+  const couriers = opts.couriers ?? [];
+  const found: Partial<Record<ClaimField, (OcrHit & { rank: number })[]>> = {};
+  const rows = lines.map((l) => {
+    const { text, at } = layout(l);
+    return { ...l, text, at, labels: labelsOf(text) };
+  });
+  const add = (label: Label, value: string, line: number, place: OcrHit["label"]) => {
+    const field = label.field!;
+    if (!value) return false;
+    if ((field === "invoiceDate" || field === "lrDate") && value > opts.today) return false;
+    (found[field] ??= []).push({ value, line, label: place, rank: label.rank, unsure: rows[line].confidence < 75 });
+    return true;
+  };
+
+  rows.forEach((row, i) => {
+    row.labels.forEach((label, n) => {
+      if (!label.field) return;
+      const next = row.labels[n + 1];
+      // heading of a table: the value stands under it, between the headings beside it
+      const x0 = row.words[row.at[label.start]].x0;
+      const x1 = row.words[row.at[label.end - 1]].x1;
+      const lineEnd = row.words[next ? Math.max(row.at[next.start] - 1, row.at[label.start]) : row.words.length - 1].x1;
+      if (add(label, READ[label.field](row.text.slice(label.end, next?.start), couriers), i, { line: i, x0, x1: lineEnd })) return;
+      const before = row.labels[n - 1];
+      const left = before ? (row.words[row.at[before.end - 1]].x1 + x0) / 2 : x0 - (x1 - x0);
+      const right = next ? (x1 + row.words[row.at[next.start]].x0) / 2 : x1 + (x1 - x0);
+      for (const j of [i + 1, i + 2]) {
+        const below = rows[j];
+        if (!below || (below.labels.length > 1 && j === i + 1)) break;
+        const text = below.words
+          .filter((w) => {
+            const mid = (w.x0 + w.x1) / 2;
+            return mid > left && mid < right;
+          })
+          .map((w) => w.text)
+          .join(" ");
+        if (add(label, READ[label.field](text, couriers), j, { line: i, x0: Math.max(left, 0), x1: right })) return;
+      }
+    });
+  });
+
+  // a courier of the dealer's own list, named anywhere on the paper
+  if (!found.courierName) {
+    rows.forEach((row, line) => {
+      const known = couriers.filter((c) => plain(c).length > 3 && plain(row.text).includes(plain(c)))[0];
+      if (known) (found.courierName ??= []).push({ value: known, line, label: { line, x0: row.words[0].x0, x1: row.words[row.words.length - 1].x1 }, rank: 99, unsure: row.confidence < 75 });
+    });
+  }
+
+  const out: Partial<Record<ClaimField, OcrHit>> = {};
+  for (const [field, hits] of Object.entries(found) as [ClaimField, (OcrHit & { rank: number })[]][]) {
+    // the most exact label wins; of several amounts the last one, as totals come after their parts
+    const best = Math.min(...hits.map((h) => h.rank));
+    const top = hits.filter((h) => h.rank === best);
+    const pick = READ[field] === readMoney ? top[top.length - 1] : top[0];
+    out[field] = { value: pick.value, line: pick.line, label: pick.label, unsure: pick.unsure || top.some((h) => h.value !== pick.value) };
+  }
+  return out;
+}
