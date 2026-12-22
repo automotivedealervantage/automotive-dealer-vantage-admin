@@ -48,6 +48,8 @@ export type ClaimField = "invoiceDate" | "sapRsoNo" | "claimValue" | "courierNam
 const LR = String.raw`(?:l\.?\s?r\.?|docket|awb|consignment|c\/n|g\.?r\.?)`;
 const NO = String.raw`\s*(?:no|num|number|#)\b\.?`;
 const AMT = String.raw`(?:value|amount|amt|total)`;
+/** "incl. GST" / "after tax" belongs to the label, "in words" is not an amount */
+const TOTAL_END = String.raw`(?:\s*\(?(?:incl?(?:uding|usive)?\b\.?|after|with)\s*(?:of\s*)?(?:all\s*)?(?:gst|tax(?:es)?)\b\)?)?(?![^\d]*\bwords)`;
 const re = (s: string) => new RegExp(String.raw`(?<![a-z0-9])(?:${s})`, "gi");
 
 /** Labels of each field, best first. `null` = a label of something else: it only ends the value before it. */
@@ -57,10 +59,11 @@ const LABELS: [ClaimField | null, RegExp][] = [
   [null, re(String.raw`(?:p\.?\s?o\.?|credit|delivery|sale|due|print(?:ed)?|registration|job\s*card|from|to)\s*(?:date|dt)\b`)],
   ["sapRsoNo", re(String.raw`(?:sap\s*)?r\s?[s5]\s?[o0]${NO}|sap\s*(?:rso|order|ref(?:erence)?|doc(?:ument)?)${NO}|sap${NO}|(?:sap\s*)?r[s5][o0](?=\s*[:\-])`)],
   ["invoiceDate", re(String.raw`(?:claim|invoice|inv\.?|bill|r[s5][o0])\s*(?:date|dt)\b`)],
-  ["claimValue", re(String.raw`(?:(?:total|net|gross)\s*)?claim(?:ed)?\s*${AMT}(?!\s*(?:in\s*words|date))`)],
+  ["claimValue", re(String.raw`(?:(?:total|net|gross|final)\s*)?claim(?:ed)?\s*(?:${AMT}|val\b\.?|cost)${TOTAL_END}|(?:total|net|gross)\s*claim\b(?!\s*(?:no|date|qty|count))${TOTAL_END}`)],
   ["partsAmount", re(String.raw`(?:total\s*)?(?:non[\s-]*profit\s*)?parts?\s*${AMT}`)],
   ["labourAmount", re(String.raw`(?:total\s*)?labou?r\s*(?:${AMT}|charges?)`)],
-  ["claimValue", re(String.raw`grand\s*total|net\s*(?:payable|amount|amt|total)|(?:total\s*)?invoice\s*${AMT}|total\s*(?:value|amount|amt)`)],
+  ["claimValue", re(String.raw`(?:grand\s*total|(?:net|total)\s*payable(?:\s*${AMT})?|payable\s*${AMT}|${AMT}\s*payable|(?:total\s*)?invoice\s*${AMT}|(?:net|final|gross)\s*${AMT}|(?<!sub[\s-]*)total\s*(?:value|amount|amt|cost))(?!\s*before)${TOTAL_END}`)],
+  ["claimValue", re(String.raw`(?<!sub[\s-]*)total\b(?!\s*(?:tax|gst|cgst|sgst|igst|qty|quantity|nos?\b|items?|pcs|pieces|parts?|labou?r|discount|disc|before|value|amount|amt|job|hours?|hrs|weight|vehicles?|services?))${TOTAL_END}`)],
   ["invoiceDate", re(String.raw`dated?\b`)],
   ["courierName", re(String.raw`(?:courier|transporter?|carrier)(?:\s*(?:company|name|partner|by))?(?=\s*[:\-])|(?:courier|transporter)\s*(?:company|name)|(?:sent|dispatched)\s*(?:by|through|via)`)],
   [null, re(String.raw`(?:invoice|claim|bill|po|gstin?|job\s*card|dealer|branch|phone|mobile|pin|hsn|remarks?|state|code)(?:\s*(?:no|code|name)\b\.?)?(?=\s*[:\-])|(?:invoice|claim|bill|job\s*card|dealer|gst)\s*(?:no|code|name)\b|qty|quantity|rate|c?gst|sgst|igst|tax(?:able)?\s*(?:value|amount)?`)],
@@ -88,9 +91,17 @@ export function readDate(text: string): string {
 /** Last amount of a text ("₹ 1,23,456.50" -> "123456.5"); a total stands at the end of its row. */
 export function readMoney(text: string): string {
   // dates and percentages are not amounts; "500/-" is
-  const t = digitsOnly(text).replace(/\d{1,2}[-/.]\d{1,2}[-/.]\d{2,4}/g, " ").replace(/\d+(?:\.\d+)?\s*%/g, " ").replace(/\/\s?-/g, " ").replace(/\b(?:rs|inr)\b\.?/gi, " ");
+  const t = digitsOnly(text.replace(/(?<![a-z])(?:rs|inr)(?![a-z])\.?/gi, " ")).replace(/\d{1,2}[-/.]\d{1,2}[-/.]\d{2,4}/g, " ").replace(/\d+(?:\.\d+)?\s*%/g, " ").replace(/\/\s?-/g, " ")
+    // "3, 540 .00": spaces the reader put inside a number
+    .replace(/(?<=\d),\s+(?=\d{3}(?!\d))/g, ",").replace(/(?<=\d)\s*\.\s*(?=\d{2}(?!\d))/g, ".");
   const found = [...t.matchAll(/(?<![\d.,A-Za-z/-])\d+(?:,\d{2,3})*(?:\.\d{1,2})?(?![\d/A-Za-z-])(?!,\d)/g)].map((m) => Number(m[0].replace(/,/g, ""))).filter((n) => n > 0 && n < 1e9);
   return found.length ? String(found[found.length - 1]) : "";
+}
+
+/** Amounts printed with paise, biggest first: offered when no total was recognised. */
+export function amountsOf(lines: OcrLine[]): string[] {
+  const all = lines.flatMap((l) => layout(l).text.replace(/\d{1,2}[-/.]\d{1,2}[-/.]\d{2,4}/g, " ").match(/(?<![\d.,])\d+(?:,\d{2,3})*\.\d{2}(?![\d.%])/g) ?? []).map((a) => Number(a.replace(/,/g, "")));
+  return [...new Set(all)].filter((n) => n > 0).sort((a, b) => b - a).slice(0, 6).map(String);
 }
 
 /** A reference number: letters / digits with at least three digits. */
@@ -162,11 +173,11 @@ export function readClaim(lines: OcrLine[], opts: { today: string; couriers?: st
     const { text, at } = layout(l);
     return { ...l, text, at, labels: labelsOf(text) };
   });
-  const add = (label: Label, value: string, line: number, place: OcrHit["label"]) => {
+  const add = (label: Label, value: string, line: number, place: OcrHit["label"], rank = label.rank) => {
     const field = label.field!;
     if (!value) return false;
     if ((field === "invoiceDate" || field === "lrDate") && value > opts.today) return false;
-    (found[field] ??= []).push({ value, line, label: place, rank: label.rank, unsure: rows[line].confidence < 75 });
+    (found[field] ??= []).push({ value, line, label: place, rank, unsure: rows[line].confidence < 75 });
     return true;
   };
 
@@ -182,6 +193,7 @@ export function readClaim(lines: OcrLine[], opts: { today: string; couriers?: st
       const before = row.labels[n - 1];
       const left = before ? (row.words[row.at[before.end - 1]].x1 + x0) / 2 : x0 - (x1 - x0);
       const right = next ? (x1 + row.words[row.at[next.start]].x0) / 2 : x1 + (x1 - x0);
+      // an amount under a heading may be one row of many, so a total with its own label goes first
       for (const j of [i + 1, i + 2]) {
         const below = rows[j];
         if (!below || (below.labels.length > 1 && j === i + 1)) break;
@@ -192,7 +204,7 @@ export function readClaim(lines: OcrLine[], opts: { today: string; couriers?: st
           })
           .map((w) => w.text)
           .join(" ");
-        if (add(label, READ[label.field](text, couriers), j, { line: i, x0: Math.max(left, 0), x1: right })) return;
+        if (add(label, READ[label.field](text, couriers), j, { line: i, x0: Math.max(left, 0), x1: right }, READ[label.field] === readMoney ? label.rank + LABELS.length : label.rank)) return;
       }
     });
   });
@@ -211,7 +223,7 @@ export function readClaim(lines: OcrLine[], opts: { today: string; couriers?: st
     const best = Math.min(...hits.map((h) => h.rank));
     const top = hits.filter((h) => h.rank === best);
     const pick = READ[field] === readMoney ? top[top.length - 1] : top[0];
-    out[field] = { value: pick.value, line: pick.line, label: pick.label, unsure: pick.unsure || top.some((h) => h.value !== pick.value) };
+    out[field] = { value: pick.value, line: pick.line, label: pick.label, unsure: pick.unsure || top.some((h) => h.value !== pick.value) || (field === "claimValue" && hits.some((h) => Number(h.value) > Number(pick.value))) };
   }
   return out;
 }

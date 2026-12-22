@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import type { Worker } from "tesseract.js";
-import { readClaim, toLines, type ClaimField, type OcrHit } from "@/lib/claimOcr";
+import { amountsOf, readClaim, toLines, type ClaimField, type OcrHit } from "@/lib/claimOcr";
 import { formatDate, todayIST } from "@/lib/dates";
 import type { FieldDef, FormValues } from "@/lib/forms";
 import { money } from "@/lib/format";
@@ -20,6 +20,8 @@ interface Result {
   name: string;
   hits: Partial<Record<ClaimField, OcrHit & { crop: string }>>;
   text: string;
+  /** to choose the claim value from when it was not recognised */
+  amounts: string[];
   /** a photo or scan (can be turned); false = the text of a digital PDF */
   scanned: boolean;
   morePages: boolean;
@@ -176,7 +178,7 @@ export function ClaimScan({ fields, values, couriers, onRead, onUse }: { fields:
           .filter(([field]) => names.has(field))
           .map(([field, hit]) => [field, { ...hit, crop: cropOf(pages[lines[hit.line].page], hit, lines) }]),
       );
-      setResult({ name: file.name, hits, text: lines.map((l) => l.words.map((w) => w.text).join(" ")).join("\n"), scanned, morePages });
+      setResult({ name: file.name, hits, amounts: hits.claimValue ? [] : amountsOf(lines), text: lines.map((l) => l.words.map((w) => w.text).join(" ")).join("\n"), scanned, morePages });
       latest.current(Object.fromEntries(Object.entries(hits).map(([field, hit]) => [field, hit.value])));
     } catch (e) {
       console.error(e);
@@ -268,6 +270,16 @@ export function ClaimScan({ fields, values, couriers, onRead, onUse }: { fields:
                     })}
                   </tbody>
                 </table>
+              </div>
+            )}
+            {result.amounts.length > 0 && (
+              <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 8, marginTop: 10 }}>
+                <span>Which one is the claim value?</span>
+                {result.amounts.map((a) => (
+                  <button key={a} type="button" className={`btn btn-sm ${values.claimValue === a ? "btn-primary" : "btn-secondary"}`} aria-pressed={values.claimValue === a} onClick={() => onUse("claimValue", a)}>
+                    {money(Number(a))}
+                  </button>
+                ))}
               </div>
             )}
             {result.text && (
