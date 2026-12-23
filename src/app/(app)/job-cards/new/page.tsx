@@ -40,7 +40,7 @@ export default async function NewJobCardPage() {
       <PageHeader
         title="New job card"
         back={{ href: "/job-cards", label: "Job Cards" }}
-        description="Vehicle inflow entry. Scan the number plate or type the frame number: the customer and vehicle details fill in. Job type Accident also opens a claim in Accident Claim."
+        description="Vehicle inflow entry. Scan the number plate, or type the registration or frame number: the customer and vehicle details fill in. Job type Accident also opens a claim in Accident Claim."
       />
       <Card>
         <EntityForm

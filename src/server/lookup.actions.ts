@@ -132,7 +132,7 @@ export interface PlateLookup extends VehicleLookup {
 }
 
 /**
- * Number plate -> frame number and vehicle details for a new job card. A plate can be read by anyone on the road,
+ * Registration number (typed or read from the plate) -> frame number and vehicle details for a new job card. A plate can be read by anyone on the road,
  * so unlike the frame number it finds only vehicles of the user's own dealer.
  */
 export async function lookupVehicleByPlate(plateInput: string, branchInput: string): Promise<PlateLookup> {
@@ -143,7 +143,7 @@ export async function lookupVehicleByPlate(plateInput: string, branchInput: stri
   if (!isRegNo(registrationNo)) return none("Enter the full number, e.g. DL01AB1234.");
   const branchId = user.role === "BRANCH" ? (user.branchId ?? "") : String(branchInput ?? "");
   const dealerId = user.role === "SUPER_ADMIN" ? (splitId(branchId)?.length === 2 ? splitId(branchId)![0] : "") : (user.dealerId ?? "");
-  if (!dealerId) return none("Select the branch first, then press Find vehicle.");
+  if (!dealerId) return none("Select the branch first to find the vehicle.");
 
   const store = getStore();
   const [vehicles, trackers, allCards] = await Promise.all([
@@ -175,7 +175,7 @@ export async function lookupVehicleByPlate(plateInput: string, branchInput: stri
       },
     };
   }
-  if (!found.found) return none(`${registrationNo} is not in your records yet. The number is filled in: enter the other details, or type the frame number.`);
+  if (!found.found) return none(`${registrationNo} is not in your records yet. Enter the other details, or type the frame number.`);
   const v = found.values ?? {};
   const details = [
     ["Registration no.", registrationNo],

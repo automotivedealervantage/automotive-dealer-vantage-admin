@@ -4,7 +4,7 @@ import Link from "@/components/AppLink";
 import { useActionState, useEffect, useMemo, useRef, useState, useTransition, type FormEvent, type ReactNode } from "react";
 import { initialActionState, type ActionState, type AlertGate, type FormCheck, type Popup } from "@/lib/action-state";
 import { todayIST } from "@/lib/dates";
-import { money } from "@/lib/format";
+import { isRegNo, money, normalizeRegNo } from "@/lib/format";
 import {
   isFieldRequired,
   isFieldVisible,
@@ -18,7 +18,7 @@ import {
 import { accidentAmounts, autoClaimStatus, claimExtraCredit, claimPending, otherClaimView } from "@/lib/rules";
 import type { OtherClaim } from "@/lib/types";
 import { jobCardStatus } from "@/lib/wpr";
-import { lookupDealerByCode, lookupVehicleByFrame, type LookupKey, type PlateLookup } from "@/server/lookup.actions";
+import { lookupDealerByCode, lookupVehicleByFrame, lookupVehicleByPlate, type LookupKey, type PlateLookup } from "@/server/lookup.actions";
 import { withAlertReason } from "@/lib/vehicleAlerts";
 import { AlertGatePopup } from "./AlertGatePopup";
 import { ClaimScan } from "./ClaimScan";
@@ -310,7 +310,7 @@ export function EntityForm({
   confirm?: { field: string; message: string };
   /** offer to fill the form from a photo / PDF of the claim paper */
   claimScan?: boolean;
-  /** offer to find the vehicle from a photo of its number plate (needs `autofill` on frameNo) */
+  /** find the vehicle by registrationNo too, typed or from a photo of its number plate (needs `autofill` on frameNo) */
   plateScan?: boolean;
   /** choosing one of these values in `field` fills other fields; what was typed stays */
   presets?: { field: string; values: Record<string, FormValues> };
@@ -325,6 +325,9 @@ export function EntityForm({
   const filled = useRef<Set<string>>(new Set(Object.entries(presetOf(presets && defaults[presets.field])).flatMap(([k, v]) => (v && defaults[k] === v ? [k] : []))));
   const lookupTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const lastLookup = useRef("");
+  const [plateNote, setPlateNote] = useState("");
+  const plateTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const lastPlate = useRef("");
   const [popup, setPopup] = useState<Popup | null>(null);
   // active alerts of the vehicle: the same form is sent again with the reason
   const [gate, setGate] = useState<AlertGate | null>(null);
@@ -425,8 +428,11 @@ export function EntityForm({
 
   /** Vehicle found from its number plate: its numbers replace what is there, other typed values stay. */
   function fillFromPlate(registrationNo: string, vehicle: PlateLookup) {
+    if (plateTimer.current) clearTimeout(plateTimer.current);
+    lastPlate.current = `${registrationNo}|${branchId}`;
+    setPlateNote("");
     if (lookupTimer.current) clearTimeout(lookupTimer.current);
-    if (!vehicle.found && values.frameNo && !filled.current.has("frameNo")) return set("registrationNo", registrationNo);
+    if (!vehicle.found && values.frameNo && !filled.current.has("frameNo")) return setValues((prev) => ({ ...prev, registrationNo }));
     // no second lookup for the same frame number
     lastLookup.current = `${vehicle.frameNo}|${branchId}`;
     setLookupNote("");
@@ -437,6 +443,36 @@ export function EntityForm({
       if (field && v) read[field] = v;
     }
     fillFrom(read);
+    // a number that found nothing belongs to no other vehicle: a later frame number must not clear it
+    if (!vehicle.found) filled.current.delete("registrationNo");
+  }
+
+  /** Registration number typed by the user: a frame number typed by the user is never replaced. */
+  function fillFromTyped(registrationNo: string, vehicle: PlateLookup) {
+    const typedFrame = !filled.current.has("frameNo") && (values.frameNo ?? "").replace(/\s/g, "");
+    if (typedFrame && vehicle.found && vehicle.frameNo && vehicle.frameNo !== typedFrame) return setPlateNote(`${registrationNo} is saved for frame no. ${vehicle.frameNo}. Check both numbers.`);
+    fillFromPlate(registrationNo, vehicle);
+    filled.current.delete("registrationNo");
+    setPlateNote(vehicle.message);
+  }
+
+  // the answer takes a moment: what is typed meanwhile must count as typed
+  const latestTyped = useRef(fillFromTyped);
+  useEffect(() => {
+    latestTyped.current = fillFromTyped;
+  });
+
+  async function runPlateLookup(input: string, branch: string) {
+    const registrationNo = normalizeRegNo(input);
+    const key = `${registrationNo}|${branch}`;
+    if (!plateScan || !isRegNo(registrationNo) || key === lastPlate.current) return;
+    lastPlate.current = key;
+    setPlateNote("Finding the vehicle…");
+    const r = await lookupVehicleByPlate(registrationNo, branch).catch(() => null);
+    if (lastPlate.current !== key) return;
+    if (r) return latestTyped.current(registrationNo, r);
+    lastPlate.current = "";
+    setPlateNote("The vehicle could not be looked up. Enter the details, or try again.");
   }
 
   function fieldDef(f: FieldDef): FieldDef {
@@ -473,6 +509,13 @@ export function EntityForm({
       setLookupNote("");
       if (lookupTimer.current) clearTimeout(lookupTimer.current);
       if (v.length >= (autofill.source === "dealerCode" ? 3 : 10)) lookupTimer.current = setTimeout(() => void runLookup(v, branchId), 600);
+    }
+    if (plateScan && name === "registrationNo") {
+      setPlateNote("");
+      lastPlate.current = "";
+      if (plateTimer.current) clearTimeout(plateTimer.current);
+      // a shorter number may still be being typed: it is looked up when the field is left
+      if (/\d{4}$|BH\d{4}[A-Z]{1,2}$/.test(normalizeRegNo(v))) plateTimer.current = setTimeout(() => void runPlateLookup(v, branchId), 600);
     }
     setValues((prev) => {
       const next = { ...prev, [name]: v };
@@ -537,6 +580,7 @@ export function EntityForm({
               errors={errors}
               onBranchChange={(b) => {
                 setBranchId(b);
+                if (!values.frameNo) void runPlateLookup(values.registrationNo ?? "", b);
                 // dependent selects must be re-chosen for the new branch
                 setValues((prev) => {
                   const next = { ...prev };
@@ -582,8 +626,8 @@ export function EntityForm({
                   options={f.type === "select" ? optionsFor(f) : f.suggest ? dynamicOptions[f.name] ?? [] : []}
                   error={errors[f.name]}
                   required={isFieldRequired(f, ctx)}
-                  note={autofill?.field === f.name ? lookupNote : undefined}
-                  onBlur={autofill?.field === f.name ? () => void runLookup(values[f.name] ?? "", branchId) : undefined}
+                  note={autofill?.field === f.name ? lookupNote : plateScan && f.name === "registrationNo" ? plateNote : undefined}
+                  onBlur={autofill?.field === f.name ? () => void runLookup(values[f.name] ?? "", branchId) : plateScan && f.name === "registrationNo" ? () => void runPlateLookup(values[f.name] ?? "", branchId) : undefined}
                   parentMissing={!!f.dependsOn && !(f.dependsOn === "branchId" ? ctx.branchId : ctx[f.dependsOn])}
                 />
               ))}
