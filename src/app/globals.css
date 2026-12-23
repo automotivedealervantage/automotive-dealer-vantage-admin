@@ -2474,6 +2474,29 @@ table.table {
   box-shadow: var(--shadow);
 }
 
+.plate-camera {
+  display: grid;
+  gap: 12px;
+  padding: 16px;
+}
+.plate-camera h2 {
+  font-size: 18px;
+}
+.plate-camera video {
+  width: 100%;
+  max-height: 62vh;
+  min-height: 200px;
+  border-radius: 8px;
+  background: #0a1626;
+  object-fit: contain;
+}
+.plate-camera-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 10px;
+}
+
 /* ---------- Print / PDF view ---------- */
 .print-page {
   max-width: 1180px;

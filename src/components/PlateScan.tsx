@@ -6,9 +6,9 @@ import { isRegNo, normalizeRegNo } from "@/lib/format";
 import { plateLines, plateNumber, type PlateBox, type PlateHit } from "@/lib/plateOcr";
 import { lookupVehicleByPlate, type PlateLookup } from "@/server/lookup.actions";
 import { Icon } from "./Icon";
+import { PlateCamera } from "./PlateCamera";
 import { newCanvas, startReader, turned } from "./ocr";
 import { Details, Notice } from "./ui";
-import { useFileDrop } from "./useFileDrop";
 
 const MAX_MB = 15;
 /** long side of the picture the plate is looked for in; the smaller one for a plate that fills the photo */
@@ -40,6 +40,7 @@ function cropOf(photo: HTMLCanvasElement, box: PlateBox) {
 export function PlateScan({ branchId, onVehicle }: { branchId: string; onVehicle: (registrationNo: string, vehicle: PlateLookup) => void }) {
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
+  const [camera, setCamera] = useState(false);
   const [plate, setPlate] = useState<Found | null>(null);
   const [number, setNumber] = useState("");
   const [vehicle, setVehicle] = useState<PlateLookup | null>(null);
@@ -80,19 +81,15 @@ export function PlateScan({ branchId, onVehicle }: { branchId: string; onVehicle
     latest.current.onVehicle(registrationNo, r);
   }
 
-  async function read(file: File | undefined) {
-    if (!file || busy) return;
+  async function read(image: HTMLCanvasElement | ImageBitmap) {
+    if (busy) return;
     setError("");
     setPlate(null);
     setVehicle(null);
     setNumber("");
-    if (!file.type.startsWith("image/")) return setError("Choose a photo (JPG, PNG or WEBP).");
-    if (file.size > MAX_MB * 1048576) return setError(`The photo is larger than ${MAX_MB} MB.`);
     setBusy("Reading the number plate…");
     let best: Found | null = null;
     try {
-      const image = await createImageBitmap(file).catch(() => null);
-      if (!image) return setError("This photo cannot be opened here. Save it as JPG or PNG, or take a screenshot of it.");
       const w = await reader();
       for (const side of SIDES) {
         const photo = turned(image, 0, Math.min(3, side / Math.max(image.width, image.height)));
@@ -111,41 +108,61 @@ export function PlateScan({ branchId, onVehicle }: { branchId: string; onVehicle
       console.error(e);
       // a reader that failed to start is started again next time
       worker.current = null;
-      return setError("The photo could not be read in this browser. Type the number instead.");
+      return setError("The picture could not be read in this browser. Type the number instead.");
     } finally {
       setBusy("");
     }
-    if (!best) return setError("No number plate was read in this photo. Take it closer and straight, with the full plate in it, or type the number.");
+    if (!best) return setError("No number plate was read. Capture it again, closer and straight with the full plate in the picture, or type the number.");
     setPlate(best);
     setNumber(best.number);
     await find(best.number);
   }
 
-  const drop = useFileDrop((files) => void read(files[0]), !!busy);
+  /** Only when the camera cannot be opened. */
+  async function readFile(file: File | undefined) {
+    if (!file) return;
+    if (!file.type.startsWith("image/")) return setError("Choose a photo (JPG, PNG or WEBP).");
+    if (file.size > MAX_MB * 1048576) return setError(`The photo is larger than ${MAX_MB} MB.`);
+    const image = await createImageBitmap(file).catch(() => null);
+    if (!image) return setError("This photo cannot be opened here. Save it as JPG or PNG, or take a screenshot of it.");
+    await read(image);
+  }
+
+  function openCamera() {
+    setError("");
+    setCamera(true);
+    // the reader gets ready while the camera is pointed
+    reader().catch(() => {
+      worker.current = null;
+    });
+  }
 
   return (
     <div className="form-section">
       <div className="form-section-title">Scan the number plate (optional)</div>
-      <div className={`dropzone${drop.over ? " is-over" : ""}`} {...drop.area}>
-        <Icon name="upload" size={22} style={{ flexShrink: 0 }} />
-        <span>
-          <strong>{busy || "Take, choose, drop or paste a photo of the number plate"}</strong>
-          <small>The vehicle and customer details fill in from your records. The photo is read on this device only, it is not uploaded or saved.</small>
-        </span>
-        <input
-          type="file"
-          accept="image/*"
-          aria-label="Photo of the number plate"
-          disabled={!!busy}
-          onChange={(e) => {
-            void read(e.target.files?.[0]);
-            e.target.value = "";
+      <button type="button" className="btn btn-primary" data-busy={!!busy || undefined} disabled={!!busy} onClick={openCamera}>
+        <Icon name="camera" size={18} />
+        {busy || (plate || error ? "Capture again" : "Capture number plate")}
+      </button>
+      <p style={{ margin: "8px 0 0", fontSize: 12.5, color: "var(--ink-mute)" }}>
+        The vehicle and customer details fill in from your records. The picture is read on this device only, it is not uploaded or saved.
+      </p>
+      {camera && (
+        <PlateCamera
+          onPicture={(picture) => {
+            setCamera(false);
+            void read(picture);
           }}
+          onFile={(file) => {
+            setCamera(false);
+            void readFile(file);
+          }}
+          onCancel={() => setCamera(false)}
         />
-      </div>
+      )}
       <div style={{ display: "flex", flexWrap: "wrap", alignItems: "end", gap: 12, marginTop: 12 }}>
         {plate && (
-          // eslint-disable-next-line @next/next/no-img-element -- made in the browser from the chosen photo
+          // eslint-disable-next-line @next/next/no-img-element -- made in the browser from the picture
           <img src={plate.crop} alt="Number plate in the photo" style={{ height: 64, maxWidth: 260, objectFit: "contain", borderRadius: 6 }} />
         )}
         <div className="field" style={{ width: 200 }}>
