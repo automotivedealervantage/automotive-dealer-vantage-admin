@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { PrintToolbar } from "@/components/wpr/PrintToolbar";
+import { isCng } from "@/lib/vehicleBilling";
 import { requireModule } from "@/server/auth/dal";
 import { ensureVisible } from "@/server/scope";
 import { getStore } from "@/server/store";
@@ -78,6 +79,13 @@ export default async function Form21Print({ params }: { params: Promise<{ id: st
             {row("Colour or colours of the body", s.colour)}
             {row("Gross vehicle weight", x.grossWeight)}
             {row("Type of body", x.form21Body)}
+            {isCng(x.fuel) && (
+              <>
+                {row("CYL capacity", x.cylCapacity)}
+                {row("CNG Kit No.", f.cngKitNo)}
+                {row("CNG CYL No.", f.cngCylinderNo)}
+              </>
+            )}
           </tbody>
         </table>
         <div className="f21-sign">

@@ -3,7 +3,7 @@ import type { FormSection, Option } from "@/lib/forms";
 import type { SessionUser } from "@/lib/permissions";
 import type { Column, Row } from "@/lib/table";
 import { FORM21_SPEC_FIELDS, type BillingMaster, type BillingMasterKind, type VehicleBillingProfile, type VehicleSale } from "@/lib/types";
-import { BILLING_STEPS, EMPTY_PROFILE, GST_RATES, GST_STATES } from "@/lib/vehicleBilling";
+import { BILLING_STEPS, BODY_TYPES, EMPTY_PROFILE, GST_RATES, GST_STATES, isCng, standardForm21 } from "@/lib/vehicleBilling";
 import { dateFilter, loadScoped, matches, RuleError, type SP } from "@/server/common";
 import { nameMaps } from "@/server/scope";
 import { getStore } from "@/server/store";
@@ -28,7 +28,16 @@ export async function billingProfile(dealerId: string): Promise<VehicleBillingPr
 export async function billingMasters(dealerId: string, kind?: BillingMasterKind): Promise<BillingMaster[]> {
   if (!dealerId) return [];
   const list = await getStore().list("billingMasters", { dealerId, branchId: "" });
-  return list.filter((m) => !kind || m.kind === kind).sort((a, b) => a.name.localeCompare(b.name));
+  return list
+    .filter((m) => !kind || m.kind === kind)
+    .map((m) => (m.kind === "Model" ? withStandardForm21(m) : m))
+    .sort((a, b) => a.name.localeCompare(b.name));
+}
+
+/** Form 21 fields the dealer left blank are filled from the standard list; typed values stay. */
+function withStandardForm21(m: BillingMaster): BillingMaster {
+  const blank = Object.entries(standardForm21(m.name)).filter(([k]) => !m[k as keyof typeof m]);
+  return { ...m, ...Object.fromEntries(blank) };
 }
 
 export const modelKey = (s: string) => (s ?? "").trim().replace(/\s+/g, " ").toUpperCase();
@@ -99,7 +108,14 @@ export const modelSections: FormSection[] = [
   },
   {
     title: "Form 21 details (printed as entered)",
-    fields: FORM21_SPEC_FIELDS.map(([name, label]) => ({ name, label, uppercase: true, maxLength: 80 })),
+    fields: FORM21_SPEC_FIELDS.map(([name, label], i) => ({
+      name,
+      label,
+      uppercase: true,
+      maxLength: 80,
+      suggest: name === "form21Body",
+      hint: i === 0 ? "TVS King Kargo HD: fields left blank are filled automatically when the model is saved." : undefined,
+    })),
   },
 ];
 
@@ -202,7 +218,8 @@ export const modifySections: FormSection[] = [
   },
 ];
 
-export const form21Sections: FormSection[] = [
+/** Asked for each vehicle; axles and body start from the model master. */
+export const form21Sections = (model?: BillingMaster, savedBody = ""): FormSection[] => [
   {
     title: "Form 21",
     fields: [
@@ -211,6 +228,15 @@ export const form21Sections: FormSection[] = [
       { name: "relationName", label: "Son / wife / daughter of", required: true, uppercase: true, maxLength: 120 },
       { name: "tempSame", label: "Temporary address", type: "checkbox", placeholder: "Same as permanent address (prints SAME AS ABOVE)" },
       { name: "tempAddress", label: "Temporary address (if different)", type: "textarea", maxLength: 400, showIf: { field: "tempSame", in: [""] }, requiredIf: { field: "tempSame", in: [""] } },
+      { name: "form21Body", label: "Type of body", type: "select", options: [...new Set([...BODY_TYPES, model?.form21Body ?? "", savedBody])].filter(Boolean) },
+      { name: "otherAxle", label: "Any other axle", uppercase: true, maxLength: 80 },
+      { name: "tandemAxle", label: "Tandem axle", uppercase: true, maxLength: 80 },
+      ...(isCng(model?.fuel)
+        ? [
+            { name: "cngKitNo", label: "CNG Kit No.", uppercase: true, maxLength: 60 },
+            { name: "cngCylinderNo", label: "CNG CYL No.", uppercase: true, maxLength: 60 },
+          ]
+        : []),
     ],
   },
 ];

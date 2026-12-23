@@ -1338,6 +1338,7 @@ export const FORM21_SPEC_FIELDS = [
   ["tyres", "Number and description of tyres"],
   ["grossWeight", "Gross vehicle weight"],
   ["form21Body", "Type of body"],
+  ["cylCapacity", "CYL capacity (CNG)"],
 ] as const;
 export type Form21SpecKey = (typeof FORM21_SPEC_FIELDS)[number][0];
 
@@ -1378,6 +1379,9 @@ export interface Form21Details {
   tempSame: string;
   tempAddress: string;
   mfgMonthYear: string;
+  /** CNG vehicles only */
+  cngKitNo?: string;
+  cngCylinderNo?: string;
   savedAt: string;
   savedBy: string;
   /** model details used when it was saved */

@@ -5,6 +5,7 @@ import { Card, PageHeader } from "@/components/ui";
 import { formatTimestamp } from "@/lib/dates";
 import { valuesFrom } from "@/lib/forms";
 import type { BillingMasterKind } from "@/lib/types";
+import { BODY_TYPES } from "@/lib/vehicleBilling";
 import { requireModule } from "@/server/auth/dal";
 import { readSP } from "@/server/common";
 import { billingDealerId, billingMasters, canEditMasters, modelSections, nameMasterSections } from "@/server/modules/vehicleBilling";
@@ -33,6 +34,7 @@ export default async function BillingMasterEditPage({ searchParams }: { searchPa
             sections={sections}
             defaults={record ? { ...valuesFrom(sections, record), active: record.active ? "Active" : "Inactive" } : { active: "Active", ...(kind === "Model" ? { makerName: "TVS MOTOR COMPANY LIMITED" } : {}) }}
             action={saveBillingMasterAction.bind(null, dealerId, kind, record?.id ?? "")}
+            dynamicOptions={{ form21Body: BODY_TYPES.map((b) => ({ value: b, label: b })) }}
             submitLabel="Save"
             cancelHref={back}
           />

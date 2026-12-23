@@ -446,13 +446,13 @@ export async function saveForm21Action(saleId: string, _prev: ActionState, formD
     const user = await assertModule("vehicles");
     const sale = await getOwned(user, "vehicleSales", saleId);
     if (sale.status === "Cancelled") throw new RuleError("This billing is cancelled.");
-    const parsed = parseForm(form21Sections, formData);
+    const model = modelFor(await billingMasters(sale.dealerId, "Model"), sale.modelDescription);
+    const parsed = parseForm(form21Sections(model, sale.form21?.specs.form21Body), formData);
     if ("state" in parsed) return parsed.state;
     const v = parsed.values;
     if (!/^(0?[1-9]|1[0-2])\/\d{4}$/.test(v.mfgMonthYear)) return fail({ mfgMonthYear: "Enter month/year, e.g. 9/2026." });
     if (v.deliveryDate < sale.invoiceDate) return fail({ deliveryDate: "Delivery date cannot be before the invoice date." });
-    const model = modelFor(await billingMasters(sale.dealerId, "Model"), sale.modelDescription);
-    const specs = Object.fromEntries(FORM21_SPEC_FIELDS.map(([k]) => [k, model?.[k] ?? ""]));
+    const specs = { ...Object.fromEntries(FORM21_SPEC_FIELDS.map(([k]) => [k, model?.[k] ?? ""])), form21Body: v.form21Body, otherAxle: v.otherAxle, tandemAxle: v.tandemAxle };
     const store = getStore();
     await store.transaction(async (tx) => {
       const s = await tx.get("vehicleSales", saleId);
@@ -460,7 +460,7 @@ export async function saveForm21Action(saleId: string, _prev: ActionState, formD
       const again = !!s.form21;
       await tx.update("vehicleSales", saleId, {
         relationName: v.relationName,
-        form21: { deliveryDate: v.deliveryDate, tempSame: v.tempSame, tempAddress: v.tempSame === "Yes" ? "" : v.tempAddress, mfgMonthYear: v.mfgMonthYear, savedAt: at(), savedBy: user.username, specs },
+        form21: { deliveryDate: v.deliveryDate, tempSame: v.tempSame, tempAddress: v.tempSame === "Yes" ? "" : v.tempAddress, mfgMonthYear: v.mfgMonthYear, cngKitNo: v.cngKitNo ?? "", cngCylinderNo: v.cngCylinderNo ?? "", savedAt: at(), savedBy: user.username, specs },
         history: [...s.history, { at: at(), by: user.username, changes: [again ? "Form 21 corrected and made again" : "Form 21 made"] }],
       });
       await audit(user, again ? "update" : "create", "vehicle billing", saleId, `Form 21 ${again ? "corrected" : "made"} for ${s.chassisNo} (${s.invoiceNo})`, { dealerId: s.dealerId, branchId: s.branchId }, tx);

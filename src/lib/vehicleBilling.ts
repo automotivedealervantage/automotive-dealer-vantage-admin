@@ -1,5 +1,5 @@
 import { round2 } from "./format";
-import type { InvoiceAmounts, VehicleBillingProfile, VehicleSale } from "./types";
+import type { Form21SpecKey, InvoiceAmounts, VehicleBillingProfile, VehicleSale } from "./types";
 
 /** The three billing steps of one vehicle sale. */
 export const BILLING_STEPS = [
@@ -9,6 +9,21 @@ export const BILLING_STEPS = [
 ] as const;
 
 export const GST_RATES = ["5", "12", "18", "28"] as const;
+
+export const BODY_TYPES = ["OPEN BODY", "CLOSE BODY"] as const;
+
+type Form21Specs = Partial<Record<Form21SpecKey, string>>;
+const KARGO_HD: Form21Specs = { vehicleClass: "L5N-LOAD CARRIER", makerName: "TVS MOTOR COMPANY LIMITED", seating: "1", frontAxle: "261KG", rearAxle: "737KG", grossWeight: "998 KG", form21Body: BODY_TYPES[0] };
+
+/** Form 21 details of the TVS King Kargo HD models, from the dealer's Excel of 2026-12-23. Other models: {}. */
+export function standardForm21(model: string): Form21Specs {
+  if (!/^\s*TVS\s+KING\s+KARGO\s+HD\b/i.test(model)) return {};
+  if (/\bCNG\b/i.test(model)) return { ...KARGO_HD, power: "301.1CC 9.1KW @4750 RPM", fuel: "CNG", cylinders: "1", unladenWeight: "573KG", cylCapacity: "40 LITER (CNG) + 3 LITER (PETROL)" };
+  if (!/\bEV\b/i.test(model)) return {};
+  return /\bXP12\b/i.test(model) ? { ...KARGO_HD, power: "12.0KW", fuel: "BATTERY", unladenWeight: "562KG" } : { ...KARGO_HD, power: "11.0KW", fuel: "BATTERY", unladenWeight: "541KG" };
+}
+
+export const isCng = (fuel?: string) => /\bCNG\b/i.test(fuel ?? "");
 
 /** GST state codes (place of supply). */
 export const GST_STATES = [
