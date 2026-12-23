@@ -19,6 +19,9 @@ export function slipRows(s: SalarySlip): [string, string][] {
     ["Deduction days", String(s.deductionDays)],
     ["Per day salary", `₹ ${s.perDaySalary.toFixed(4)}`],
     ["Total deduction", money(s.deductionAmount)],
+    ...(s.weeklyOffPay ? ([[`Weekly off worked (${s.weeklyOffWorkedDays} day)`, `+ ${money(s.weeklyOffPay)}`]] as [string, string][]) : []),
+    ...(s.incentives ?? []).map((x): [string, string] => [`Incentive: ${x.label}`, `+ ${money(x.amount)}`]),
+    ...(s.advances ?? []).map((x): [string, string] => [`Advance taken ${x.label}`, `− ${money(x.amount)}`]),
   ];
 }
 
@@ -39,7 +42,7 @@ export function SlipFooter({ s }: { s: SalarySlip }) {
   return (
     <>
       Finalised {formatTimestamp(s.finalizedAt)} by {s.finalizedBy}. Per day salary = monthly salary ÷ actual working days; deduction days = leave + absent + half days × 0.5
-      {s.notJoinedDays ? " + working days before joining" : ""}; weekly off is paid.
+      {s.notJoinedDays ? " + working days before joining" : ""}; weekly off is paid. Net salary = monthly salary − deduction + weekly off work + incentive − advance.
     </>
   );
 }

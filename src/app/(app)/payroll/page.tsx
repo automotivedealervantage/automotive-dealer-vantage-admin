@@ -29,12 +29,17 @@ export default async function PayrollPage({ searchParams }: { searchParams: Prom
     <>
       <PageHeader
         title="Salary / Payroll"
-        description="Simple monthly salary: per day salary = monthly salary ÷ actual working days (calendar days − weekly offs); deduction days = leave + absent + half days × 0.5; weekly off is paid; no late-coming deduction. A slip can be finalised only when every working day is marked and approved."
+        description="Simple monthly salary: per day salary = monthly salary ÷ actual working days (calendar days − weekly offs); deduction days = leave + absent + half days × 0.5; weekly off is paid, and work on a weekly off is paid on top; incentives are added and the month's advances taken off; no late-coming deduction. A slip can be finalised only when every working day is marked and approved."
         actions={
           branch ? (
+            <>
+            <ButtonLink href={`/payroll/entries${queryString({ dealer: branch.dealerId, branch: branch.id, month })}`} icon="rupee">
+              Advance &amp; Incentive
+            </ButtonLink>
             <ButtonLink href={`/api/export/payroll${queryString({ ...sp, branch: branch.id, month })}`} icon="download">
               Export to Excel
             </ButtonLink>
+            </>
           ) : undefined
         }
       />

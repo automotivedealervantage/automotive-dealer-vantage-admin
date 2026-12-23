@@ -3,19 +3,21 @@
  * 5-11). Pure functions shared by the employee app, the manager screens,
  * payroll and the salary slip, so every screen calculates the same way.
  *
- *  Salary = fixed monthly salary only.
+ *  Salary = fixed monthly salary, plus work on weekly offs and incentives, less advances.
  *  Actual working days = calendar days - configured weekly-off days.
  *  Per day salary      = monthly salary / actual working days.
  *  Deduction days      = leave + absent + half days x 0.5
  *                        (+ working days before the date of joining).
- *  Net salary          = monthly salary - per day salary x deduction days.
+ *  Weekly off work     = per day salary x weekly offs worked (half day = 0.5).
+ *  Net salary          = monthly salary - per day salary x deduction days
+ *                        + weekly off work + incentives - advances of the month.
  *  Weekly off is paid and never deducted. No deduction for late arrival.
  */
 
-import { addDays, isValidDate } from "./dates";
-import type { AttendanceStatus, BranchAttendanceSettings, EmployeeAttendance, GpsEvidence, WeeklyOffRule } from "./types";
+import { addDays, formatDate, isValidDate } from "./dates";
+import type { AttendanceStatus, BranchAttendanceSettings, EmployeeAttendance, GpsEvidence, IncentiveScheme, SalaryEntry, SlipAmount, WeeklyOffRule } from "./types";
 
-export const FORMULA_VERSION = "v1 (fixed salary / actual working days)";
+export const FORMULA_VERSION = "v2 (fixed salary / actual working days + weekly off work + incentive - advance)";
 
 export const WEEKDAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"] as const;
 export const WEEKDAYS_SHORT = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"] as const;
@@ -461,6 +463,10 @@ export interface SalaryInput {
   records: Map<string, AttendanceFacts>;
   /** dates after this are not marked yet (normally today) */
   today: string;
+  /** advances and incentives entered for the employee in the month */
+  entries?: Pick<SalaryEntry, "kind" | "date" | "amount" | "note" | "status">[];
+  /** incentive schemes open to the employee in the month */
+  schemes?: Pick<IncentiveScheme, "name" | "amount" | "minAttendance">[];
 }
 
 export interface SalaryIssue {
@@ -482,6 +488,13 @@ export interface SalaryResult {
   deductionDays: number;
   perDaySalary: number;
   deductionAmount: number;
+  /** weekly offs worked (half day = 0.5), paid on top at the per day salary */
+  weeklyOffWorkedDays: number;
+  weeklyOffPay: number;
+  incentives: SlipAmount[];
+  incentiveAmount: number;
+  advances: SlipAmount[];
+  advanceAmount: number;
   netSalary: number;
   /** dates that must be resolved before the slip can be finalised */
   issues: SalaryIssue[];
@@ -507,9 +520,19 @@ export function calculateSalary(input: SalaryInput): SalaryResult {
   const workingDays = dates.length - weeklyOffDates.length;
   const counts: Record<AttendanceStatus, number> = { Present: 0, "Half Day": 0, Leave: 0, Absent: 0, "Weekly Off": 0 };
   let notJoined = 0;
+  let offWorked = 0;
   const issues: SalaryIssue[] = [];
   for (const date of dates) {
-    if (offSet.has(date)) continue; // paid, never deducted
+    if (offSet.has(date)) {
+      // paid, never deducted; work on it is paid on top once approved
+      const rec = input.records.get(date);
+      if (!rec || (rec.approval === "Rejected" && !rec.pendingChange) || (input.joiningDate && date < input.joiningDate)) continue;
+      const problem = attendanceIssue(rec, date, input.today);
+      if (problem) issues.push({ date, problem: `${problem} (weekly off)` });
+      else if (rec.status === "Present") offWorked++;
+      else if (rec.status === "Half Day") offWorked += 0.5;
+      continue;
+    }
     if (input.joiningDate && date < input.joiningDate) {
       notJoined++;
       continue;
@@ -525,6 +548,19 @@ export function calculateSalary(input: SalaryInput): SalaryResult {
   const deductionDays = counts.Leave + counts.Absent + counts["Half Day"] * 0.5 + notJoined;
   const perDay = workingDays > 0 ? input.monthlySalary / workingDays : 0;
   const deductionAmount = r2(Math.min(input.monthlySalary, perDay * deductionDays));
+  const weeklyOffPay = r2(perDay * offWorked);
+  // a weekly off given by the manager is not a missed day; days before joining are
+  const toAttend = workingDays - counts["Weekly Off"];
+  const attendance = toAttend > 0 && !issues.length ? ((counts.Present + counts["Half Day"] * 0.5) / toAttend) * 100 : 0;
+  const entries = (input.entries ?? []).filter((e) => e.status === "Active").sort((a, b) => a.date.localeCompare(b.date));
+  const total = (list: SlipAmount[]) => r2(list.reduce((sum, x) => sum + x.amount, 0));
+  const incentives: SlipAmount[] = [
+    ...(input.schemes ?? []).filter((s) => attendance > 0 && attendance >= s.minAttendance).map((s) => ({ label: s.name, amount: s.amount })),
+    ...entries.filter((e) => e.kind === "Incentive").map((e) => ({ label: e.note || formatDate(e.date), amount: e.amount })),
+  ];
+  const advances: SlipAmount[] = entries.filter((e) => e.kind === "Advance").map((e) => ({ label: formatDate(e.date), amount: e.amount }));
+  const incentiveAmount = total(incentives);
+  const advanceAmount = total(advances);
   return {
     calendarDays: dates.length,
     weeklyOffDates,
@@ -539,7 +575,13 @@ export function calculateSalary(input: SalaryInput): SalaryResult {
     deductionDays,
     perDaySalary: r4(perDay),
     deductionAmount,
-    netSalary: r2(input.monthlySalary - deductionAmount),
+    weeklyOffWorkedDays: offWorked,
+    weeklyOffPay,
+    incentives,
+    incentiveAmount,
+    advances,
+    advanceAmount,
+    netSalary: r2(input.monthlySalary - deductionAmount + weeklyOffPay + incentiveAmount - advanceAmount),
     issues,
   };
 }

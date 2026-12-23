@@ -1,11 +1,13 @@
 import "server-only";
 import { attendanceSettingsOf, calculateSalary, isMonth, monthName, prevMonth, type AttendanceFacts, type SalaryResult } from "@/lib/attendance";
 import { todayIST } from "@/lib/dates";
+import { money } from "@/lib/format";
 import type { SessionUser } from "@/lib/permissions";
 import type { Column, Row, Stat } from "@/lib/table";
-import type { Branch, Dealer, Employee, SalarySlip } from "@/lib/types";
-import type { SP } from "@/server/common";
-import { userCanSee } from "@/server/scope";
+import { EMPLOYEE_DEPARTMENTS, type Branch, type Dealer, type Employee, type IncentiveScheme, type SalaryEntry, type SalarySlip } from "@/lib/types";
+import type { FormSection } from "@/lib/forms";
+import { loadScoped, type SP } from "@/server/common";
+import { nameMaps, userCanSee } from "@/server/scope";
 import { getStore, type DataStore } from "@/server/store";
 
 /**
@@ -26,7 +28,7 @@ export interface PayrollLine {
   problems: string[];
 }
 
-/** Employees who belong in the month: joined by the month end, and active or with attendance in the month. */
+/** Employees who belong in the month: joined by the month end, and active or with attendance / an advance / an incentive in the month. */
 function inMonth(e: Employee, month: string, withRecords: Set<string>, withSlip: Set<string>): boolean {
   if (withSlip.has(e.id)) return true;
   if (e.joiningDate && e.joiningDate > `${month}-31`) return false;
@@ -34,11 +36,16 @@ function inMonth(e: Employee, month: string, withRecords: Set<string>, withSlip:
 }
 
 export async function payrollLines(branch: Branch, month: string, store: DataStore = getStore()): Promise<PayrollLine[]> {
-  const [employees, records, slips] = await Promise.all([
+  const [employees, records, slips, entries, schemes] = await Promise.all([
     store.list("employees", { branchId: branch.id }),
     store.list("attendance", { branchId: branch.id, month }),
     store.list("salarySlips", { branchId: branch.id, month }),
+    store.list("salaryEntries", { branchId: branch.id, month }),
+    store.list("incentiveSchemes", { dealerId: branch.dealerId, branchId: "" }),
   ]);
+  const open = schemes
+    .filter((s) => (!s.forBranchId || s.forBranchId === branch.id) && s.fromMonth <= month && (!s.toMonth || s.toMonth >= month))
+    .sort((a, b) => a.name.localeCompare(b.name));
   const rules = attendanceSettingsOf(branch).weeklyOff;
   const today = todayIST();
   const byEmp = new Map<string, Map<string, AttendanceFacts>>();
@@ -47,8 +54,9 @@ export async function payrollLines(branch: Branch, month: string, store: DataSto
     byEmp.get(r.employeeId)!.set(r.date, r);
   }
   const slipOf = new Map(slips.map((s) => [s.employeeId, s]));
+  const seen = new Set([...byEmp.keys(), ...entries.filter((x) => x.status === "Active").map((x) => x.employeeId)]);
   return employees
-    .filter((e) => inMonth(e, month, new Set(byEmp.keys()), new Set(slipOf.keys())))
+    .filter((e) => inMonth(e, month, seen, new Set(slipOf.keys())))
     .sort((a, b) => a.employeeCode.localeCompare(b.employeeCode, "en-IN", { numeric: true }))
     .map((e) => {
       const slip = slipOf.get(e.id) ?? null;
@@ -56,7 +64,16 @@ export async function payrollLines(branch: Branch, month: string, store: DataSto
       const problems: string[] = [];
       const salary = typeof e.salary === "number" && e.salary > 0 ? e.salary : 0;
       if (!salary) problems.push("Monthly salary is not set in the employee master");
-      const calc = calculateSalary({ monthlySalary: salary, month, weeklyOffRules: rules, joiningDate: e.joiningDate, records: byEmp.get(e.id) ?? new Map(), today });
+      const calc = calculateSalary({
+        monthlySalary: salary,
+        month,
+        weeklyOffRules: rules,
+        joiningDate: e.joiningDate,
+        records: byEmp.get(e.id) ?? new Map(),
+        today,
+        entries: entries.filter((x) => x.employeeId === e.id),
+        schemes: open.filter((s) => !s.department || s.department === e.department),
+      });
       if (calc.workingDays <= 0) problems.push("No working days in the month (check the weekly off)");
       if (calc.issues.length)
         problems.push(
@@ -65,6 +82,7 @@ export async function payrollLines(branch: Branch, month: string, store: DataSto
             .map((i) => `${i.date.slice(8)} ${i.problem}`)
             .join("; ")}${calc.issues.length > 4 ? " …" : ""}`,
         );
+      else if (calc.netSalary < 0) problems.push(`Advance is ${money(-calc.netSalary)} more than the salary: cancel it in Advance & Incentive and enter that part with a date of the next month`);
       return { employee: e, slip, calc, problems };
     });
 }
@@ -103,6 +121,12 @@ export function slipSnapshot(
     deductionDays: calc.deductionDays,
     perDaySalary: calc.perDaySalary,
     deductionAmount: calc.deductionAmount,
+    weeklyOffWorkedDays: calc.weeklyOffWorkedDays,
+    weeklyOffPay: calc.weeklyOffPay,
+    incentives: calc.incentives,
+    incentiveAmount: calc.incentiveAmount,
+    advances: calc.advances,
+    advanceAmount: calc.advanceAmount,
     netSalary: calc.netSalary,
   };
 }
@@ -120,6 +144,10 @@ export const payrollColumns: Column[] = [
   { key: "deductionDays", label: "Deduction days", type: "number" },
   { key: "perDay", label: "Per day", type: "money" },
   { key: "deduction", label: "Deduction", type: "money" },
+  { key: "offWorked", label: "Weekly off worked", type: "number" },
+  { key: "offPay", label: "Weekly off pay", type: "money" },
+  { key: "incentive", label: "Incentive", type: "money" },
+  { key: "advance", label: "Advance", type: "money" },
   { key: "net", label: "Net salary", type: "money" },
   { key: "status", label: "Status", type: "badge" },
   { key: "payment", label: "Payment", type: "badge" },
@@ -177,6 +205,10 @@ export async function payrollView(user: SessionUser, sp: SP): Promise<PayrollVie
       deductionDays: s ? s.deductionDays : calc!.deductionDays,
       perDay: s ? s.perDaySalary : calc!.perDaySalary,
       deduction: s ? s.deductionAmount : calc!.deductionAmount,
+      offWorked: s ? (s.weeklyOffWorkedDays ?? 0) : calc!.weeklyOffWorkedDays,
+      offPay: s ? (s.weeklyOffPay ?? 0) : calc!.weeklyOffPay,
+      incentive: s ? (s.incentiveAmount ?? 0) : calc!.incentiveAmount,
+      advance: s ? (s.advanceAmount ?? 0) : calc!.advanceAmount,
       net: s ? s.netSalary : problems.length ? null : calc!.netSalary,
       status: final ? "Final" : problems.length ? "Needs attention" : slip?.status === "Reopened" ? "Reopened – ready" : "Ready",
       problems: problems.join(" · "),
@@ -234,4 +266,72 @@ export async function payrollHistory(user: SessionUser, branch: Branch): Promise
     byMonth.set(s.month, m);
   }
   return [...byMonth.values()].sort((a, b) => b.month.localeCompare(a.month)).slice(0, 36);
+}
+
+// ---------------------------------------------------------------------------
+// Advances, incentives and incentive schemes
+// ---------------------------------------------------------------------------
+
+export const SALARY_ENTRY_KINDS = ["Advance", "Incentive"] as const;
+
+export const salaryEntrySections: FormSection[] = [
+  {
+    fields: [
+      { name: "kind", label: "Type", type: "select", options: SALARY_ENTRY_KINDS, required: true, hint: "Advance is taken off the salary, incentive is added to it." },
+      { name: "employeeId", label: "Employee", type: "select", dynamic: true, required: true },
+      { name: "date", label: "Date", type: "date", notFuture: true, required: true, hint: "Counts in the salary of this date's month." },
+      { name: "amount", label: "Amount (₹)", type: "money", min: 1, max: 10_000_000, required: true },
+      { name: "note", label: "Note", maxLength: 60, placeholder: "e.g. Diwali incentive", hint: "An incentive's note is printed on the salary slip." },
+    ],
+  },
+];
+
+export const salaryEntryColumns: Column[] = [
+  { key: "date", label: "Date", type: "date" },
+  { key: "employeeCode", label: "Employee ID", type: "mono" },
+  { key: "employeeName", label: "Employee name" },
+  { key: "kind", label: "Type" },
+  { key: "amount", label: "Amount", type: "money" },
+  { key: "note", label: "Note", wrap: true },
+  { key: "status", label: "Status", type: "badge" },
+  { key: "branch", label: "Branch" },
+  { key: "enteredBy", label: "Entered by" },
+  { key: "cancelledBy", label: "Cancelled by" },
+];
+
+/** Advances and incentives of a month within the user's scope, newest first. */
+export async function listSalaryEntries(user: SessionUser, sp: SP, month: string): Promise<{ rows: Row[]; stats: Stat[] }> {
+  const [{ rows: all }, names] = await Promise.all([loadScoped(user, "salaryEntries", sp, { month }), nameMaps()]);
+  const total = (kind: SalaryEntry["kind"]) => money(all.filter((x) => x.kind === kind && x.status === "Active").reduce((a, x) => a + x.amount, 0));
+  return {
+    rows: all
+      .filter((x) => !sp.kind || x.kind === sp.kind)
+      .sort((a, b) => b.date.localeCompare(a.date) || b.createdAt.localeCompare(a.createdAt))
+      .map((x) => ({ id: x.id, date: x.date, employeeCode: x.employeeCode, employeeName: x.employeeName, kind: x.kind, amount: x.amount, note: x.note, status: x.status, branch: names.branch.get(x.branchId) ?? "—", enteredBy: x.enteredBy, cancelledBy: x.cancelledBy })),
+    stats: [
+      { label: "Advance", value: total("Advance"), tone: "orange", sub: `taken off the ${monthName(month)} salary` },
+      { label: "Incentive entered", value: total("Incentive"), tone: "green", sub: "schemes are added on their own" },
+    ],
+  };
+}
+
+export const ALL = "All";
+
+export const schemeSections: FormSection[] = [
+  {
+    fields: [
+      { name: "name", label: "Scheme name", required: true, maxLength: 60, placeholder: "e.g. 100% Attendance", hint: "Printed on the salary slip." },
+      { name: "minAttendance", label: "Attendance needed (%)", type: "number", min: 1, max: 100, required: true, hint: "100 = no leave, absence or half day in the month." },
+      { name: "amount", label: "Incentive per employee (₹)", type: "money", min: 1, max: 10_000_000, required: true },
+      { name: "forBranchId", label: "Branch", type: "select", dynamic: true, required: true },
+      { name: "department", label: "Department", type: "select", options: [{ value: ALL, label: "All departments" }, ...EMPLOYEE_DEPARTMENTS], required: true },
+      { name: "fromMonth", label: "From salary month", type: "select", dynamic: true, required: true },
+      { name: "toMonth", label: "Last salary month", type: "select", dynamic: true, hint: "Leave empty to keep it running. To stop a scheme, set its last month." },
+    ],
+  },
+];
+
+/** Dealer's schemes, newest first. */
+export async function incentiveSchemes(dealerId: string): Promise<IncentiveScheme[]> {
+  return (await getStore().list("incentiveSchemes", { dealerId, branchId: "" })).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
 }

@@ -17,7 +17,7 @@ const GREEN_BG = rgb(0.91, 0.965, 0.93);
 
 /**
  * Simple monthly salary slip (A4). Only fixed salary, attendance counts,
- * deduction and net salary: no Basic / HRA / PF / ESI / TDS or other heads.
+ * deduction, weekly off work, incentive, advance and net salary: no Basic / HRA / PF / ESI / TDS or other heads.
  * Built on the server from the finalised snapshot.
  */
 export async function salarySlipPdf(slip: SalarySlip): Promise<Uint8Array> {
@@ -92,15 +92,19 @@ export async function salarySlipPdf(slip: SalarySlip): Promise<Uint8Array> {
     ["Deduction days", String(slip.deductionDays)],
     ["Per day salary", `Rs. ${slip.perDaySalary.toFixed(4)}`],
     ["Total deduction", rs(slip.deductionAmount)],
+    ...(slip.weeklyOffPay ? ([[`Weekly off worked (${slip.weeklyOffWorkedDays} day)`, `+ ${rs(slip.weeklyOffPay)}`]] as [string, string][]) : []),
+    ...(slip.incentiveAmount ? ([["Incentive", `+ ${rs(slip.incentiveAmount)}`]] as [string, string][]) : []),
+    ...(slip.advanceAmount ? ([["Advance taken", `- ${rs(slip.advanceAmount)}`]] as [string, string][]) : []),
   ];
+  const below = rows.length > 15 ? 10 : 13; // the longest slip still fits one page
   for (const [label, value] of rows) {
     text(page, label, M, y, font, 11);
     right(value, W - M, y, bold, 11);
     y -= 7;
     page.drawLine({ start: { x: M, y }, end: { x: W - M, y }, thickness: 0.5, color: LINE });
-    y -= 13;
+    y -= below;
   }
-  y -= 4;
+  y -= 10;
   page.drawRectangle({ x: M, y: y - 12, width: W - 2 * M, height: 32, color: GREEN_BG });
   text(page, "Net salary", M + 12, y, bold, 14, GREEN);
   right(rs(slip.netSalary), W - M - 12, y, bold, 14, GREEN);
@@ -108,7 +112,9 @@ export async function salarySlipPdf(slip: SalarySlip): Promise<Uint8Array> {
 
   const notes = [
     `Actual working days = calendar days - weekly off days. Per day salary = monthly salary / actual working days.`,
-    `Deduction days = leave + absent + half days x 0.5${slip.notJoinedDays ? " + working days before joining" : ""}. Weekly off is paid. Net salary = monthly salary - total deduction.`,
+    `Deduction days = leave + absent + half days x 0.5${slip.notJoinedDays ? " + working days before joining" : ""}. Weekly off is paid. Net salary = monthly salary - total deduction + weekly off work + incentive - advance.`,
+    ...(slip.incentives?.length ? [`Incentive: ${slip.incentives.map((x) => `${x.label} ${rs(x.amount)}`).join(", ")}.`] : []),
+    ...(slip.advances?.length ? [`Advance: ${slip.advances.map((x) => `${x.label} ${rs(x.amount)}`).join(", ")}.`] : []),
     `Weekly off dates: ${slip.weeklyOffDates.length ? slip.weeklyOffDates.map((d) => formatDate(d).slice(0, 6)).join(", ") : "none"}.`,
     `Finalised ${formatTimestamp(slip.finalizedAt)} IST by ${slip.finalizedBy}. Formula ${slip.formulaVersion}. Computer-generated slip; no signature required.`,
   ];

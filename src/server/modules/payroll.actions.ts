@@ -1,16 +1,19 @@
 "use server";
 
+import { redirect } from "next/navigation";
 import type { ActionState } from "@/lib/action-state";
 import { FORMULA_VERSION, isMonth, monthName } from "@/lib/attendance";
-import { isValidDate, todayIST } from "@/lib/dates";
-import { SALARY_PAYMENT_MODES } from "@/lib/types";
+import { formatDate, isValidDate, todayIST } from "@/lib/dates";
+import { money } from "@/lib/format";
+import type { SessionUser } from "@/lib/permissions";
+import { SALARY_PAYMENT_MODES, type EmployeeDepartment, type SalaryEntry } from "@/lib/types";
 import { assertModule } from "@/server/auth/dal";
 import { audit } from "@/server/audit";
-import { getOwned, guarded, RuleError } from "@/server/common";
+import { fail, getOwned, guarded, parseForm, RuleError } from "@/server/common";
 import { userCanSee } from "@/server/scope";
-import { getStore } from "@/server/store";
+import { getStore, type DataStore } from "@/server/store";
 import { actorName, salarySlipId } from "./attendance";
-import { payrollLines, slipSnapshot } from "./payroll";
+import { ALL, payrollLines, salaryEntrySections, schemeSections, slipSnapshot } from "./payroll";
 
 /**
  * Finalise the month's salary of the selected employees. Each slip is
@@ -153,4 +156,122 @@ export async function markSalaryPaidAction(branchId: string, month: string, empl
     if (!ids.length) throw new RuleError("Select the employees.");
     return recordPayment(ids, { paymentStatus: "Paid", paidOn: todayIST(), paymentMode: "Bank transfer", paymentRef: "" });
   });
+}
+
+// ---------------------------------------------------------------------------
+// Advances, incentives and incentive schemes
+// ---------------------------------------------------------------------------
+
+/** A final slip is locked: its month takes no new entry and gives none up. */
+async function assertSlipOpen(tx: DataStore, e: Pick<SalaryEntry, "branchId" | "employeeId" | "month">): Promise<void> {
+  const slip = await tx.get("salarySlips", salarySlipId(e.branchId, e.employeeId, e.month));
+  if (slip?.status === "Final") throw new RuleError(`Salary for ${monthName(e.month)} is already finalised for ${slip.employeeName}. Reopen the slip in Salary / Payroll first.`);
+}
+
+function assertNotOwnEntry(user: SessionUser, employeeId: string): void {
+  if (user.managerEmployeeId && user.managerEmployeeId === employeeId) throw new RuleError("You cannot change your own advance or incentive. Ask the dealer Admin.");
+}
+
+/** Enter an advance or an incentive. A wrong one is cancelled and entered again. */
+export async function saveSalaryEntryAction(_prev: ActionState, formData: FormData): Promise<ActionState> {
+  return guarded(async () => {
+    const user = await assertModule("payroll");
+    const parsed = parseForm(salaryEntrySections, formData);
+    if ("state" in parsed) return parsed.state;
+    const v = parsed.values;
+    const e = await getOwned(user, "employees", v.employeeId);
+    assertNotOwnEntry(user, e.id);
+    if (e.joiningDate && v.date < e.joiningDate) return fail({ date: `${e.name} joined on ${formatDate(e.joiningDate)}.` });
+    const kind = v.kind as SalaryEntry["kind"];
+    const month = v.date.slice(0, 7);
+    const amount = Number(v.amount);
+    await getStore().transaction(async (tx) => {
+      await assertSlipOpen(tx, { branchId: e.branchId, employeeId: e.id, month });
+      const made = await tx.create("salaryEntries", {
+        dealerId: e.dealerId,
+        branchId: e.branchId,
+        kind,
+        employeeId: e.id,
+        employeeCode: e.employeeCode,
+        employeeName: e.name,
+        date: v.date,
+        month,
+        amount,
+        note: v.note,
+        status: "Active",
+        enteredBy: actorName(user),
+        cancelledBy: "",
+        cancelledAt: "",
+      });
+      await audit(user, "create", "salary entry", made.id, `${kind} ${money(amount)} for ${e.employeeCode} ${e.name}, ${formatDate(v.date)}${v.note ? ` (${v.note})` : ""}`, { dealerId: e.dealerId, branchId: e.branchId }, tx);
+    });
+    return { ok: true, message: `${kind} of ${money(amount)} saved for ${e.name}; it counts in the ${monthName(month)} salary.` };
+  });
+}
+
+/** Cancelled entries stay in the list but no longer count. */
+export async function cancelSalaryEntriesAction(ids: string[]): Promise<ActionState> {
+  return guarded(async () => {
+    const user = await assertModule("payroll");
+    let done = 0;
+    const failed: string[] = [];
+    for (const id of (Array.isArray(ids) ? ids : []).slice(0, 200)) {
+      try {
+        await getStore().transaction(async (tx) => {
+          const x = await getOwned(user, "salaryEntries", String(id), tx);
+          assertNotOwnEntry(user, x.employeeId);
+          if (x.status !== "Active") throw new RuleError(`${x.employeeName}: already cancelled.`);
+          await assertSlipOpen(tx, x);
+          await tx.update("salaryEntries", x.id, { status: "Cancelled", cancelledBy: actorName(user), cancelledAt: new Date().toISOString() });
+          await audit(user, "status", "salary entry", x.id, `${x.kind} ${money(x.amount)} of ${x.employeeCode} ${x.employeeName}, ${formatDate(x.date)}: cancelled`, { dealerId: x.dealerId, branchId: x.branchId }, tx);
+        });
+        done++;
+      } catch (err) {
+        if (!(err instanceof RuleError)) throw err;
+        failed.push(err.message);
+      }
+    }
+    if (!done) return { error: failed[0] ?? "Select the entries to cancel." };
+    return { ok: true, message: `${done} cancelled.${failed.length ? ` Not cancelled: ${failed.slice(0, 3).join(" ")}` : ""}` };
+  });
+}
+
+/** Adds or changes an incentive scheme (dealer Admin or Super Admin). Final slips keep what they were finalised with. */
+export async function saveSchemeAction(dealerId: string, id: string, _prev: ActionState, formData: FormData): Promise<ActionState> {
+  const result = await guarded(async () => {
+    const user = await assertModule("payroll");
+    if (user.role === "BRANCH" || (user.role === "DEALER" && user.dealerId !== dealerId)) throw new RuleError("Only the dealer can set incentive schemes.");
+    const store = getStore();
+    const parsed = parseForm(schemeSections, formData);
+    if ("state" in parsed) return parsed.state;
+    const v = parsed.values;
+    const forBranchId = v.forBranchId === ALL ? "" : v.forBranchId;
+    const branch = forBranchId ? await store.get("branches", forBranchId) : null;
+    if (forBranchId && branch?.dealerId !== dealerId) return fail({ forBranchId: "Select a branch of this dealer." });
+    if (!forBranchId && !(await store.get("dealers", dealerId))) throw new RuleError("Dealer not found.");
+    if (!isMonth(v.fromMonth)) return fail({ fromMonth: "Select the month." });
+    if (v.toMonth && (!isMonth(v.toMonth) || v.toMonth < v.fromMonth)) return fail({ toMonth: "The last month cannot be before the first." });
+    const data = {
+      name: v.name.replace(/\s+/g, " "),
+      amount: Number(v.amount),
+      minAttendance: Number(v.minAttendance),
+      forBranchId,
+      department: v.department === ALL ? ("" as const) : (v.department as EmployeeDepartment),
+      fromMonth: v.fromMonth,
+      toMonth: v.toMonth,
+    };
+    const text = `${data.name}: ${money(data.amount)} at ${data.minAttendance}% attendance, ${branch?.name ?? "all branches"}, ${data.department || "all departments"}, ${monthName(data.fromMonth)} to ${data.toMonth ? monthName(data.toMonth) : "no end"}`;
+    if (id) {
+      const old = await getOwned(user, "incentiveSchemes", id);
+      if (old.dealerId !== dealerId) throw new RuleError("Record not found.");
+      await store.update("incentiveSchemes", id, data);
+      await audit(user, "update", "incentive scheme", id, `${text} (was ${old.name}, ${money(old.amount)}, ${old.minAttendance}%)`, { dealerId, branchId: "" });
+    } else {
+      const made = await store.create("incentiveSchemes", { dealerId, branchId: "", ...data });
+      await audit(user, "create", "incentive scheme", made.id, text, { dealerId, branchId: "" });
+    }
+    return { ok: true };
+  });
+  if (result.ok) redirect(`/payroll/schemes?dealer=${dealerId}&saved=1`);
+  return result;
 }

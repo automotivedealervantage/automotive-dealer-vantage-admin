@@ -913,6 +913,45 @@ export interface BranchAttendanceSettings {
 export type SalarySlipStatus = "Final" | "Reopened";
 
 /** Monthly salary slip: a frozen snapshot of the calculation (one per employee per month). */
+/** Advance paid to an employee, or an incentive entered by hand: counts in the salary of the month of `date`. */
+export interface SalaryEntry extends ScopedRecord {
+  kind: "Advance" | "Incentive";
+  employeeId: string;
+  employeeCode: string;
+  employeeName: string;
+  /** YYYY-MM-DD */
+  date: string;
+  /** YYYY-MM of `date` */
+  month: string;
+  amount: number;
+  note: string;
+  status: "Active" | "Cancelled";
+  enteredBy: string;
+  cancelledBy: string;
+  cancelledAt: string;
+}
+
+/** Incentive scheme of a dealer (branchId ""): paid with the salary when the month's attendance reaches the limit. */
+export interface IncentiveScheme extends ScopedRecord {
+  name: string;
+  /** ₹ per employee per month */
+  amount: number;
+  /** attendance needed, % of the working days (100 = no leave, absence or half day) */
+  minAttendance: number;
+  /** only this branch ("" = every branch) */
+  forBranchId: string;
+  /** only this department ("" = every department) */
+  department: EmployeeDepartment | "";
+  /** first and last salary month, YYYY-MM ("" = no end) */
+  fromMonth: string;
+  toMonth: string;
+}
+
+export interface SlipAmount {
+  label: string;
+  amount: number;
+}
+
 export interface SalarySlip extends ScopedRecord {
   employeeId: string;
   employeeCode: string;
@@ -940,6 +979,13 @@ export interface SalarySlip extends ScopedRecord {
   deductionDays: number;
   perDaySalary: number;
   deductionAmount: number;
+  /** the next six are missing on slips finalised before 23 Dec 2026 */
+  weeklyOffWorkedDays?: number;
+  weeklyOffPay?: number;
+  incentives?: SlipAmount[];
+  incentiveAmount?: number;
+  advances?: SlipAmount[];
+  advanceAmount?: number;
   netSalary: number;
   formulaVersion: string;
   status: SalarySlipStatus;
@@ -1579,6 +1625,8 @@ export interface CollectionMap {
   attendance: EmployeeAttendance;
   attendanceAudit: AttendanceAudit;
   salarySlips: SalarySlip;
+  salaryEntries: SalaryEntry;
+  incentiveSchemes: IncentiveScheme;
   workshopInvoices: WorkshopInvoice;
   counterInvoices: CounterInvoice;
   importBatches: ImportBatch;

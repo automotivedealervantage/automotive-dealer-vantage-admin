@@ -316,6 +316,8 @@ export const NAV: NavGroup[] = [
       { href: "/attendance/register", label: "Attendance Register", module: "attendance", icon: "list" },
       { href: "/attendance/approvals", label: "Manual Approval", module: "attendanceManage", icon: "check" },
       { href: "/payroll", label: "Salary / Payroll", module: "payroll", icon: "rupee" },
+      { href: "/payroll/entries", label: "Advance & Incentive", module: "payroll", icon: "plus" },
+      { href: "/payroll/schemes", label: "Incentive Schemes", module: "payroll", icon: "chart", notBranch: true },
       { href: "/attendance/settings", label: "Weekly Off & GPS", module: "attendanceSettings", icon: "gear" },
       { href: "/attendance/qr", label: "Branch QR Screen", module: "attendanceQr", icon: "grid" },
     ],
@@ -402,7 +404,10 @@ const MANAGER_NAV: NavGroup[] = [
     short: "Salary",
     icon: "rupee",
     tone: "violet",
-    items: [{ href: "/payroll", label: "Salary / Payroll", module: "payroll", icon: "rupee" }],
+    items: [
+      { href: "/payroll", label: "Salary / Payroll", module: "payroll", icon: "rupee" },
+      { href: "/payroll/entries", label: "Advance & Incentive", module: "payroll", icon: "plus" },
+    ],
   },
 ];
 
@@ -436,6 +441,8 @@ const AUDIT_ENTITY_MODULES: Record<string, ModuleKey[]> = {
   attendance: ["attendance"],
   "attendance settings": ["attendanceSettings"],
   "salary slip": ["payroll"],
+  "salary entry": ["payroll"],
+  "incentive scheme": ["payroll"],
   "workshop invoice import": ["workshopReport"],
   "counter invoice import": ["workshopReport"],
   "job card import": ["jobCards"],
