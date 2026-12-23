@@ -79,21 +79,20 @@ function Computed({ kind, v }: { kind: CalcKind; v: FormValues }) {
       { label: "No. of days", value: String(view.noOfDays) },
     ];
   } else if (kind === "jobCard") {
-    const status = jobCardStatus(v);
+    const closing = v.workStatus === "Closed";
+    const status = jobCardStatus({ ...v, jobCompletedDate: v.workStatus || v.invoiceNo, closedDate: closing ? "today" : "" });
     const next: Record<string, string> = {
       Unallocated: "Assign a technician",
-      Allocated: "Enter the job complete date",
-      "Job Complete": "Enter the invoice no. and date",
-      Invoiced: "Enter the closed (delivery) date",
-      Closed: "Done",
+      Allocated: "Set the job status to Job Complete",
+      "Job Complete": "Enter the invoice no., date and value",
+      Invoiced: "Set the job status to Closed when the vehicle is delivered",
+      Closed: "Vehicle delivered",
       Cancelled: "Cancelled",
     };
-    // Same order the server enforces: a later step without the earlier ones is not saved.
-    const later = (...keys: string[]) => keys.some((k) => v[k]);
+    // Same rules as the server: a later step without the earlier ones is not saved.
     let blocked = "";
-    if (v.closedDate && !(v.invoiceNo && v.invoiceDate)) blocked = "Enter the invoice no. and date before the closed date";
-    if (later("invoiceNo", "invoiceDate", "closedDate") && !v.jobCompletedDate) blocked = "Enter the job complete date before invoicing";
-    if (later("jobCompletedDate", "invoiceNo", "invoiceDate", "closedDate") && !(v.technicianId || v.technician)) blocked = "Assign a technician first";
+    if (closing && !(v.invoiceNo && v.invoiceDate && v.invoiceValue)) blocked = "Enter the invoice no., date and value to close";
+    if ((v.workStatus || v.invoiceNo) && !(v.technicianId || v.technician)) blocked = "Assign a technician first";
     if (status === "Cancelled") blocked = "";
     items = [
       { label: "Status (automatic)", value: blocked ? "Not valid yet" : status },

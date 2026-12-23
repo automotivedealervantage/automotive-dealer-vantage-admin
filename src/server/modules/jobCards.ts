@@ -3,6 +3,7 @@ import { todayIST } from "@/lib/dates";
 import type { FormSection } from "@/lib/forms";
 import type { SessionUser } from "@/lib/permissions";
 import { ACTIONS_COLUMN, type Column, type Row, type Stat } from "@/lib/table";
+import type { JobCard } from "@/lib/types";
 import { fyOf, INFLOW_CATEGORIES, inflowCategory, isFy, JOB_TYPES, monthLabel, nextJobCardNo, resolveMonth } from "@/lib/wpr";
 import { dateFilter, loadScoped, matches, type SP } from "@/server/common";
 import { nameMaps } from "@/server/scope";
@@ -59,16 +60,19 @@ export const jobCardSections = (mode: "create" | "edit"): FormSection[] => [
         {
           title: "Work progress (status updates automatically)",
           fields: [
-            { name: "jobCompletedDate", label: "Job complete date", type: "date" as const, notFuture: true },
             { name: "invoiceNo", label: "Invoice no.", uppercase: true, maxLength: 40 },
             { name: "invoiceDate", label: "Invoice date", type: "date" as const, notFuture: true },
-            { name: "closedDate", label: "Closed (delivery) date", type: "date" as const, notFuture: true },
+            { name: "invoiceValue", label: "Invoice value (₹)", type: "money" as const, hint: "0 if nothing was charged." },
+            { name: "workStatus", label: "Job status", type: "select" as const, options: ["Job Complete", "Closed"], hint: "Closed = the vehicle is delivered. It needs the technician and the invoice details; the date is saved by itself." },
             { name: "cancelReason", label: "Cancel reason", type: "textarea" as const, maxLength: 300, hint: "Fill only to cancel this job card." },
           ],
         },
       ]
     : []),
 ];
+
+/** The status choice of the form for a saved job card. */
+export const workStatusOf = (j: Pick<JobCard, "closedDate" | "jobCompletedDate">) => (j.closedDate ? "Closed" : j.jobCompletedDate ? "Job Complete" : "");
 
 /** Frame number lookup -> job card fields. */
 export const JOB_CARD_AUTOFILL = {
@@ -122,7 +126,8 @@ export const jobCardColumns: Column[] = [
   { key: "jobCompletedDate", label: "Job complete", type: "date", exportOnly: true },
   { key: "invoiceNo", label: "Invoice no.", exportOnly: true },
   { key: "invoiceDate", label: "Invoice date", type: "date", exportOnly: true },
-  { key: "closedDate", label: "Closed", type: "date", exportOnly: true },
+  { key: "invoiceValue", label: "Invoice value", type: "money", exportOnly: true },
+  { key: "closedDate", label: "Closed / delivered", type: "date", exportOnly: true },
   { key: "insuranceCompany", label: "Insurance company", exportOnly: true },
   { key: "policyNo", label: "Policy no.", exportOnly: true },
   { key: "source", label: "Source", exportOnly: true },
@@ -172,6 +177,7 @@ export async function listJobCards(user: SessionUser, sp: SP): Promise<{ rows: R
     jobCompletedDate: j.jobCompletedDate ?? "",
     invoiceNo: j.invoiceNo ?? "",
     invoiceDate: j.invoiceDate ?? "",
+    invoiceValue: j.invoiceValue ?? null,
     closedDate: j.closedDate ?? "",
     insuranceCompany: j.insuranceCompany ?? "",
     policyNo: j.policyNo ?? "",

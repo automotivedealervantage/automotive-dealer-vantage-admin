@@ -33,7 +33,9 @@ export default async function JobCardPage({ params, searchParams }: { params: Pr
   ]);
   const counted = settings.countedStatuses.includes(j.status);
   const editable = jobCardEditable(user, j);
-  const groups = detailGroups(jobCardSections("edit"), j, { shown: { serviceAdvisorId: j.serviceAdvisor, technicianId: j.technician ?? "" } });
+  const groups = detailGroups(jobCardSections("edit"), j, { shown: { serviceAdvisorId: j.serviceAdvisor, technicianId: j.technician ?? "", workStatus: j.status } });
+  groups[groups.length - 1].items.push({ label: "Job complete on", value: j.jobCompletedDate ?? "", type: "date" }, { label: "Closed / delivered on", value: j.closedDate ?? "", type: "date" });
+  const notes = j.workNotes ?? [];
   const tatEntry = tat[0];
   const reopened = j.reopenHistory ?? [];
   const canReopen = j.status === "Closed" && user.role === "SUPER_ADMIN";
@@ -84,7 +86,7 @@ export default async function JobCardPage({ params, searchParams }: { params: Pr
       {!editable && <Notice kind="info">This job card is Closed: it can be viewed but no longer changed. Only Super Admin can reopen it.</Notice>}
       {reopened.length > 0 && j.status !== "Closed" && (
         <Notice kind="warn">
-          Reopened by Super Admin ({reopened[reopened.length - 1].by}): {reopened[reopened.length - 1].reason}. Enter the invoice and closed date again to close it.
+          Reopened by Super Admin ({reopened[reopened.length - 1].by}): {reopened[reopened.length - 1].reason}. Enter the invoice again and set the status to Closed.
         </Notice>
       )}
       <SectionTabs
@@ -118,6 +120,26 @@ export default async function JobCardPage({ params, searchParams }: { params: Pr
               </Card>
             ),
           },
+          ...(notes.length
+            ? [
+                {
+                  key: "notes",
+                  label: `Work notes (${notes.length})`,
+                  content: (
+                    <Card flush title="Work notes" description="Written by the technician or service advisor in the employee app.">
+                      <DataTable
+                        columns={[
+                          { key: "at", label: "When", type: "timestamp" },
+                          { key: "by", label: "By" },
+                          { key: "text", label: "Note", wrap: true },
+                        ]}
+                        rows={notes.map((n, i) => ({ id: String(i), ...n })).reverse()}
+                      />
+                    </Card>
+                  ),
+                },
+              ]
+            : []),
           ...(reopened.length
             ? [
                 {
@@ -133,6 +155,7 @@ export default async function JobCardPage({ params, searchParams }: { params: Pr
                           { key: "closedDate", label: "Was closed on", type: "date" },
                           { key: "invoiceNo", label: "Invoice no." },
                           { key: "invoiceDate", label: "Invoice date", type: "date" },
+                          { key: "invoiceValue", label: "Invoice value", type: "money" },
                         ]}
                         rows={reopened.map((r, i) => ({ id: String(i), ...r })).reverse()}
                       />

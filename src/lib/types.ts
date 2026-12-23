@@ -693,8 +693,13 @@ export interface JobCard extends ScopedRecord {
   jobCompletedDate?: string;
   invoiceNo?: string;
   invoiceDate?: string;
+  /** invoice amount in rupees; missing on job cards closed before it was asked */
+  invoiceValue?: number | null;
+  /** the day the vehicle was delivered (set when the job card is closed) */
   closedDate?: string;
   cancelReason?: string;
+  /** what the technician / advisor wrote in the employee app (newest last) */
+  workNotes?: { at: string; by: string; text: string }[];
   // Accident job cards: policy details and the linked accident claim
   modelDescription?: string;
   customerType?: string;
@@ -703,7 +708,7 @@ export interface JobCard extends ScopedRecord {
   insuranceExpiryDate?: string;
   accidentClaimId?: string;
   /** Super Admin reopened this Closed job card (newest last); the closed and invoice details it had are kept here */
-  reopenHistory?: { at: string; by: string; reason: string; closedDate: string; invoiceNo: string; invoiceDate: string }[];
+  reopenHistory?: { at: string; by: string; reason: string; closedDate: string; invoiceNo: string; invoiceDate: string; invoiceValue?: number | null }[];
   /** source Vehicle Master record (any dealer) found by the frame number */
   masterVehicleId?: string;
 }

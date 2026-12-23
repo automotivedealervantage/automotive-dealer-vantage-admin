@@ -7,7 +7,7 @@ import { requireModule } from "@/server/auth/dal";
 import { customerTypeOptions } from "@/server/common";
 import { employeeOptions } from "@/server/modules/employees";
 import { jobCardCheckAction } from "@/server/modules/vehicleChecks.actions";
-import { JOB_CARD_AUTOFILL, jobCardEditable, jobCardSections } from "@/server/modules/jobCards";
+import { JOB_CARD_AUTOFILL, jobCardEditable, jobCardSections, workStatusOf } from "@/server/modules/jobCards";
 import { updateJobCardAction } from "@/server/modules/jobCards.actions";
 import { ensureVisible, nameMaps } from "@/server/scope";
 import { getStore } from "@/server/store";
@@ -23,7 +23,7 @@ export default async function EditJobCardPage({ params }: { params: Promise<{ id
       title={`Modify job card ${j.jobCardNo}`}
       description={
         <>
-          <Badge value={j.status} /> · The status follows the work entered: technician → job complete → invoice → closed.
+          <Badge value={j.status} /> · The status follows the work entered: technician → job complete → invoice → closed (vehicle delivered).
         </>
       }
       back={{ href: `/job-cards/${j.id}`, label: `Job card ${j.jobCardNo}` }}
@@ -51,7 +51,7 @@ export default async function EditJobCardPage({ params }: { params: Promise<{ id
       <Card title={`${names.branch.get(j.branchId) ?? ""} (${names.dealer.get(j.dealerId) ?? ""})`}>
         <EntityForm
           sections={sections}
-          defaults={{ ...valuesFrom(sections, j), branchId: j.branchId }}
+          defaults={{ ...valuesFrom(sections, j), workStatus: workStatusOf(j), branchId: j.branchId }}
           dynamicOptions={{
             customerType: customerTypes,
             serviceAdvisorId: keep(advisors, j.serviceAdvisorId, j.serviceAdvisor),

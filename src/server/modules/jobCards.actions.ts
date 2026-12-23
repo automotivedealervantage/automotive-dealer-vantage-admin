@@ -10,14 +10,14 @@ import type { JobCard } from "@/lib/types";
 import { fyOf, jobCardStatus, monthOf, nextJobCardNo } from "@/lib/wpr";
 import { alertGate } from "@/server/alertGate";
 import { assertModule, assertSuperAdmin } from "@/server/auth/dal";
-import { audit, changedFields } from "@/server/audit";
+import { audit } from "@/server/audit";
 import { assertCustomerType, deleteRecords, fail, getOwned, guarded, parseForm, RuleError, writeScope } from "@/server/common";
 import { getStore, type DataStore } from "@/server/store";
 import { branchRecordId } from "@/server/store/paths";
 import { pickEmployee } from "./employees";
 import { jobCardEditable, jobCardSections, jobCardSeriesId } from "./jobCards";
+import { INVOICE_NO_RE, progress, saveJobCard } from "./jobCardWork";
 import { psfIdFor, syncPsf } from "./psf";
-import { syncServiceTracker } from "./serviceSync";
 import { jobCardsAnywhere, serviceDoneError, servicesDone, masterVehicleId, openJobCardPopup } from "./vehicleChecks";
 
 /**
@@ -37,8 +37,6 @@ async function vehicleRules(user: SessionUser, d: { frameNo: string; registratio
   }
   return null;
 }
-
-const NUMBER_RE = /^[A-Z0-9/_.-]+$/;
 
 /** Vehicle, customer and accident fields of the form. */
 function details(v: FormValues) {
@@ -84,33 +82,6 @@ async function staff(v: FormValues, branchId: string, current?: JobCard) {
       technician: tech && tech !== "invalid" ? tech.name : "",
     },
   };
-}
-
-/** Work progress, checked in order: technician -> job complete -> invoice -> closed. */
-function progress(v: FormValues, jobCardDate: string, technician: string) {
-  const p = {
-    jobCompletedDate: v.jobCompletedDate ?? "",
-    invoiceNo: v.invoiceNo ?? "",
-    invoiceDate: v.invoiceDate ?? "",
-    closedDate: v.closedDate ?? "",
-    cancelReason: (v.cancelReason ?? "").trim(),
-  };
-  const e: Record<string, string> = {};
-  const notBefore = (k: keyof typeof p, base: string, what: string) => {
-    if (p[k] && base && p[k] < base) e[k] = `Cannot be before the ${what}.`;
-  };
-  if (p.jobCompletedDate && !technician) e.jobCompletedDate = "Assign a technician before completing the job.";
-  if (p.invoiceNo && !p.invoiceDate) e.invoiceDate = "Enter the invoice date.";
-  if (p.invoiceDate && !p.invoiceNo) e.invoiceNo = "Enter the invoice number.";
-  if (p.invoiceNo && !NUMBER_RE.test(p.invoiceNo)) e.invoiceNo = "Use letters, digits and / - _ . only.";
-  if ((p.invoiceNo || p.invoiceDate) && !p.jobCompletedDate) e.jobCompletedDate = "Enter the job complete date before invoicing.";
-  if (p.closedDate && !(p.invoiceNo && p.invoiceDate)) e.closedDate = "Invoice the job card before closing it.";
-  notBefore("jobCompletedDate", jobCardDate, "job card date");
-  notBefore("invoiceDate", p.jobCompletedDate || jobCardDate, "job complete date");
-  notBefore("closedDate", p.invoiceDate || jobCardDate, "invoice date");
-  if (p.cancelReason && p.invoiceNo) e.cancelReason = "An invoiced job card cannot be cancelled.";
-  if (p.cancelReason && p.cancelReason.length < 5) e.cancelReason = "Give the reason (at least 5 characters).";
-  return { progress: p, errors: e };
 }
 
 /** Accident job card -> accident claim in Accident Claim (same branch), linked both ways. */
@@ -165,7 +136,7 @@ async function assignNumber(tx: DataStore, user: SessionUser, branchId: string, 
   const last = series?.lastJobCardNo ?? "";
   if (typed) {
     if (last && user.role !== "SUPER_ADMIN") return { ok: false, error: `Job card numbers are automatic in this branch (next: ${nextJobCardNo(last)}). Leave the number empty.` };
-    if (!NUMBER_RE.test(typed)) return { ok: false, error: "Use letters, digits and / - _ . only." };
+    if (!INVOICE_NO_RE.test(typed)) return { ok: false, error: "Use letters, digits and / - _ . only." };
     if (!/\d$/.test(typed)) return { ok: false, error: "The number must end in digits, so the next ones can follow it (e.g. JC/26-27/0001)." };
     const id = branchRecordId(branchId, "jc", typed);
     if (await tx.get("jobCards", id)) return { ok: false, error: `Job card ${typed} already exists in this branch.` };
@@ -235,7 +206,7 @@ export async function updateJobCardAction(id: string, _prev: ActionState, formDa
     const v = parsed.values;
     const d = details(v);
     const people = await staff(v, j.branchId, j);
-    const work = progress(v, d.jobCardDate, people.data.technician);
+    const work = progress(v, d.jobCardDate, people.data.technician, j);
     const errors = { ...detailErrors(d), ...people.errors, ...work.errors };
     if (Object.keys(errors).length) return fail(errors);
     if (d.jobType === "Accident" && d.customerType !== j.customerType) await assertCustomerType(j.branchId, d.customerType);
@@ -252,14 +223,8 @@ export async function updateJobCardAction(id: string, _prev: ActionState, formDa
     const gate = await alertGate(user, formData, { dealerId: j.dealerId, refs: [j, d], module: "Job Card", action: "Edit" });
     if (gate.block) return { alertGate: gate.block };
     await gate.commit(() => getStore().transaction(async (tx) => {
-      const updated = await tx.update("jobCards", id, patch);
+      const updated = await saveJobCard(tx, user, j, patch);
       if (makeClaim) await tx.update("jobCards", id, { accidentClaimId: await createAccidentClaim(tx, user, updated) });
-      // finally Closed Free / Paid Service job card: its one PSF is created (or kept in step) in the same save
-      await syncPsf(tx, updated, user.username);
-      // matching scheduled service of the vehicle's original Service Tracker (any dealer)
-      const st = await syncServiceTracker(tx, updated, user.username);
-      if (st.result === "conflict" || st.result === "no-tracker") await audit(user, "status", "service tracker sync", id, st.detail, { dealerId: j.dealerId, branchId: j.branchId }, tx);
-      await audit(user, status !== j.status ? "status" : "update", "job card", id, `${j.jobCardNo}: ${changedFields(j, patch)}`, { dealerId: j.dealerId, branchId: j.branchId }, tx);
     }), () => ({ id, href: `/job-cards/${id}` }));
     saved = makeClaim ? "acc" : "1";
     return { ok: true };
@@ -281,11 +246,11 @@ export async function reopenJobCardAction(id: string, _prev: ActionState, formDa
     if (reason.length < 5) return { error: "Give the reason for reopening (at least 5 characters).", fieldErrors: { reason: "Required" } };
     const blocked = await vehicleRules(user, { frameNo: j.frameNo, registrationNo: j.registrationNo, jobType: j.jobType }, { open: true, freeService: false }, j.id);
     if (blocked) throw new RuleError(`Cannot reopen: ${blocked.error}`);
-    const entry = { at: new Date().toISOString(), by: user.username, reason, closedDate: j.closedDate ?? "", invoiceNo: j.invoiceNo ?? "", invoiceDate: j.invoiceDate ?? "" };
+    const entry = { at: new Date().toISOString(), by: user.username, reason, closedDate: j.closedDate ?? "", invoiceNo: j.invoiceNo ?? "", invoiceDate: j.invoiceDate ?? "", invoiceValue: j.invoiceValue ?? null };
     const gate = await alertGate(user, formData, { dealerId: j.dealerId, refs: [j], module: "Job Card reopen", action: "Edit" });
     if (gate.block) return { alertGate: gate.block };
     await gate.commit(() => getStore().transaction(async (tx) => {
-      const reopened = await tx.update("jobCards", id, { status: "Job Complete", closedDate: "", invoiceNo: "", invoiceDate: "", reopenHistory: [...(j.reopenHistory ?? []), entry] });
+      const reopened = await tx.update("jobCards", id, { status: "Job Complete", closedDate: "", invoiceNo: "", invoiceDate: "", invoiceValue: null, reopenHistory: [...(j.reopenHistory ?? []), entry] });
       // its PSF (if any) is kept with the feedback, set aside until the job card is closed again
       await syncPsf(tx, reopened, user.username);
       await audit(
