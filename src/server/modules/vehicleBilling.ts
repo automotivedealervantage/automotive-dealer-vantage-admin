@@ -1,12 +1,12 @@
 import "server-only";
-import type { FormSection, Option } from "@/lib/forms";
+import type { FieldDef, FormSection, Option } from "@/lib/forms";
 import type { SessionUser } from "@/lib/permissions";
 import type { Column, Row } from "@/lib/table";
-import { FORM21_SPEC_FIELDS, type BillingMaster, type BillingMasterKind, type VehicleBillingProfile, type VehicleSale } from "@/lib/types";
-import { BILLING_STEPS, BODY_TYPES, EMPTY_PROFILE, GST_RATES, GST_STATES, isCng, standardForm21 } from "@/lib/vehicleBilling";
+import { FORM21_SPEC_FIELDS, type BillingMaster, type BillingMasterKind, type Form21Model, type Form21Specs, type VehicleBillingProfile, type VehicleSale } from "@/lib/types";
+import { BILLING_STEPS, BODY_TYPES, EMPTY_PROFILE, EXCEL_MODELS, GST_RATES, GST_STATES, isCng, standardForm21 } from "@/lib/vehicleBilling";
 import { dateFilter, loadScoped, matches, RuleError, type SP } from "@/server/common";
 import { nameMaps } from "@/server/scope";
-import { getStore } from "@/server/store";
+import { getStore, type DataStore } from "@/server/store";
 
 /*
  * Vehicle Billing: a STOCK vehicle of the Vehicle Master is sold in three steps.
@@ -27,16 +27,30 @@ export async function billingProfile(dealerId: string): Promise<VehicleBillingPr
 
 export async function billingMasters(dealerId: string, kind?: BillingMasterKind): Promise<BillingMaster[]> {
   if (!dealerId) return [];
-  const list = await getStore().list("billingMasters", { dealerId, branchId: "" });
+  const needModels = !kind || kind === "Model";
+  const [list, common] = await Promise.all([getStore().list("billingMasters", { dealerId, branchId: "" }), needModels ? form21Models() : []]);
   return list
     .filter((m) => !kind || m.kind === kind)
-    .map((m) => (m.kind === "Model" ? withStandardForm21(m) : m))
+    .map((m) => (m.kind === "Model" ? withCommonForm21(m, common) : m))
     .sort((a, b) => a.name.localeCompare(b.name));
 }
 
-/** Form 21 fields the dealer left blank are filled from the standard list; typed values stay. */
-function withStandardForm21(m: BillingMaster): BillingMaster {
-  const blank = Object.entries(standardForm21(m.name)).filter(([k]) => !m[k as keyof typeof m]);
+export const FORM21_MODELS_ID = "form21Models";
+
+/** Form 21 details common to all dealers (Super Admin changes them), starting from the Excel models. */
+export async function form21Models(store: Pick<DataStore, "get"> = getStore()): Promise<Form21Model[]> {
+  const saved = (await store.get("settings", FORM21_MODELS_ID))?.form21Models ?? [];
+  const names = new Set(saved.map((m) => m.name));
+  const rest = EXCEL_MODELS.filter((n) => !names.has(n)).map((name) => ({ name, specs: standardForm21(name) }));
+  return [...saved, ...rest].sort((a, b) => a.name.localeCompare(b.name));
+}
+
+/** Common Form 21 details of a model; a new colour of a known Kargo HD model gets the Excel values. */
+export const commonForm21 = (common: Form21Model[], name: string): Form21Specs => common.find((m) => m.name === modelKey(name))?.specs ?? standardForm21(name);
+
+/** Form 21 fields the dealer left blank come from the common list; typed values stay. */
+function withCommonForm21(m: BillingMaster, common: Form21Model[]): BillingMaster {
+  const blank = Object.entries(commonForm21(common, m.name)).filter(([k]) => !m[k as keyof typeof m]);
   return { ...m, ...Object.fromEntries(blank) };
 }
 
@@ -94,11 +108,18 @@ export const profileSections: FormSection[] = [
   },
 ];
 
+const form21Fields: FieldDef[] = FORM21_SPEC_FIELDS.map(([name, label]) => ({ name, label, uppercase: true, maxLength: 80, suggest: name === "form21Body" }));
+
+/** Super Admin: Form 21 details of one model for all dealers. */
+export const form21ModelSections: FormSection[] = [
+  { fields: [{ name: "name", label: "Model (as in Vehicle Master)", required: true, maxLength: 120, uppercase: true, wide: true }, ...form21Fields] },
+];
+
 export const modelSections: FormSection[] = [
   {
     title: "Model & price",
     fields: [
-      { name: "name", label: "Model (as in Vehicle Master)", required: true, maxLength: 120, uppercase: true, wide: true, hint: "Must match the model of the stock vehicles exactly, e.g. TVS KING KARGO HD EV XP12." },
+      { name: "name", label: "Model (as in Vehicle Master)", required: true, maxLength: 120, uppercase: true, wide: true, suggest: true, hint: "Choose from the list and the Form 21 details fill themselves. Must match the model of the stock vehicles exactly." },
       { name: "price", label: "Price incl. GST (₹)", type: "money", required: true, min: 1, hint: "Fills the price at every billing step; it can be changed on the bill." },
       { name: "gstRate", label: "GST rate (%)", type: "select", required: true, options: [...GST_RATES] },
       { name: "hsn", label: "HSN / SAC", required: true, maxLength: 12, placeholder: "87046000" },
@@ -108,14 +129,7 @@ export const modelSections: FormSection[] = [
   },
   {
     title: "Form 21 details (printed as entered)",
-    fields: FORM21_SPEC_FIELDS.map(([name, label], i) => ({
-      name,
-      label,
-      uppercase: true,
-      maxLength: 80,
-      suggest: name === "form21Body",
-      hint: i === 0 ? "TVS King Kargo HD: fields left blank are filled automatically when the model is saved." : undefined,
-    })),
+    fields: form21Fields.map((f, i) => (i === 0 ? { ...f, hint: "Filled from the common list of all dealers. A value changed here applies to your dealership only." } : f)),
   },
 ];
 

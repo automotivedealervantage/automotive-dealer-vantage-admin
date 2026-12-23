@@ -7,7 +7,7 @@ import type { Column } from "@/lib/table";
 import { missingProfile } from "@/lib/vehicleBilling";
 import { requireModule } from "@/server/auth/dal";
 import { readSP } from "@/server/common";
-import { billingDealerId, billingMasters, billingProfile, canEditMasters, profileSections } from "@/server/modules/vehicleBilling";
+import { billingDealerId, billingMasters, billingProfile, canEditMasters, form21Models, profileSections } from "@/server/modules/vehicleBilling";
 import { saveBillingProfileAction } from "@/server/modules/vehicleBilling.actions";
 import { getStore } from "@/server/store";
 import { DealerPicker } from "./DealerPicker";
@@ -22,6 +22,13 @@ const modelColumns: Column[] = [
   { key: "bodyType", label: "Body Type" },
   { key: "form21", label: "Form 21 details" },
   { key: "status", label: "Status", type: "badge" },
+];
+const form21Columns: Column[] = [
+  { key: "name", label: "Model", link: true },
+  { key: "power", label: "Power" },
+  { key: "fuel", label: "Fuel" },
+  { key: "unladenWeight", label: "Unladen Weight" },
+  { key: "form21", label: "Form 21 details" },
 ];
 const nameColumns: Column[] = [
   { key: "name", label: "Name", link: true },
@@ -47,6 +54,34 @@ export default async function BillingMastersPage({ searchParams }: { searchParam
       <>
         {header}
         <DealerPicker dealers={dealers} value="" path="/vehicle-billing/masters" />
+        {user.role === "SUPER_ADMIN" && (
+          <>
+            <SavedNotice sp={sp} />
+            <Card
+              title="Form 21 details (all dealers)"
+              description="Filled automatically when a dealer adds the model. Price, GST, HSN and body type are set by each dealer."
+              actions={
+                <ButtonLink href="/vehicle-billing/masters/edit?kind=Form21" icon="plus" variant="primary">
+                  Add model
+                </ButtonLink>
+              }
+              flush
+            >
+              <DataTable
+                columns={form21Columns}
+                rows={(await form21Models()).map(({ name, specs }) => ({
+                  id: name,
+                  href: `/vehicle-billing/masters/edit?kind=Form21&model=${encodeURIComponent(name)}`,
+                  name,
+                  power: specs.power ?? "",
+                  fuel: specs.fuel ?? "",
+                  unladenWeight: specs.unladenWeight ?? "",
+                  form21: specs.vehicleClass && specs.makerName && specs.grossWeight ? "Filled" : "Incomplete",
+                }))}
+              />
+            </Card>
+          </>
+        )}
       </>
     );
   const [profile, masters] = await Promise.all([billingProfile(dealerId), billingMasters(dealerId)]);

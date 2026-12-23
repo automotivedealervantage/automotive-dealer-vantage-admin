@@ -5,7 +5,7 @@ import type { ActionState } from "@/lib/action-state";
 import { todayIST } from "@/lib/dates";
 import { digits, isRegNo, money, normalizeRegNo } from "@/lib/format";
 import type { FormValues } from "@/lib/forms";
-import type { BillingMaster, Form21SpecKey } from "@/lib/types";
+import type { BillingMaster, Form21SpecKey, Form21Specs } from "@/lib/types";
 import { FORM21_SPEC_FIELDS } from "@/lib/types";
 import { missingProfile, splitGst, stateCode } from "@/lib/vehicleBilling";
 import { fyOf } from "@/lib/wpr";
@@ -19,6 +19,10 @@ import {
   assertMastersEditable,
   billingMasters,
   billingProfile,
+  commonForm21,
+  FORM21_MODELS_ID,
+  form21Models,
+  form21ModelSections,
   form21Sections,
   modelFor,
   modelKey,
@@ -58,8 +62,9 @@ export async function saveBillingProfileAction(dealerId: string, _prev: ActionSt
   });
 }
 
-function modelData(v: FormValues) {
-  const specs = Object.fromEntries(FORM21_SPEC_FIELDS.map(([k]) => [k, v[k] ?? ""])) as Record<Form21SpecKey, string>;
+/** A Form 21 value equal to the common list is stored blank, so a later correction there reaches this dealer. */
+function modelData(v: FormValues, common: Form21Specs) {
+  const specs = Object.fromEntries(FORM21_SPEC_FIELDS.map(([k]) => [k, v[k] === common[k] ? "" : v[k] ?? ""])) as Record<Form21SpecKey, string>;
   return { name: modelKey(v.name), price: Number(v.price), gstRate: Number(v.gstRate), hsn: v.hsn, bodyType: v.bodyType, active: v.active === "Active", ...specs };
 }
 
@@ -71,7 +76,7 @@ export async function saveBillingMasterAction(dealerId: string, kind: BillingMas
     const parsed = parseForm(kind === "Model" ? modelSections : nameMasterSections(kind), formData);
     if ("state" in parsed) return parsed.state;
     const v = parsed.values;
-    const data: Partial<ReturnType<typeof modelData>> & { name: string; active: boolean } = kind === "Model" ? modelData(v) : { name: v.name, active: v.active === "Active" };
+    const data: Partial<ReturnType<typeof modelData>> & { name: string; active: boolean } = kind === "Model" ? modelData(v, commonForm21(await form21Models(), v.name)) : { name: v.name, active: v.active === "Active" };
     const store = getStore();
     const list = await billingMasters(dealerId, kind);
     if (list.some((m) => m.id !== id && modelKey(m.name) === modelKey(data.name))) return fail({ name: `${data.name} is already in this master.` });
@@ -97,6 +102,30 @@ export async function saveBillingMasterAction(dealerId: string, kind: BillingMas
     return { ok: true };
   });
   if (result.ok) redirect(`/vehicle-billing/masters?dealer=${dealerId}&tab=${kind}&saved=1`);
+  return result;
+}
+
+/** Super Admin: Form 21 details of a model for all dealers. `oldName` is empty for a new model. Form 21s already made keep their values. */
+export async function saveForm21ModelAction(oldName: string, _prev: ActionState, formData: FormData): Promise<ActionState> {
+  const result = await guarded(async () => {
+    const user = await assertModule("vehicles");
+    if (user.role !== "SUPER_ADMIN") throw new RuleError("Only the Super Admin can change the common Form 21 list.");
+    const parsed = parseForm(form21ModelSections, formData);
+    if ("state" in parsed) return parsed.state;
+    const v = parsed.values;
+    const name = modelKey(v.name);
+    const specs = Object.fromEntries(FORM21_SPEC_FIELDS.map(([k]) => [k, v[k] ?? ""])) as Form21Specs;
+    return getStore().transaction(async (tx) => {
+      if (name !== oldName && (await form21Models(tx)).some((m) => m.name === name)) return fail({ name: `${name} is already in this list.` });
+      const saved = await tx.get("settings", FORM21_MODELS_ID);
+      const list = [...(saved?.form21Models ?? []).filter((m) => m.name !== oldName), { name, specs }];
+      if (saved) await tx.update("settings", FORM21_MODELS_ID, { form21Models: list });
+      else await tx.create("settings", { id: FORM21_MODELS_ID, form21Models: list });
+      await audit(user, oldName ? "update" : "create", "vehicle billing master", FORM21_MODELS_ID, `Common Form 21 details of ${name} saved for all dealers`, {}, tx);
+      return { ok: true };
+    });
+  });
+  if (result.ok) redirect("/vehicle-billing/masters?saved=1");
   return result;
 }
 

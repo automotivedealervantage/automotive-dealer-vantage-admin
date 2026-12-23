@@ -1,5 +1,5 @@
 import { round2 } from "./format";
-import type { Form21SpecKey, InvoiceAmounts, VehicleBillingProfile, VehicleSale } from "./types";
+import type { Form21Specs, InvoiceAmounts, VehicleBillingProfile, VehicleSale } from "./types";
 
 /** The three billing steps of one vehicle sale. */
 export const BILLING_STEPS = [
@@ -12,8 +12,15 @@ export const GST_RATES = ["5", "12", "18", "28"] as const;
 
 export const BODY_TYPES = ["OPEN BODY", "CLOSE BODY"] as const;
 
-type Form21Specs = Partial<Record<Form21SpecKey, string>>;
 const KARGO_HD: Form21Specs = { vehicleClass: "L5N-LOAD CARRIER", makerName: "TVS MOTOR COMPANY LIMITED", seating: "1", frontAxle: "261KG", rearAxle: "737KG", grossWeight: "998 KG", form21Body: BODY_TYPES[0] };
+
+/** Models of the dealer's Excel of 2026-12-23: the start of the common Form 21 list. */
+export const EXCEL_MODELS = [
+  "TVS KING KARGO HD EV FSD NEP BLUE", "TVS KING KARGO HD EV FSD WEGO WH", "TVS KING KARGO HD EV PF WHITE", "TVS KING KARGO HD EV PF NEP BLUE",
+  "TVS KING KARGO HD EV PF WEGO WH", "TVS KING KARGO HD EV CBC WEGO WH", "TVS KING KARGO HD EV XP12 FSD NEP BLUE +", "TVS KING KARGO HD EV XP12 FSD WH +",
+  "TVS KING KARGO HD FSD CNG OBD2B G YELLOW", "TVS KING KARGO HD FSD CNG OBD2B E GREEN", "TVS KING KARGO HD FSD CNG OBD2B WHITE", "TVS KING KARGO HD FSD CNG OBD2B WEGO WHT",
+  "TVS KING ZS+FI-BSVI OBD2B 4S CNG ECO GRE", "TVS KING ZD 225LC FI-BSVI OBD2B CNG E GR",
+] as const;
 
 /** Form 21 details of the TVS King Kargo HD models, from the dealer's Excel of 2026-12-23. Other models: {}. */
 export function standardForm21(model: string): Form21Specs {

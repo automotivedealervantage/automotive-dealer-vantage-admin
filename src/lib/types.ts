@@ -1105,6 +1105,8 @@ export interface AppSetting extends BaseRecord {
   alertReminders?: AlertReminderConfig;
   /** vehicle invoice seller details of one dealer (id "vehicleBilling_<dealerId>") */
   billingProfile?: VehicleBillingProfile;
+  /** settings id "form21Models": Form 21 details of each model, common to all dealers */
+  form21Models?: Form21Model[];
   /** key that signs the branch QR codes, shared by the website and the admin app (id "attendanceQr") */
   qrKey?: string;
   /** day the reminders of one dealer were last worked out (id "alertRun_<dealerId>") */
@@ -1341,6 +1343,12 @@ export const FORM21_SPEC_FIELDS = [
   ["cylCapacity", "CYL capacity (CNG)"],
 ] as const;
 export type Form21SpecKey = (typeof FORM21_SPEC_FIELDS)[number][0];
+
+export type Form21Specs = Partial<Record<Form21SpecKey, string>>;
+export interface Form21Model {
+  name: string;
+  specs: Form21Specs;
+}
 
 export type BillingMasterKind = "Model" | "Financier" | "Insurance";
 

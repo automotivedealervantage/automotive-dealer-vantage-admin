@@ -286,6 +286,7 @@ export function EntityForm({
   clearOnSuccess,
   confirm,
   claimScan,
+  presets,
 }: {
   sections: FormSection[];
   action: (prev: ActionState, formData: FormData) => Promise<ActionState>;
@@ -310,6 +311,8 @@ export function EntityForm({
   confirm?: { field: string; message: string };
   /** offer to fill the form from a photo / PDF of the claim paper */
   claimScan?: boolean;
+  /** choosing one of these values in `field` fills other fields; what was typed stays */
+  presets?: { field: string; values: Record<string, FormValues> };
 }) {
   const [state, formAction] = useActionState(action, initialActionState);
   const [pending, startTransition] = useTransition();
@@ -317,7 +320,8 @@ export function EntityForm({
   const [branchId, setBranchId] = useState<string>(scope?.fixedBranch ?? defaults.branchId ?? "");
   const errors = state.fieldErrors ?? {};
   const [lookupNote, setLookupNote] = useState("");
-  const filled = useRef<Set<string>>(new Set());
+  const presetOf = (v?: string) => presets?.values[(v ?? "").trim().replace(/\s+/g, " ").toUpperCase()] ?? {};
+  const filled = useRef<Set<string>>(new Set(Object.entries(presetOf(presets && defaults[presets.field])).flatMap(([k, v]) => (v && defaults[k] === v ? [k] : []))));
   const lookupTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const lastLookup = useRef("");
   const [popup, setPopup] = useState<Popup | null>(null);
@@ -410,8 +414,8 @@ export function EntityForm({
     });
   }
 
-  /** Values read from a claim paper: what was typed stays; what an earlier paper filled goes. */
-  function fillFromPaper(read: FormValues) {
+  /** Values read from a claim paper or a preset: what was typed stays; what an earlier paper filled goes. */
+  function fillFrom(read: FormValues) {
     const earlier = new Set(filled.current);
     const fills = Object.entries(read).filter(([field]) => earlier.has(field) || !values[field]);
     filled.current = new Set(fills.map(([field]) => field));
@@ -459,6 +463,7 @@ export function EntityForm({
       for (const f of sections.flatMap((s) => s.fields)) if (f.dependsOn === name && prev[name] !== v) next[f.name] = "";
       return next;
     });
+    if (name === presets?.field) fillFrom(presetOf(v));
   }
 
   function onSubmit(e: FormEvent<HTMLFormElement>) {
@@ -527,7 +532,7 @@ export function EntityForm({
         </div>
       )}
 
-      {claimScan && <ClaimScan fields={sections.flatMap((s) => s.fields)} values={values} couriers={(dynamicOptions.courierName ?? []).map((o) => o.value)} onRead={fillFromPaper} onUse={set} />}
+      {claimScan && <ClaimScan fields={sections.flatMap((s) => s.fields)} values={values} couriers={(dynamicOptions.courierName ?? []).map((o) => o.value)} onRead={fillFrom} onUse={set} />}
 
       {tabbed && (
         <div className="section-tabs" role="tablist" aria-label="Form sections">
