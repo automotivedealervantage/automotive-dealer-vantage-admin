@@ -18,11 +18,12 @@ import {
 import { accidentAmounts, autoClaimStatus, claimExtraCredit, claimPending, otherClaimView } from "@/lib/rules";
 import type { OtherClaim } from "@/lib/types";
 import { jobCardStatus } from "@/lib/wpr";
-import { lookupDealerByCode, lookupVehicleByFrame, type LookupKey } from "@/server/lookup.actions";
+import { lookupDealerByCode, lookupVehicleByFrame, type LookupKey, type PlateLookup } from "@/server/lookup.actions";
 import { withAlertReason } from "@/lib/vehicleAlerts";
 import { AlertGatePopup } from "./AlertGatePopup";
 import { ClaimScan } from "./ClaimScan";
 import { InfoPopup } from "./InfoPopup";
+import { PlateScan } from "./PlateScan";
 import { ScopeSelects, type ScopeChoice } from "./ScopeSelects";
 
 export type CalcKind = "claim" | "otherClaim" | "accident" | "jobCard";
@@ -283,6 +284,7 @@ export function EntityForm({
   clearOnSuccess,
   confirm,
   claimScan,
+  plateScan,
   presets,
 }: {
   sections: FormSection[];
@@ -308,6 +310,8 @@ export function EntityForm({
   confirm?: { field: string; message: string };
   /** offer to fill the form from a photo / PDF of the claim paper */
   claimScan?: boolean;
+  /** offer to find the vehicle from a photo of its number plate (needs `autofill` on frameNo) */
+  plateScan?: boolean;
   /** choosing one of these values in `field` fills other fields; what was typed stays */
   presets?: { field: string; values: Record<string, FormValues> };
 }) {
@@ -417,6 +421,22 @@ export function EntityForm({
     const fills = Object.entries(read).filter(([field]) => earlier.has(field) || !values[field]);
     filled.current = new Set(fills.map(([field]) => field));
     setValues((prev) => ({ ...prev, ...Object.fromEntries([...earlier].map((field) => [field, ""])), ...Object.fromEntries(fills) }));
+  }
+
+  /** Vehicle found from its number plate: its numbers replace what is there, other typed values stay. */
+  function fillFromPlate(registrationNo: string, vehicle: PlateLookup) {
+    if (lookupTimer.current) clearTimeout(lookupTimer.current);
+    if (!vehicle.found && values.frameNo && !filled.current.has("frameNo")) return set("registrationNo", registrationNo);
+    // no second lookup for the same frame number
+    lastLookup.current = `${vehicle.frameNo}|${branchId}`;
+    setLookupNote("");
+    const read: FormValues = { registrationNo, ...(vehicle.frameNo ? { frameNo: vehicle.frameNo } : {}) };
+    for (const field of Object.keys(read)) filled.current.add(field);
+    for (const [k, field] of Object.entries(autofill?.map ?? {})) {
+      const v = vehicle.values?.[k as LookupKey];
+      if (field && v) read[field] = v;
+    }
+    fillFrom(read);
   }
 
   function fieldDef(f: FieldDef): FieldDef {
@@ -530,6 +550,8 @@ export function EntityForm({
       )}
 
       {claimScan && <ClaimScan fields={sections.flatMap((s) => s.fields)} values={values} couriers={(dynamicOptions.courierName ?? []).map((o) => o.value)} onRead={fillFrom} onUse={set} />}
+
+      {plateScan && <PlateScan branchId={branchId} onVehicle={fillFromPlate} />}
 
       {tabbed && (
         <div className="section-tabs" role="tablist" aria-label="Form sections">

@@ -40,7 +40,7 @@ export default async function NewJobCardPage() {
       <PageHeader
         title="New job card"
         back={{ href: "/job-cards", label: "Job Cards" }}
-        description="Vehicle inflow entry. Type the frame number first: the customer and vehicle details fill in. Job type Accident also opens a claim in Accident Claim."
+        description="Vehicle inflow entry. Scan the number plate or type the frame number: the customer and vehicle details fill in. Job type Accident also opens a claim in Accident Claim."
       />
       <Card>
         <EntityForm
@@ -49,6 +49,7 @@ export default async function NewJobCardPage() {
           dynamicOptions={{ customerType: customerTypes, serviceAdvisorId: advisors, technicianId: technicians }}
           defaults={{ jobCardDate: todayIST() }}
           autofill={JOB_CARD_AUTOFILL}
+          plateScan
           check={{ fields: ["frameNo", "registrationNo"], action: jobCardCheckAction.bind(null, "") }}
           branchFields={{ jobCardNo: numberField }}
           calc="jobCard"

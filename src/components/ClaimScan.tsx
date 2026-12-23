@@ -7,6 +7,7 @@ import { formatDate, todayIST } from "@/lib/dates";
 import type { FieldDef, FormValues } from "@/lib/forms";
 import { money } from "@/lib/format";
 import { Icon } from "./Icon";
+import { newCanvas, startReader, turned } from "./ocr";
 import { Notice } from "./ui";
 import { useFileDrop } from "./useFileDrop";
 
@@ -25,26 +26,6 @@ interface Result {
   /** a photo or scan (can be turned); false = the text of a digital PDF */
   scanned: boolean;
   morePages: boolean;
-}
-
-function newCanvas(width: number, height: number) {
-  const canvas = document.createElement("canvas");
-  canvas.width = Math.round(width);
-  canvas.height = Math.round(height);
-  const ctx = canvas.getContext("2d")!;
-  ctx.fillStyle = "#fff";
-  ctx.fillRect(0, 0, canvas.width, canvas.height);
-  return { canvas, ctx };
-}
-
-function turned(source: CanvasImageSource & { width: number; height: number }, turns: number, scale = 1) {
-  const w = source.width * scale;
-  const h = source.height * scale;
-  const { canvas, ctx } = newCanvas(turns % 2 ? h : w, turns % 2 ? w : h);
-  ctx.translate(canvas.width / 2, canvas.height / 2);
-  ctx.rotate((turns * Math.PI) / 2);
-  ctx.drawImage(source, -w / 2, -h / 2, w, h);
-  return canvas;
 }
 
 /** Small picture of the label and value on the paper, so the user can compare without opening it. */
@@ -91,14 +72,7 @@ export function ClaimScan({ fields, values, couriers, onRead, onUse }: { fields:
   );
 
   function reader() {
-    worker.current ??= import("tesseract.js").then(async ({ createWorker }) => {
-      const w = await createWorker("eng", 1, {
-        workerPath: "/ocr/worker.min.js",
-        corePath: "/ocr/tesseract-core-simd-lstm.wasm.js",
-        langPath: "/ocr",
-        workerBlobURL: false,
-        logger: (m) => m.status === "recognizing text" && setProgress(`Reading ${page.current}: ${Math.round(m.progress * 100)}%`),
-      });
+    worker.current ??= startReader((part) => setProgress(`Reading ${page.current}: ${Math.round(part * 100)}%`)).then(async (w) => {
       // 11 = separate pieces of text: labels broken over two lines stay readable, toLines() builds the rows
       await w.setParameters({ tessedit_pageseg_mode: "11" as PSM });
       return w;

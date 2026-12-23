@@ -1,6 +1,7 @@
 "use server";
 
-import { normalizeFrame } from "@/lib/format";
+import { formatDate } from "@/lib/dates";
+import { isRegNo, normalizeFrame, normalizeRegNo } from "@/lib/format";
 import { canAccess } from "@/lib/permissions";
 import { getSessionUser } from "@/server/auth/dal";
 import { getStore } from "@/server/store";
@@ -122,6 +123,74 @@ export async function lookupVehicleByFrame(frameInput: string, branchInput: stri
     };
   }
   return { found: false, message: "Vehicle record not found in any Vehicle Master. Enter the details.", values: jobCardNo ? { jobCardNo } : undefined };
+}
+
+export interface PlateLookup extends VehicleLookup {
+  frameNo: string;
+  /** everything found, to show beside the photo */
+  details: { label: string; value: string }[];
+}
+
+/**
+ * Number plate -> frame number and vehicle details for a new job card. A plate can be read by anyone on the road,
+ * so unlike the frame number it finds only vehicles of the user's own dealer.
+ */
+export async function lookupVehicleByPlate(plateInput: string, branchInput: string): Promise<PlateLookup> {
+  const none = (message: string): PlateLookup => ({ found: false, message, frameNo: "", details: [] });
+  const user = await getSessionUser();
+  if (!user || !canAccess(user, "jobCards")) return none("");
+  const registrationNo = normalizeRegNo(String(plateInput ?? "").slice(0, 30));
+  if (!isRegNo(registrationNo)) return none("Enter the full number, e.g. DL01AB1234.");
+  const branchId = user.role === "BRANCH" ? (user.branchId ?? "") : String(branchInput ?? "");
+  const dealerId = user.role === "SUPER_ADMIN" ? (splitId(branchId)?.length === 2 ? splitId(branchId)![0] : "") : (user.dealerId ?? "");
+  if (!dealerId) return none("Select the branch first, then press Find vehicle.");
+
+  const store = getStore();
+  const [vehicles, trackers, allCards] = await Promise.all([
+    store.list("vehicles", { dealerId, registrationNo }),
+    store.list("serviceVehicles", { dealerId, registrationNo }),
+    store.list("jobCards", { dealerId, registrationNo }),
+  ]);
+  const cards = allCards.filter((j) => userCanSee(user, j)).sort((a, b) => b.jobCardDate.localeCompare(a.jobCardDate) || b.createdAt.localeCompare(a.createdAt));
+  const frames = [vehicles.map((v) => v.chassisNo), trackers.filter((s) => userCanSee(user, s)).map((s) => s.frameNo), cards.slice(0, 1).map((j) => j.frameNo)]
+    .map((list) => [...new Set(list.map(normalizeFrame).filter(Boolean))])
+    .find((list) => list.length);
+  if (frames && frames.length > 1) return none(`${registrationNo} is saved for ${frames.length} vehicles (${frames.join(", ")}). Type the frame number of the right one.`);
+  const frameNo = frames?.[0] ?? "";
+  const last = cards[0];
+
+  let found: VehicleLookup = frameNo ? await lookupVehicleByFrame(frameNo, branchId) : { found: false, message: "" };
+  if (!found.found && last) {
+    found = {
+      found: true,
+      message: `Filled from the last job card ${last.jobCardNo}. Check the details before saving.`,
+      values: {
+        customerName: last.customerName,
+        mobile: last.customerMobile,
+        customerType: last.customerType,
+        modelDescription: last.modelDescription,
+        insuranceCompany: last.insuranceCompany,
+        policyNo: last.policyNo,
+        insuranceExpiryDate: last.insuranceExpiryDate,
+      },
+    };
+  }
+  if (!found.found) return none(`${registrationNo} is not in your records yet. The number is filled in: enter the other details, or type the frame number.`);
+  const v = found.values ?? {};
+  const details = [
+    ["Registration no.", registrationNo],
+    ["Frame no.", frameNo],
+    ["Engine no.", v.engineNo],
+    ["Model", v.modelDescription],
+    ["Customer name", v.customerName],
+    ["Customer mobile", v.mobile],
+    ["Customer type", v.customerType],
+    ["Insurance company", v.insuranceCompany],
+    ["Policy no.", v.policyNo],
+    ["Insurance expiry", v.insuranceExpiryDate ? formatDate(v.insuranceExpiryDate) : ""],
+    ["Last job card", last ? `${last.jobCardNo}, ${formatDate(last.jobCardDate)}: ${last.jobType} (${last.status})` : ""],
+  ].flatMap(([label, value]) => (label && value ? [{ label, value }] : []));
+  return { ...found, frameNo, details, values: { ...v, registrationNo } };
 }
 
 /**

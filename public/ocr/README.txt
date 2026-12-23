@@ -1,5 +1,5 @@
-Files of the claim paper reader (src/components/ClaimScan.tsx). They run in the user's browser and are served from
-this site, so no paper and no request goes to another company.
+Files of the claim paper reader (src/components/ClaimScan.tsx) and the number plate reader (PlateScan.tsx). They run in the user's browser and are served from
+this site, so no paper, no photo and no request goes to another company.
 
 worker.min.js                       tesseract.js 7.0.0 (Apache-2.0), dist/
 tesseract-core-simd-lstm.wasm.js    tesseract.js-core 7.x (Apache-2.0)
