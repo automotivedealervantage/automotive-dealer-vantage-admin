@@ -220,11 +220,12 @@ export const KPIS: Kpi[] = [
     source: "Job Cards", sourceHref: "/job-cards", definition: "Job cards by job complete date. Uploaded job cards without a complete date are not counted.",
     load: jobCards((j) => j.jobCompletedDate),
   },
-  {
-    key: "jobsInvoiced", label: "Job cards invoiced", group: "Workshop", modules: ["jobCards"], unit: "count", basis: "period", better: "up", tone: "green",
-    source: "Job Cards", sourceHref: "/job-cards", definition: "Job cards by the invoice date entered on the job card.",
-    load: jobCards((j) => j.invoiceDate),
-  },
+  // Hidden (client, 23 Dec 2026): the invoice is no longer entered on the job card.
+  // {
+  //   key: "jobsInvoiced", label: "Job cards invoiced", group: "Workshop", modules: ["jobCards"], unit: "count", basis: "period", better: "up", tone: "green",
+  //   source: "Job Cards", sourceHref: "/job-cards", definition: "Job cards by the invoice date entered on the job card.",
+  //   load: jobCards((j) => j.invoiceDate),
+  // },
   {
     key: "jobsOpen", label: "Open job cards", group: "Workshop", modules: ["jobCards"], unit: "count", basis: "now", better: "down", tone: "orange",
     source: "Job Cards", sourceHref: "/job-cards", definition: "Job cards that are not Invoiced, Closed or Cancelled today.",

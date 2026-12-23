@@ -80,19 +80,17 @@ function Computed({ kind, v }: { kind: CalcKind; v: FormValues }) {
     ];
   } else if (kind === "jobCard") {
     const closing = v.workStatus === "Closed";
-    const status = jobCardStatus({ ...v, jobCompletedDate: v.workStatus || v.invoiceNo, closedDate: closing ? "today" : "" });
+    const status = jobCardStatus({ ...v, jobCompletedDate: v.workStatus, closedDate: closing ? "today" : "" });
     const next: Record<string, string> = {
       Unallocated: "Assign a technician",
       Allocated: "Set the job status to Job Complete",
-      "Job Complete": "Enter the invoice no., date and value",
-      Invoiced: "Set the job status to Closed when the vehicle is delivered",
+      "Job Complete": "Set the job status to Closed when the vehicle is delivered",
       Closed: "Vehicle delivered",
       Cancelled: "Cancelled",
     };
     // Same rules as the server: a later step without the earlier ones is not saved.
     let blocked = "";
-    if (closing && !(v.invoiceNo && v.invoiceDate && v.invoiceValue)) blocked = "Enter the invoice no., date and value to close";
-    if ((v.workStatus || v.invoiceNo) && !(v.technicianId || v.technician)) blocked = "Assign a technician first";
+    if (v.workStatus && !(v.technicianId || v.technician)) blocked = "Assign a technician first";
     if (status === "Cancelled") blocked = "";
     items = [
       { label: "Status (automatic)", value: blocked ? "Not valid yet" : status },

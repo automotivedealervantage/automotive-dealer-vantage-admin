@@ -16,7 +16,7 @@ import { getStore, type DataStore } from "@/server/store";
 import { branchRecordId } from "@/server/store/paths";
 import { pickEmployee } from "./employees";
 import { jobCardEditable, jobCardSections, jobCardSeriesId } from "./jobCards";
-import { INVOICE_NO_RE, progress, saveJobCard } from "./jobCardWork";
+import { JOB_CARD_NO_RE, progress, saveJobCard } from "./jobCardWork";
 import { psfIdFor, syncPsf } from "./psf";
 import { jobCardsAnywhere, serviceDoneError, servicesDone, masterVehicleId, openJobCardPopup } from "./vehicleChecks";
 
@@ -136,7 +136,7 @@ async function assignNumber(tx: DataStore, user: SessionUser, branchId: string, 
   const last = series?.lastJobCardNo ?? "";
   if (typed) {
     if (last && user.role !== "SUPER_ADMIN") return { ok: false, error: `Job card numbers are automatic in this branch (next: ${nextJobCardNo(last)}). Leave the number empty.` };
-    if (!INVOICE_NO_RE.test(typed)) return { ok: false, error: "Use letters, digits and / - _ . only." };
+    if (!JOB_CARD_NO_RE.test(typed)) return { ok: false, error: "Use letters, digits and / - _ . only." };
     if (!/\d$/.test(typed)) return { ok: false, error: "The number must end in digits, so the next ones can follow it (e.g. JC/26-27/0001)." };
     const id = branchRecordId(branchId, "jc", typed);
     if (await tx.get("jobCards", id)) return { ok: false, error: `Job card ${typed} already exists in this branch.` };
@@ -206,11 +206,11 @@ export async function updateJobCardAction(id: string, _prev: ActionState, formDa
     const v = parsed.values;
     const d = details(v);
     const people = await staff(v, j.branchId, j);
-    const work = progress(v, d.jobCardDate, people.data.technician, j);
+    const work = progress(v, people.data.technician, j);
     const errors = { ...detailErrors(d), ...people.errors, ...work.errors };
     if (Object.keys(errors).length) return fail(errors);
     if (d.jobType === "Accident" && d.customerType !== j.customerType) await assertCustomerType(j.branchId, d.customerType);
-    let status = jobCardStatus({ ...people.data, ...work.progress });
+    let status = jobCardStatus({ invoiceNo: j.invoiceNo, invoiceDate: j.invoiceDate, ...people.data, ...work.progress });
     // an imported job card keeps its DMS status until work is entered here
     if (j.source === "Upload" && status === "Unallocated") status = j.status;
     if (status !== "Cancelled") {

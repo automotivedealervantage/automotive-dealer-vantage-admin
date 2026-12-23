@@ -1,6 +1,6 @@
 import "server-only";
 import { todayIST } from "@/lib/dates";
-import { num, type FormValues } from "@/lib/forms";
+import type { FormValues } from "@/lib/forms";
 import type { SessionUser } from "@/lib/permissions";
 import type { JobCard } from "@/lib/types";
 import { audit, changedFields } from "@/server/audit";
@@ -8,40 +8,24 @@ import type { DataStore } from "@/server/store";
 import { syncPsf } from "./psf";
 import { syncServiceTracker } from "./serviceSync";
 
-export const INVOICE_NO_RE = /^[A-Z0-9/_.-]+$/;
+export const JOB_CARD_NO_RE = /^[A-Z0-9/_.-]+$/;
 
 /**
  * Work progress of a job card, used by the DMS form and the employee app.
- * Only the invoice and the status are entered: the job complete and closed
- * dates are the day of the change. Closed = the vehicle is delivered.
+ * Only the status is entered: the job complete and closed dates are the day
+ * of the change. Closed needs the technician and means the vehicle is delivered.
+ * The invoice is not asked or shown (client, 23 Dec 2026); one saved earlier stays in the record.
  */
-export function progress(v: FormValues, jobCardDate: string, technician: string, current: Partial<Pick<JobCard, "jobCompletedDate" | "closedDate">> = {}) {
+export function progress(v: FormValues, technician: string, current: Partial<Pick<JobCard, "jobCompletedDate" | "closedDate" | "invoiceNo">> = {}) {
   const today = todayIST();
-  const closing = v.workStatus === "Closed";
-  const invoiceNo = v.invoiceNo ?? "";
-  const invoiceDate = v.invoiceDate ?? "";
   const p = {
-    jobCompletedDate: v.workStatus || invoiceNo ? current.jobCompletedDate || invoiceDate || today : "",
-    invoiceNo,
-    invoiceDate,
-    invoiceValue: v.invoiceValue ? num(v.invoiceValue) : null,
-    closedDate: closing ? current.closedDate || today : "",
+    jobCompletedDate: v.workStatus || current.invoiceNo ? current.jobCompletedDate || today : "",
+    closedDate: v.workStatus === "Closed" ? current.closedDate || today : "",
     cancelReason: (v.cancelReason ?? "").trim(),
   };
   const e: Record<string, string> = {};
-  if ((v.workStatus || invoiceNo) && !technician) e.technicianId = "Assign a technician first.";
-  if (invoiceNo && !invoiceDate) e.invoiceDate = "Enter the invoice date.";
-  if (invoiceDate && !invoiceNo) e.invoiceNo = "Enter the invoice number.";
-  if (p.invoiceValue !== null && !invoiceNo) e.invoiceNo = "Enter the invoice number.";
-  if (invoiceNo && !INVOICE_NO_RE.test(invoiceNo)) e.invoiceNo = "Use letters, digits and / - _ . only.";
-  if (invoiceDate && invoiceDate < jobCardDate) e.invoiceDate = "Cannot be before the job card date.";
-  if (closing) {
-    if (!invoiceNo) e.invoiceNo = "Enter the invoice number to close the job card.";
-    if (!invoiceDate) e.invoiceDate = "Enter the invoice date to close the job card.";
-    // a job card closed before the value was asked can still be corrected without it
-    if (p.invoiceValue === null && !current.closedDate) e.invoiceValue = "Enter the invoice value (0 if nothing was charged).";
-  }
-  if (p.cancelReason && invoiceNo) e.cancelReason = "An invoiced job card cannot be cancelled.";
+  if (v.workStatus && !technician) e.technicianId = "Assign a technician first.";
+  if (p.cancelReason && current.invoiceNo) e.cancelReason = "An invoiced job card cannot be cancelled.";
   if (p.cancelReason && p.cancelReason.length < 5) e.cancelReason = "Give the reason (at least 5 characters).";
   return { progress: p, errors: e };
 }

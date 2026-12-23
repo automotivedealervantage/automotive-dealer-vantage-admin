@@ -60,10 +60,11 @@ export const jobCardSections = (mode: "create" | "edit"): FormSection[] => [
         {
           title: "Work progress (status updates automatically)",
           fields: [
-            { name: "invoiceNo", label: "Invoice no.", uppercase: true, maxLength: 40 },
-            { name: "invoiceDate", label: "Invoice date", type: "date" as const, notFuture: true },
-            { name: "invoiceValue", label: "Invoice value (₹)", type: "money" as const, hint: "0 if nothing was charged." },
-            { name: "workStatus", label: "Job status", type: "select" as const, options: ["Job Complete", "Closed"], hint: "Closed = the vehicle is delivered. It needs the technician and the invoice details; the date is saved by itself." },
+            // Hidden (client, 23 Dec 2026): only the status is entered.
+            // { name: "invoiceNo", label: "Invoice no.", uppercase: true, maxLength: 40 },
+            // { name: "invoiceDate", label: "Invoice date", type: "date" as const, notFuture: true },
+            // { name: "invoiceValue", label: "Invoice value (₹)", type: "money" as const, hint: "0 if nothing was charged." },
+            { name: "workStatus", label: "Job status", type: "select" as const, options: ["Job Complete", "Closed"], hint: "Closed = the vehicle is delivered. Assign the technician first." },
             { name: "cancelReason", label: "Cancel reason", type: "textarea" as const, maxLength: 300, hint: "Fill only to cancel this job card." },
           ],
         },
@@ -123,11 +124,12 @@ export const jobCardColumns: Column[] = [
   { key: "counted", label: "Counted in inflow", exportOnly: true },
   { key: "dealer", label: "Dealer", exportOnly: true },
   { key: "month", label: "Report month", exportOnly: true },
-  { key: "jobCompletedDate", label: "Job complete", type: "date", exportOnly: true },
-  { key: "invoiceNo", label: "Invoice no.", exportOnly: true },
-  { key: "invoiceDate", label: "Invoice date", type: "date", exportOnly: true },
-  { key: "invoiceValue", label: "Invoice value", type: "money", exportOnly: true },
-  { key: "closedDate", label: "Closed / delivered", type: "date", exportOnly: true },
+  // Hidden (client, 23 Dec 2026): the job card shows only its status.
+  // { key: "jobCompletedDate", label: "Job complete", type: "date", exportOnly: true },
+  // { key: "invoiceNo", label: "Invoice no.", exportOnly: true },
+  // { key: "invoiceDate", label: "Invoice date", type: "date", exportOnly: true },
+  // { key: "invoiceValue", label: "Invoice value", type: "money", exportOnly: true },
+  // { key: "closedDate", label: "Closed / delivered", type: "date", exportOnly: true },
   { key: "insuranceCompany", label: "Insurance company", exportOnly: true },
   { key: "policyNo", label: "Policy no.", exportOnly: true },
   { key: "source", label: "Source", exportOnly: true },
@@ -154,7 +156,7 @@ export async function listJobCards(user: SessionUser, sp: SP): Promise<{ rows: R
     .filter((j) => !sp.category || inflowCategory(j.jobType) === sp.category)
     .filter((j) => !sp.status || j.status === sp.status)
     .filter((j) => dateFilter(sp, j.jobCardDate))
-    .filter((j) => matches(sp.q, j.jobCardNo, j.registrationNo, j.frameNo, j.customerName, j.customerMobile, j.serviceAdvisor, j.technician, j.invoiceNo))
+    .filter((j) => matches(sp.q, j.jobCardNo, j.registrationNo, j.frameNo, j.customerName, j.customerMobile, j.serviceAdvisor, j.technician))
     .sort((a, b) => b.jobCardDate.localeCompare(a.jobCardDate) || b.jobCardNo.localeCompare(a.jobCardNo));
   const rows: Row[] = list.map((j) => ({
     id: j.id,

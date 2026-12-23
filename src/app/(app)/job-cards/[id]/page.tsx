@@ -34,7 +34,8 @@ export default async function JobCardPage({ params, searchParams }: { params: Pr
   const counted = settings.countedStatuses.includes(j.status);
   const editable = jobCardEditable(user, j);
   const groups = detailGroups(jobCardSections("edit"), j, { shown: { serviceAdvisorId: j.serviceAdvisor, technicianId: j.technician ?? "", workStatus: j.status } });
-  groups[groups.length - 1].items.push({ label: "Job complete on", value: j.jobCompletedDate ?? "", type: "date" }, { label: "Closed / delivered on", value: j.closedDate ?? "", type: "date" });
+  // Hidden (client, 23 Dec 2026): only the status is shown.
+  // groups[groups.length - 1].items.push({ label: "Job complete on", value: j.jobCompletedDate ?? "", type: "date" }, { label: "Closed / delivered on", value: j.closedDate ?? "", type: "date" });
   const notes = j.workNotes ?? [];
   const tatEntry = tat[0];
   const reopened = j.reopenHistory ?? [];
@@ -86,7 +87,7 @@ export default async function JobCardPage({ params, searchParams }: { params: Pr
       {!editable && <Notice kind="info">This job card is Closed: it can be viewed but no longer changed. Only Super Admin can reopen it.</Notice>}
       {reopened.length > 0 && j.status !== "Closed" && (
         <Notice kind="warn">
-          Reopened by Super Admin ({reopened[reopened.length - 1].by}): {reopened[reopened.length - 1].reason}. Enter the invoice again and set the status to Closed.
+          Reopened by Super Admin ({reopened[reopened.length - 1].by}): {reopened[reopened.length - 1].reason}. Set the status to Closed again when the vehicle is delivered.
         </Notice>
       )}
       <SectionTabs
@@ -146,16 +147,16 @@ export default async function JobCardPage({ params, searchParams }: { params: Pr
                   key: "reopen",
                   label: `Reopen history (${reopened.length})`,
                   content: (
-                    <Card flush title="Reopen history" description="Each time Super Admin reopened this Closed job card, with the closed date and invoice it had then.">
+                    <Card flush title="Reopen history" description="Each time Super Admin reopened this Closed job card, with the closed date it had then.">
                       <DataTable
                         columns={[
                           { key: "at", label: "Reopened", type: "timestamp" },
                           { key: "by", label: "By" },
                           { key: "reason", label: "Reason", wrap: true },
                           { key: "closedDate", label: "Was closed on", type: "date" },
-                          { key: "invoiceNo", label: "Invoice no." },
-                          { key: "invoiceDate", label: "Invoice date", type: "date" },
-                          { key: "invoiceValue", label: "Invoice value", type: "money" },
+                          // { key: "invoiceNo", label: "Invoice no." },
+                          // { key: "invoiceDate", label: "Invoice date", type: "date" },
+                          // { key: "invoiceValue", label: "Invoice value", type: "money" },
                         ]}
                         rows={reopened.map((r, i) => ({ id: String(i), ...r })).reverse()}
                       />
@@ -168,7 +169,7 @@ export default async function JobCardPage({ params, searchParams }: { params: Pr
       />
       {canReopen && (
         <div style={{ marginTop: 16 }}>
-          <Card title="Reopen job card (Super Admin)" description="The job card goes back to Job Complete. Its closed date and invoice are cleared and kept in the reopen history; the change is recorded in the audit log.">
+          <Card title="Reopen job card (Super Admin)" description="The job card goes back to Job Complete. Its closed date is cleared and kept in the reopen history; the change is recorded in the audit log.">
             <EntityForm sections={[{ fields: [{ name: "reason", label: "Reason for reopening", type: "textarea", required: true, maxLength: 500 }] }]} action={reopenJobCardAction.bind(null, j.id)} submitLabel="Reopen job card" danger />
           </Card>
         </div>

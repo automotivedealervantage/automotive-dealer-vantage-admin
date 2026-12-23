@@ -23,7 +23,7 @@ export default async function EditJobCardPage({ params }: { params: Promise<{ id
       title={`Modify job card ${j.jobCardNo}`}
       description={
         <>
-          <Badge value={j.status} /> · The status follows the work entered: technician → job complete → invoice → closed (vehicle delivered).
+          <Badge value={j.status} /> · The status follows the work entered: technician → job complete → closed (vehicle delivered).
         </>
       }
       back={{ href: `/job-cards/${j.id}`, label: `Job card ${j.jobCardNo}` }}
