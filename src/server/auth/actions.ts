@@ -13,13 +13,12 @@ import { isQuotaError, QUOTA_MESSAGE } from "@/server/store/quota";
 import { APP_ROLES } from "@/lib/app";
 import { findAccount, findInactiveAccount, mobileFor, passwordHashFor, sessionUserFor, setPasswordFor, type Account, type LoginType } from "./accounts";
 import { getSessionUser, isServiceOnlyBranch } from "./dal";
+import { clearGuard, MAX_ATTEMPTS, takeAttempt } from "./guard";
 import { findManager, managerSessionUser } from "./manager";
 import { hashPassword, passwordProblem, verifyPassword } from "./password";
 import { createSession, deleteSession } from "./session";
 import { SuperAdminSetupError } from "./superadmin";
 
-const MAX_ATTEMPTS = 4;
-const LOCK_MINUTES = 15;
 const OTP_MINUTES = 10;
 const OTP_MAX_ATTEMPTS = 5;
 const RESET_COOKIE = "adv_reset";
@@ -36,30 +35,6 @@ const loginSchema = z.object({
 
 function guardKey(loginType: LoginType, username: string) {
   return `${loginType}:${username.trim().toUpperCase()}`;
-}
-
-async function getGuard(key: string) {
-  return getStore().get("loginGuards", key);
-}
-
-async function recordFailure(key: string): Promise<{ attempts: number; locked: boolean }> {
-  const store = getStore();
-  const guard = await getGuard(key);
-  const attempts = (guard?.failedAttempts ?? 0) + 1;
-  if (attempts >= MAX_ATTEMPTS) {
-    const lockedUntil = new Date(Date.now() + LOCK_MINUTES * 60_000).toISOString();
-    if (guard) await store.update("loginGuards", key, { failedAttempts: 0, lockedUntil });
-    else await store.create("loginGuards", { id: key, failedAttempts: 0, lockedUntil });
-    return { attempts, locked: true };
-  }
-  if (guard) await store.update("loginGuards", key, { failedAttempts: attempts });
-  else await store.create("loginGuards", { id: key, failedAttempts: attempts, lockedUntil: null });
-  return { attempts, locked: false };
-}
-
-async function clearGuard(key: string) {
-  const guard = await getGuard(key);
-  if (guard) await getStore().update("loginGuards", key, { failedAttempts: 0, lockedUntil: null });
 }
 
 export async function loginAction(prev: ActionState, formData: FormData): Promise<ActionState> {
@@ -107,11 +82,6 @@ async function login(_prev: ActionState, formData: FormData): Promise<ActionStat
   if (loginType !== "SUPER_ADMIN" && !department) return { error: "Select your department (Sales, Service or Admin)." };
 
   const key = guardKey(loginType, username);
-  const guard = await getGuard(key);
-  if (guard?.lockedUntil && Date.parse(guard.lockedUntil) > Date.now()) {
-    return { error: "Account temporarily locked after 4 incorrect attempts. Try again after 15 minutes or use Forgot Password." };
-  }
-
   let account: Account | null;
   try {
     account = await findAccount(loginType, username);
@@ -129,6 +99,8 @@ async function login(_prev: ActionState, formData: FormData): Promise<ActionStat
     await verifyPassword(password, null);
     return { error: `${department?.charAt(0)}${department?.slice(1).toLowerCase()} password is not configured for this ID. Contact Super Admin.` };
   }
+  const attempt = await takeAttempt(key);
+  if (!attempt) return { error: "Account temporarily locked after 4 incorrect attempts. Try again after 15 minutes or use Forgot Password." };
   const valid = await verifyPassword(password, hash);
   if (!account) {
     // inactive dealer / branch: told only after the right password (no account probing)
@@ -141,9 +113,8 @@ async function login(_prev: ActionState, formData: FormData): Promise<ActionStat
     }
   }
   if (!account || !valid) {
-    const { attempts, locked } = await recordFailure(key);
-    if (locked) return { error: "4 incorrect attempts. Account locked for 15 minutes. Use Forgot Password / OTP Reset." };
-    return { error: `Invalid ID or password. Attempt ${attempts}/${MAX_ATTEMPTS}.` };
+    if (attempt.locked) return { error: "4 incorrect attempts. Account locked for 15 minutes. Use Forgot Password / OTP Reset." };
+    return { error: `Invalid ID or password. Attempt ${attempt.attempts}/${MAX_ATTEMPTS}.` };
   }
 
   await clearGuard(key);
@@ -162,10 +133,8 @@ async function managerLogin(loginType: LoginType, username: string, branchId: st
   if (!loginId.trim()) return { error: "Enter your Manager User ID (your Employee ID)." };
   if (loginType === "DEALER" && !branchId) return { error: "Select the branch." };
   const key = `MANAGER:${normalizeCode(loginId)}`;
-  const guard = await getGuard(key);
-  if (guard?.lockedUntil && Date.parse(guard.lockedUntil) > Date.now()) {
-    return { error: "Account temporarily locked after 4 incorrect attempts. Try again after 15 minutes or ask your dealer admin to reset your password." };
-  }
+  const attempt = await takeAttempt(key);
+  if (!attempt) return { error: "Account temporarily locked after 4 incorrect attempts. Try again after 15 minutes or ask your dealer admin to reset your password." };
   const account = await findAccount(loginType, username).catch(() => null);
   const match = account ? await findManager(account, branchId, loginId) : null;
   const valid = await verifyPassword(password, match?.login.passwordHash ?? null);
@@ -174,13 +143,15 @@ async function managerLogin(loginType: LoginType, username: string, branchId: st
     const off = await findInactiveAccount(loginType, username).catch(() => null);
     if (off?.inactive === "dealer" && off.account.kind !== "SUPER_ADMIN") {
       const login = await getStore().get("employeeLogins", normalizeCode(loginId));
-      if (login?.dealerId === off.account.dealer.id && (await verifyPassword(password, login.passwordHash ?? null))) return inactiveState(username, "dealer", off.account.dealer.name, off.account.dealer.inactiveReason ?? "");
+      if (login?.dealerId === off.account.dealer.id && (await verifyPassword(password, login.passwordHash ?? null))) {
+        await clearGuard(key);
+        return inactiveState(username, "dealer", off.account.dealer.name, off.account.dealer.inactiveReason ?? "");
+      }
     }
   }
   if (!match || !valid) {
-    const { attempts, locked } = await recordFailure(key);
-    if (locked) return { error: "4 incorrect attempts. Account locked for 15 minutes. Ask your dealer admin to reset your password." };
-    return { error: `Invalid ID, branch or password, or no Employee Manager access for this branch. Attempt ${attempts}/${MAX_ATTEMPTS}.` };
+    if (attempt.locked) return { error: "4 incorrect attempts. Account locked for 15 minutes. Ask your dealer admin to reset your password." };
+    return { error: `Invalid ID, branch or password, or no Employee Manager access for this branch. Attempt ${attempt.attempts}/${MAX_ATTEMPTS}.` };
   }
   await clearGuard(key);
   const user = managerSessionUser(match);

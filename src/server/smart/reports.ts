@@ -6,7 +6,7 @@ import { creditBillView, tatState } from "@/lib/rules";
 import { ageBand, rangeLabel, resolvePeriod } from "@/lib/smart";
 import type { Column, Row } from "@/lib/table";
 import type { SP } from "@/server/common";
-import { nameMaps } from "@/server/scope";
+import { nameMaps, resolveViewScope } from "@/server/scope";
 import { compareBranches, inPeriod, isMoneyRatio, KPIS, kpisFor, kpiViews, OPEN_JOB, showValue, SmartData, type Kpi, type KpiView } from "./kpis";
 
 /** MIS reports: the screen, the Excel and the PDF all use the same rows. */
@@ -311,8 +311,7 @@ export function kpiColumns(user: SessionUser, key?: string): Column[] {
 export async function reportInfo(user: SessionUser, sp: SP): Promise<[string, string][]> {
   const p = resolvePeriod(sp, todayIST());
   const names = await nameMaps();
-  const dealer = user.role === "SUPER_ADMIN" ? sp.dealer : user.dealerId;
-  const branch = user.role === "BRANCH" ? user.branchId : sp.branch;
+  const { dealerId: dealer, branchId: branch } = await resolveViewScope(user, sp);
   return [
     ["Period", `${p.label}: ${rangeLabel(p)}`],
     ["Dealer", dealer ? (names.dealer.get(dealer) ?? "—") : "All dealers"],

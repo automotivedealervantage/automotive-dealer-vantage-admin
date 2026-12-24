@@ -3,7 +3,9 @@ import { cache } from "react";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { canAccess, type ModuleKey, type SessionUser } from "@/lib/permissions";
+import { normalizeCode } from "@/lib/format";
 import { getStore } from "@/server/store";
+import { credentialHash, passwordMark } from "./accounts";
 import { readSessionToken, SESSION_COOKIE } from "./session";
 
 /**
@@ -22,6 +24,11 @@ export const getSessionUser = cache(async (): Promise<SessionUser | null> => {
   if (!session) return null;
 
   const store = getStore();
+  // the password was changed or reset after this session was made: log in again (`pw` is missing only in sessions from before this check)
+  if (session.pw) {
+    const credential = await store.get("credentials", normalizeCode(session.username));
+    if (!credential || passwordMark(credentialHash(credential, session.department)) !== session.pw) return null;
+  }
   let grants: SessionUser["grants"] = undefined;
   let mustChange = false;
   let serviceOnly = false;
@@ -52,8 +59,9 @@ export const getSessionUser = cache(async (): Promise<SessionUser | null> => {
       }
     }
   }
-  const { iat: _iat, grants: _cookieGrants, mustChange: _cookieMustChange, serviceOnly: _cookieServiceOnly, ...user } = session as typeof session & { serviceOnly?: boolean };
+  const { iat: _iat, pw: _pw, grants: _cookieGrants, mustChange: _cookieMustChange, serviceOnly: _cookieServiceOnly, ...user } = session as typeof session & { serviceOnly?: boolean };
   void _iat;
+  void _pw;
   void _cookieGrants;
   void _cookieMustChange;
   void _cookieServiceOnly;

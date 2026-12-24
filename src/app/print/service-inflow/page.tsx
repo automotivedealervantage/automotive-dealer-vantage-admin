@@ -7,7 +7,7 @@ import { METRIC_LABELS } from "@/lib/serviceInflow";
 import { requireModule } from "@/server/auth/dal";
 import { readSP } from "@/server/common";
 import { buildInflowReport } from "@/server/modules/serviceInflow";
-import { nameMaps } from "@/server/scope";
+import { nameMaps, resolveViewScope } from "@/server/scope";
 
 export const metadata: Metadata = { title: "Service Inflow vs Delivered (PDF)" };
 
@@ -17,8 +17,9 @@ export default async function ServiceInflowPrint({ searchParams }: { searchParam
   const sp = await readSP(searchParams);
   const [report, names] = await Promise.all([buildInflowReport(user, sp), nameMaps()]);
   const f = report.filters;
-  const dealerId = f.dealer ?? user.dealerId ?? "";
-  const branchId = user.role === "BRANCH" ? (user.branchId ?? "") : (f.branch ?? "");
+  const scope = await resolveViewScope(user, f);
+  const dealerId = scope.dealerId ?? "";
+  const branchId = scope.branchId ?? "";
   const back = `/service-inflow${queryString({ dealer: f.dealer, branch: f.branch, model: f.model, from: f.from, to: f.to, m: f.metric, d: f.date, t: f.type, tab: f.tab })}`;
   return (
     <div className="print-page">

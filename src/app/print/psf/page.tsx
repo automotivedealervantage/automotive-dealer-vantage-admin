@@ -7,7 +7,7 @@ import { monthLabel } from "@/lib/wpr";
 import { requireModule } from "@/server/auth/dal";
 import { readSP } from "@/server/common";
 import { listPsf } from "@/server/modules/psf";
-import { nameMaps } from "@/server/scope";
+import { nameMaps, resolveViewScope } from "@/server/scope";
 
 export const metadata: Metadata = { title: "PSF / NPS (PDF)" };
 
@@ -15,9 +15,9 @@ export const metadata: Metadata = { title: "PSF / NPS (PDF)" };
 export default async function PsfPrint({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const user = await requireModule("psf");
   const sp = await readSP(searchParams);
-  const [list, names] = await Promise.all([listPsf(user, sp), nameMaps()]);
-  const dealerId = sp.dealer ?? user.dealerId ?? "";
-  const branchId = user.role === "BRANCH" ? (user.branchId ?? "") : (sp.branch ?? "");
+  const [list, names, scope] = await Promise.all([listPsf(user, sp), nameMaps(), resolveViewScope(user, sp)]);
+  const dealerId = scope.dealerId ?? "";
+  const branchId = scope.branchId ?? "";
   const s = list.summary;
   const period = list.month ? monthLabel(list.month, true) : sp.from || sp.to ? `${formatDate(sp.from) || "…"} to ${formatDate(sp.to) || "…"}` : "All months";
   return (

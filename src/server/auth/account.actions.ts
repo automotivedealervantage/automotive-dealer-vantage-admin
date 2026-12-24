@@ -3,8 +3,10 @@
 import type { ActionState } from "@/lib/action-state";
 import { audit } from "@/server/audit";
 import { fail, guarded } from "@/server/common";
-import { findAccount, passwordHashFor, setPasswordFor } from "./accounts";
+import { findAccount, passwordHashFor, passwordMark, sessionUserFor, setPasswordFor } from "./accounts";
+import { clearGuard, takeAttempt } from "./guard";
 import type { SessionUser } from "@/lib/permissions";
+import type { Department } from "@/lib/types";
 import { getStore } from "@/server/store";
 import { AccessError, getSessionUser } from "./dal";
 import { hashPassword, passwordProblem, verifyPassword } from "./password";
@@ -24,16 +26,25 @@ export async function changePasswordAction(_prev: ActionState, formData: FormDat
     if (next !== confirm) return fail({ confirmPassword: "Passwords do not match." });
     if (next === current) return fail({ newPassword: "The new password must be different." });
 
-    if (user.department === "EMPLOYEE_MANAGER") return changeManagerPassword(user, current, next);
+    // someone at an unlocked computer must not be able to guess the password
+    const guard = `PW:${user.uid}`;
+    if (!(await takeAttempt(guard))) return fail({ currentPassword: "Too many incorrect attempts. Try again after 15 minutes." });
+
+    if (user.department === "EMPLOYEE_MANAGER") return changeManagerPassword(user, current, next, guard);
 
     const account = await findAccount(user.role, user.username);
     if (!account) throw new AccessError("Account not found.");
-    const ok = await verifyPassword(current, passwordHashFor(account, user.department));
+    // the department logged in with (a Service-only branch's Sales login works as Service)
+    const department = (user.uid.split(":")[2] ?? null) as Department | null;
+    const ok = await verifyPassword(current, passwordHashFor(account, department));
     if (!ok) return fail({ currentPassword: "Current password is incorrect." });
 
-    await setPasswordFor(account, user.department, await hashPassword(next));
-    await audit(user, "password", "account", user.uid, `Password changed${user.department ? ` (${user.department})` : ""}`);
-    return { ok: true, message: "Password changed. Use the new password next time you log in." };
+    const hash = await hashPassword(next);
+    await setPasswordFor(account, department, hash);
+    await clearGuard(guard);
+    await createSession({ ...sessionUserFor(account, department), pw: passwordMark(hash) }); // this device stays logged in
+    await audit(user, "password", "account", user.uid, `Password changed${department ? ` (${department})` : ""}`);
+    return { ok: true, message: "Password changed. Every other device using this login is logged out." };
   });
 }
 
@@ -41,12 +52,13 @@ export async function changePasswordAction(_prev: ActionState, formData: FormDat
  * EMPLOYEE MANAGER: the manager's own employee password (the same one used for
  * the employee app). Other sessions of this employee end; this one is renewed.
  */
-async function changeManagerPassword(user: SessionUser, current: string, next: string): Promise<ActionState> {
+async function changeManagerPassword(user: SessionUser, current: string, next: string, guard: string): Promise<ActionState> {
   const store = getStore();
   const employee = user.managerEmployeeId ? await store.get("employees", user.managerEmployeeId) : null;
   const login = employee ? await store.get("employeeLogins", employee.employeeCode) : null;
   if (!employee || !login || login.employeeId !== employee.id) throw new AccessError("Account not found.");
   if (!(await verifyPassword(current, login.passwordHash))) return fail({ currentPassword: "Current password is incorrect." });
+  await clearGuard(guard);
   const sv = (login.sessionVersion ?? 0) + 1;
   await store.update("employeeLogins", login.id, {
     passwordHash: await hashPassword(next),

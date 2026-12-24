@@ -1,4 +1,5 @@
 import "server-only";
+import { createHash } from "node:crypto";
 import { roleAllowedHere } from "@/lib/app";
 import type { SessionUser } from "@/lib/permissions";
 import type { Branch, Dealer, Department, LoginCredential, SuperAdminUser } from "@/lib/types";
@@ -72,11 +73,16 @@ function departmentKey(department: Department | null): "sales" | "service" | "ad
   return null;
 }
 
-export function passwordHashFor(account: Account, department: Department | null): string | null {
-  if (account.kind === "SUPER_ADMIN") return account.credential.passwordHash ?? null;
+export function credentialHash(credential: LoginCredential, department: Department | null): string | null {
+  if (credential.role === "SUPER_ADMIN") return credential.passwordHash ?? null;
   const key = departmentKey(department);
-  return key ? account.credential.passwords?.[key] ?? null : null;
+  return key ? credential.passwords?.[key] ?? null : null;
 }
+
+export const passwordHashFor = (account: Account, department: Department | null) => credentialHash(account.credential, department);
+
+/** Goes into the session: when the password changes, every session made with the old one ends. */
+export const passwordMark = (hash: string | null) => createHash("sha256").update(hash ?? "").digest("hex").slice(0, 16);
 
 /** Stores a new password hash for the account (and department) in its credential document. */
 export async function setPasswordFor(account: Account, department: Department | null, hash: string): Promise<void> {
@@ -96,6 +102,7 @@ export function mobileFor(account: Account): string {
 }
 
 export function sessionUserFor(account: Account, department: Department | null): SessionUser {
+  const pw = passwordMark(passwordHashFor(account, department));
   if (account.kind === "SUPER_ADMIN") {
     return {
       uid: account.admin.id,
@@ -107,6 +114,7 @@ export function sessionUserFor(account: Account, department: Department | null):
       displayName: "Super Admin",
       dealerName: null,
       branchName: null,
+      pw,
     };
   }
   if (account.kind === "DEALER") {
@@ -120,6 +128,7 @@ export function sessionUserFor(account: Account, department: Department | null):
       displayName: account.dealer.name,
       dealerName: account.dealer.name,
       branchName: null,
+      pw,
     };
   }
   return {
@@ -132,5 +141,6 @@ export function sessionUserFor(account: Account, department: Department | null):
     displayName: account.branch.name,
     dealerName: account.dealer.name,
     branchName: account.branch.name,
+    pw,
   };
 }

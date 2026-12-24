@@ -62,6 +62,8 @@ export interface SessionUser {
   managerEmployeeId?: string;
   /** EMPLOYEE MANAGER logins: employee login version when the session was issued (password change ends it) */
   sv?: number;
+  /** Other logins: mark of the password the session was made with (only in the cookie; a password change ends the session) */
+  pw?: string;
   /** EMPLOYEE MANAGER logins: still on the temporary password (read fresh, never from the cookie) */
   mustChange?: boolean;
 }
@@ -145,7 +147,8 @@ export function canAccess(user: SessionUser | null, module: ModuleKey): boolean 
   if (module === "adminSetup" || module === "auditLog") return false;
   if (user.department === "EMPLOYEE_MANAGER") {
     // a manager session is always one branch, with the permissions given to that manager
-    if (user.role !== "BRANCH" || !user.managerEmployeeId) return false;
+    // and nothing opens (exports and files too) until the temporary password is changed
+    if (user.role !== "BRANCH" || !user.managerEmployeeId || user.mustChange) return false;
     if (module === "payroll") return !!user.grants?.salary;
     return MANAGER_MODULES.includes(module);
   }
