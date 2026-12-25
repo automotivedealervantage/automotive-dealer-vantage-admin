@@ -4,7 +4,7 @@ import { Card, Details, Notice, PageHeader } from "@/components/ui";
 import { valuesFrom } from "@/lib/forms";
 import { requireModule } from "@/server/auth/dal";
 import { customerTypeOptions } from "@/server/common";
-import { rtoSections } from "@/server/modules/vehicles";
+import { rtoSections, serviceBranchChoice } from "@/server/modules/vehicles";
 import { rtoUpdateAction } from "@/server/modules/vehicles.actions";
 import { ensureVisible, nameMaps } from "@/server/scope";
 import { getStore } from "@/server/store";
@@ -15,7 +15,7 @@ export default async function RtoPage({ params }: { params: Promise<{ id: string
   const user = await requireModule("vehicles");
   const { id } = await params;
   const v = ensureVisible(user, await getStore().get("vehicles", id));
-  const [customerTypes, names] = await Promise.all([customerTypeOptions(user), nameMaps()]);
+  const [customerTypes, names, serviceBranch] = await Promise.all([customerTypeOptions(user), nameMaps(), serviceBranchChoice(v)]);
   const blocked = v.status === "OTHER DEALER SOLD";
   return (
     <>
@@ -38,12 +38,12 @@ export default async function RtoPage({ params }: { params: Promise<{ id: string
         ) : (
           <Card title="Customer & registration">
             <Notice kind="info">
-              Saving marks the vehicle <b>SOLD</b> and adds it once to <b>Service Tracker</b> with sale date = registration date and services 1-6 (1-3 free, 4-6 paid).
+              Saving marks the vehicle <b>SOLD</b> and adds it once to the <b>Service Tracker</b> of the selected service branch with sale date = registration date and services 1-6 (1-3 free, 4-6 paid).
             </Notice>
             <EntityForm
               sections={rtoSections}
-              defaults={{ ...valuesFrom(rtoSections, v), salesBranchName: v.salesBranchName || names.branch.get(v.branchId) || "", branchId: v.branchId }}
-              dynamicOptions={{ customerType: customerTypes }}
+              defaults={{ ...valuesFrom(rtoSections, v), salesBranchName: v.salesBranchName || names.branch.get(v.branchId) || "", serviceBranchId: serviceBranch.value, branchId: v.branchId }}
+              dynamicOptions={{ customerType: customerTypes, serviceBranchId: serviceBranch.options }}
               action={rtoUpdateAction.bind(null, v.id)}
               submitLabel={v.status === "SOLD" ? "Save RTO details" : "Save & mark SOLD"}
               cancelHref={`/vehicles/${v.id}`}

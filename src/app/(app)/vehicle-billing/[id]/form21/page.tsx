@@ -18,7 +18,8 @@ export default async function Form21Page({ params }: { params: Promise<{ id: str
   const { id } = await params;
   const s = ensureVisible(user, await getStore().get("vehicleSales", id));
   const model = modelFor(await billingMasters(s.dealerId, "Model"), s.modelDescription);
-  const missing = FORM21_SPEC_FIELDS.filter(([k]) => !["otherAxle", "tandemAxle", "cylinders", "tyres", "form21Body"].includes(k) && (k !== "cylCapacity" || isCng(model?.fuel)) && !model?.[k]).map(([, l]) => l);
+  const cng = isCng(`${model?.fuel} ${s.modelDescription}`);
+  const missing = FORM21_SPEC_FIELDS.filter(([k]) => !["otherAxle", "tandemAxle", "cylinders", "tyres", "form21Body"].includes(k) && (k !== "cylCapacity" || cng) && !model?.[k]).map(([, l]) => l);
   const f = s.form21;
   return (
     <>
@@ -45,7 +46,7 @@ export default async function Form21Page({ params }: { params: Promise<{ id: str
                   { label: "Chassis no.", value: s.chassisNo },
                   { label: "Engine / motor no.", value: s.engineNo },
                   { label: "Colour", value: s.colour },
-                  ...FORM21_SPEC_FIELDS.filter(([k]) => !["otherAxle", "tandemAxle", "form21Body"].includes(k) && (k !== "cylCapacity" || isCng(model?.fuel))).map(([k, l]) => ({ label: l, value: model?.[k] ?? "" })),
+                  ...FORM21_SPEC_FIELDS.filter(([k]) => !["otherAxle", "tandemAxle", "form21Body"].includes(k) && (k !== "cylCapacity" || cng)).map(([k, l]) => ({ label: l, value: model?.[k] ?? "" })),
                 ]}
               />
             </Card>

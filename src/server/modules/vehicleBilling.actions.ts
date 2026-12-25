@@ -35,7 +35,7 @@ import {
   step2Sections,
   step3Sections,
 } from "./vehicleBilling";
-import { syncServiceTracker } from "./vehicles";
+import { assertServiceBranch, currentServiceBranch, syncServiceTracker } from "./vehicles";
 
 const at = () => new Date().toISOString();
 const PAN_RE = /^[A-Z]{5}\d{4}[A-Z]$/;
@@ -301,6 +301,7 @@ export async function saveStep3Action(saleId: string, _prev: ActionState, formDa
     const profile = await billingProfile(sale.dealerId);
     if (missingProfile(profile).length) throw new RuleError("Fill the seller details in Billing Masters first.");
     const branch = await store.get("branches", sale.branchId);
+    const serviceBranch = await assertServiceBranch(vehicle, v.serviceBranchId);
 
     const gate = await alertGate(user, formData, { dealerId: vehicle.dealerId, refs: [{ frameNo: vehicle.chassisNo }], module: "Vehicle Billing", action: "New Entry" });
     if (gate.block) return { alertGate: gate.block };
@@ -324,7 +325,7 @@ export async function saveStep3Action(saleId: string, _prev: ActionState, formDa
             insuranceDate: v.insuranceDate,
             insuranceExpiryDate: v.insuranceExpiryDate,
             seller: profile,
-            history: [...s.history, { at: at(), by: user.username, changes: [`Step 3 (Tax Invoice) saved: ${money(price)}, ${registrationNo}, ${v.insuranceCompany}; vehicle marked SOLD`] }],
+            history: [...s.history, { at: at(), by: user.username, changes: [`Step 3 (Tax Invoice) saved: ${money(price)}, ${registrationNo}, ${v.insuranceCompany}; vehicle marked SOLD, service branch ${serviceBranch.name}`] }],
           });
           const updated = await tx.update("vehicles", vehicle.id, {
             status: "SOLD",
@@ -334,6 +335,7 @@ export async function saveStep3Action(saleId: string, _prev: ActionState, formDa
             registrationDate: v.registrationDate,
             registrationNo,
             salesBranchName: fresh.salesBranchName || branch?.name || "",
+            serviceBranchId: serviceBranch.id,
             insuranceCompany: v.insuranceCompany,
             insurancePolicyNo: v.insurancePolicyNo,
             insuranceExpiryDate: v.insuranceExpiryDate,
@@ -344,7 +346,7 @@ export async function saveStep3Action(saleId: string, _prev: ActionState, formDa
             "update",
             "vehicle billing",
             saleId,
-            `Tax invoice ${s.invoiceNo} for ${s.chassisNo}: ${s.customerName}, ${money(price)}, ${registrationNo} reg. ${v.registrationDate}; vehicle SOLD, Service Tracker ${link}`,
+            `Tax invoice ${s.invoiceNo} for ${s.chassisNo}: ${s.customerName}, ${money(price)}, ${registrationNo} reg. ${v.registrationDate}; vehicle SOLD, Service Tracker of ${serviceBranch.name} ${link}`,
             { dealerId: s.dealerId, branchId: s.branchId },
             tx,
           );
@@ -395,6 +397,8 @@ export async function modifyInvoicedSaleAction(saleId: string, _prev: ActionStat
     if (v.insuranceCompany !== sale.insuranceCompany && !activeName(masters, "Insurance", v.insuranceCompany)) errors.insuranceCompany = "Choose an insurance company from the Insurance master.";
     if (Object.keys(errors).length) return fail(errors);
     if (v.customerType !== sale.customerType) await assertCustomerType(sale.branchId, v.customerType);
+    const serviceBranch = await assertServiceBranch(vehicle, v.serviceBranchId);
+    const oldServiceBranch = (await store.get("branches", currentServiceBranch(vehicle)))?.name ?? "";
 
     const gate = await alertGate(user, formData, { dealerId: vehicle.dealerId, refs: [{ frameNo: vehicle.chassisNo }], module: "Vehicle Billing", action: "Edit" });
     if (gate.block) return { alertGate: gate.block };
@@ -438,6 +442,8 @@ export async function modifyInvoicedSaleAction(saleId: string, _prev: ActionStat
           amount("Finance price", s.finance.price, Number(v.financePrice));
           amount("Invoice price", s.invoice.price, Number(v.price));
           amount("Received", s.invoice.received, received);
+          const moved = currentServiceBranch(fresh) !== serviceBranch.id;
+          if (moved) changes.push(`Service branch: ${oldServiceBranch} → ${serviceBranch.name}`);
           if (!changes.length) throw new RuleError("Nothing was changed.");
           const sameState = stateCode(v.state) === stateCode(s.seller.state);
           await tx.update("vehicleSales", saleId, {
@@ -449,6 +455,7 @@ export async function modifyInvoicedSaleAction(saleId: string, _prev: ActionStat
             history: [...s.history, { at: at(), by: user.username, changes: [`Bill modified (${v.reason})`, ...changes] }],
           });
           const patch = {
+            ...(moved ? { serviceBranchId: serviceBranch.id } : {}),
             ...(changed("customerName") ? { customerName: text.customerName } : {}),
             ...(changed("mobile") ? { mobileNo: text.mobile } : {}),
             ...(changed("customerType") ? { customerType: text.customerType } : {}),

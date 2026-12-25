@@ -79,7 +79,7 @@ export default async function Form21Print({ params }: { params: Promise<{ id: st
             {row("Colour or colours of the body", s.colour)}
             {row("Gross vehicle weight", x.grossWeight)}
             {row("Type of body", x.form21Body)}
-            {isCng(x.fuel) && (
+            {isCng(`${x.fuel} ${s.modelDescription}`) && (
               <>
                 {row("CYL capacity", x.cylCapacity)}
                 {row("CNG Kit No.", f.cngKitNo)}

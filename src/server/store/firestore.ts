@@ -69,6 +69,7 @@ function refsOf(collection: CollectionName, ids: string[]): DocumentReference[] 
  *  - branchId given             -> that branch's collection
  *  - dealerId + branchId ""     -> the dealer-level collection only
  *  - dealerId only              -> dealer level + every branch of the dealer
+ *  - sourceVehicleId            -> every branch of that vehicle's dealer (its Service Tracker may be at another branch)
  *  - a parent id (vehicleId...) -> the folder of that parent
  *  - nothing                    -> collection group (all dealers; Super Admin views)
  * Remaining equality filters run in Firestore for direct collections and in
@@ -85,7 +86,8 @@ async function plan(
 
   if (ROOT_COLLECTIONS.has(collection)) return { queries: [withEquality(col(collection), w)], memoryFilter: {} };
 
-  const dealerId = typeof w.dealerId === "string" ? w.dealerId : undefined;
+  const source = typeof w.sourceVehicleId === "string" && w.sourceVehicleId ? ownerOfId("vehicles", w.sourceVehicleId) : null;
+  const dealerId = typeof w.dealerId === "string" ? w.dealerId : source?.dealerId || undefined;
   const branchId = typeof w.branchId === "string" ? w.branchId : undefined;
 
   if (collection === "branches") {

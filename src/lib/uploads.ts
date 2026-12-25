@@ -96,7 +96,7 @@ export const UPLOADS: Record<UploadKey, UploadSpec> = {
   rto: {
     key: "rto",
     title: "RTO bulk update",
-    description: "Marks existing STOCK vehicles as SOLD (found by chassis number) and adds them to Service Tracker with services 1-6. Vehicles already sold or sold to another dealer are skipped.",
+    description: "Marks existing STOCK vehicles as SOLD (found by chassis number) and adds them to the Service Tracker of their Service Branch with services 1-6. Vehicles already sold or sold to another dealer are skipped.",
     module: "vehicles",
     scope: "dealer",
     allOrNothing: false,
@@ -108,6 +108,7 @@ export const UPLOADS: Record<UploadKey, UploadSpec> = {
       { key: "customerName", label: "Customer Name", required: true },
       { key: "mobileNo", label: "Mobile Number", aliases: ["Customer Mobile Number", "Mobile", "Mobile No"], required: true, format: "10 digits" },
       { key: "salesBranchName", label: "Sales Branch", aliases: ["Sales Branch Name"], required: true },
+      { key: "serviceBranch", label: "Service Branch", aliases: ["Service Branch Name", "Service Branch Code"], format: "Branch name or code; blank = the vehicle's own branch" },
       { key: "registrationDate", label: "Registration Date", aliases: ["Vehicle Registration Date"], required: true, format: DATE },
       { key: "registrationNo", label: "Registration No", aliases: ["Registration Number", "Vehicle No", "Vehicle Number", "Reg No"], format: "e.g. MH12AB1234" },
       { key: "customerType", label: "Customer Type", required: true, format: "Must exist in Customer Types for the vehicle's branch" },

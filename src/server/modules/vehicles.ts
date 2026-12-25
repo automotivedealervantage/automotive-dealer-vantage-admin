@@ -1,12 +1,12 @@
 import "server-only";
-import type { FormSection } from "@/lib/forms";
+import type { FieldDef, FormSection } from "@/lib/forms";
 import type { SessionUser } from "@/lib/permissions";
 import { insuranceStatus, INSURANCE_STATUSES, serviceDueDates, serviceType } from "@/lib/rules";
 import type { Column, Row, Stat } from "@/lib/table";
-import type { Vehicle } from "@/lib/types";
-import { dateFilter, loadScoped, matches, type SP } from "@/server/common";
+import type { Branch, Vehicle } from "@/lib/types";
+import { dateFilter, loadScoped, matches, RuleError, type SP } from "@/server/common";
 import { nameMaps } from "@/server/scope";
-import type { DataStore } from "@/server/store";
+import { getStore, type DataStore } from "@/server/store";
 
 export const VEHICLE_STATUSES = ["STOCK", "SOLD", "OTHER DEALER SOLD"] as const;
 
@@ -57,6 +57,9 @@ export const pdiSections: FormSection[] = [
   },
 ];
 
+/** Whose Service Tracker gets the vehicle; asked in the RTO update and in Vehicle Billing. */
+export const serviceBranchField: FieldDef = { name: "serviceBranchId", label: "Service branch", type: "select", dynamic: true, required: true, hint: "The vehicle goes to this branch's Service Tracker." };
+
 export const rtoSections: FormSection[] = [
   {
     title: "Retail sale & RTO",
@@ -67,6 +70,7 @@ export const rtoSections: FormSection[] = [
       { name: "registrationNo", label: "Registration no.", required: true, uppercase: true, maxLength: 15, placeholder: "MH12AB1234", hint: "Vehicle number from the RTO." },
       { name: "registrationDate", label: "Registration (sale) date", type: "date", required: true, notFuture: true, hint: "Service Tracker due dates are calculated from this date." },
       { name: "salesBranchName", label: "Sales branch", maxLength: 120 },
+      serviceBranchField,
     ],
   },
   {
@@ -291,14 +295,39 @@ export { INSURANCE_STATUSES };
 // RTO -> Service Tracker link (client rule)
 // ---------------------------------------------------------------------------
 
+/** Branches of the dealer with a workshop; `keepId` (the current choice) stays even when it was switched off later. */
+export async function serviceBranches(dealerId: string, keepId = ""): Promise<Branch[]> {
+  const list = await getStore().list("branches", { dealerId });
+  return list.filter((b) => b.id === keepId || (b.active && b.serviceEnabled !== false)).sort((a, b) => a.name.localeCompare(b.name));
+}
+
+/** The branch whose Service Tracker has a SOLD vehicle; "" while it is not sold. */
+export const currentServiceBranch = (v: Vehicle) => (v.status === "SOLD" ? v.serviceBranchId || v.branchId : "");
+
+/** Options and first value of the Service branch field. */
+export async function serviceBranchChoice(v: Vehicle) {
+  const branches = await serviceBranches(v.dealerId, currentServiceBranch(v));
+  const first = currentServiceBranch(v) || v.branchId;
+  return { options: branches.map((b) => ({ value: b.id, label: b.name })), value: branches.some((b) => b.id === first) ? first : "" };
+}
+
+/** The chosen service branch, or an error when it is not one of the vehicle's dealer. */
+export async function assertServiceBranch(v: Vehicle, branchId: string): Promise<Branch> {
+  const branch = (await serviceBranches(v.dealerId, currentServiceBranch(v))).find((b) => b.id === branchId);
+  if (!branch) throw new RuleError("Choose a service branch from the list.");
+  return branch;
+}
+
 /**
- * After a successful RTO update the vehicle appears in Service Tracker
+ * After a successful RTO update the vehicle appears in the Service Tracker of its service branch
  * exactly once, with sale date = registration date and services 1-6.
  * On a later RTO edit, customer details are synced and due dates of
- * services not yet completed are recalculated from the new date.
+ * services not yet completed are recalculated from the new date. Another service
+ * branch moves the tracker, only while no service work is recorded on it.
  */
 export async function syncServiceTracker(tx: DataStore, v: Vehicle): Promise<"created" | "updated"> {
   const existing = (await tx.list("serviceVehicles", { sourceVehicleId: v.id }))[0];
+  const branchId = v.serviceBranchId || existing?.branchId || v.branchId;
   const data = {
     tvsmBillingDate: v.billingDate,
     tvsmInvoiceNo: v.tvsmInvoiceNo,
@@ -313,7 +342,15 @@ export async function syncServiceTracker(tx: DataStore, v: Vehicle): Promise<"cr
     purchaseDealerName: v.purchaseDealerName,
     registrationNo: v.registrationNo ?? "",
   };
-  if (existing) {
+  if (existing && existing.branchId !== branchId) {
+    // records are stored under their branch, so the untouched tracker is made again there
+    const [entries, calls] = [await tx.list("serviceEntries", { vehicleId: existing.id }), await tx.list("serviceCalls", { vehicleId: existing.id })];
+    if (calls.length || entries.some((e) => e.completedDate || e.appointmentDate || e.remarks)) {
+      throw new RuleError("Calls, appointments or services are already recorded for this vehicle in Service Tracker, so its service branch cannot be changed.");
+    }
+    for (const e of entries) await tx.remove("serviceEntries", e.id);
+    await tx.remove("serviceVehicles", existing.id);
+  } else if (existing) {
     await tx.update("serviceVehicles", existing.id, data);
     if (existing.saleDate !== v.registrationDate) {
       const entries = await tx.list("serviceEntries", { vehicleId: existing.id });
@@ -323,11 +360,11 @@ export async function syncServiceTracker(tx: DataStore, v: Vehicle): Promise<"cr
     }
     return "updated";
   }
-  const sv = await tx.create("serviceVehicles", { dealerId: v.dealerId, branchId: v.branchId, ...data, assignedCre: "", sourceVehicleId: v.id });
+  const sv = await tx.create("serviceVehicles", { dealerId: v.dealerId, branchId, ...data, assignedCre: "", sourceVehicleId: v.id });
   for (let n = 1; n <= 6; n++) {
     await tx.create("serviceEntries", {
       dealerId: v.dealerId,
-      branchId: v.branchId,
+      branchId,
       vehicleId: sv.id,
       serviceNo: n,
       ...serviceDueDates(v.registrationDate, n),
@@ -342,5 +379,5 @@ export async function syncServiceTracker(tx: DataStore, v: Vehicle): Promise<"cr
       remarks: "",
     });
   }
-  return "created";
+  return existing ? "updated" : "created";
 }

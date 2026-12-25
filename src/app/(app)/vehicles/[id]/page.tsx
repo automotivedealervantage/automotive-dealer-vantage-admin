@@ -13,7 +13,7 @@ import { pdiCheckAction } from "@/server/modules/vehicleChecks.actions";
 import { updateVehicleAction } from "@/server/modules/vehicles.actions";
 import { canAccess } from "@/lib/permissions";
 import { activeSaleOf } from "@/server/modules/vehicleBilling";
-import { ensureVisible, nameMaps } from "@/server/scope";
+import { ensureVisible, nameMaps, userCanSee } from "@/server/scope";
 import { getStore } from "@/server/store";
 
 export const metadata: Metadata = { title: "Vehicle" };
@@ -122,7 +122,7 @@ export default async function VehiclePage({ params, searchParams }: { params: Pr
               <Card
                 title="Retail sale & insurance"
                 actions={
-                  serviceVehicle && canAccess(user, "serviceTracker") ? (
+                  serviceVehicle && userCanSee(user, serviceVehicle) && canAccess(user, "serviceTracker") ? (
                     <Link className="btn btn-secondary btn-sm" href={`/service-tracker/${serviceVehicle.id}`}>
                       Open in Service Tracker
                     </Link>
@@ -141,6 +141,7 @@ export default async function VehiclePage({ params, searchParams }: { params: Pr
                     { label: "Policy no.", value: v.insurancePolicyNo ?? "" },
                     { label: "Insurance expiry", value: v.insuranceExpiryDate, type: "date" },
                     { label: "Insurance status", value: insuranceStatus(v, today), type: "badge" },
+                    { label: "Service branch", value: serviceVehicle ? names.branch.get(serviceVehicle.branchId) : "" },
                     { label: "Service Tracker", value: serviceVehicle ? "Linked (services 1-6 scheduled)" : "Not linked" },
                   ]}
                 />

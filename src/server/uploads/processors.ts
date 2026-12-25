@@ -7,7 +7,7 @@ import { EMPLOYEE_DEPARTMENTS, EMPLOYEE_DESIGNATIONS, type Branch, type Claim, t
 import type { UploadKey, UploadRowResult } from "@/lib/uploads";
 import { auditDocket, deliveredPatch, docketErrors, EMPTY_DOCKET, FIRST_DOCKET, firstDocket } from "@/server/modules/courierDockets";
 import { canSeeSalary, employeeSerial, freeEmployeeCode, reserveEmployeeId, takenEmployeeCodes } from "@/server/modules/employees";
-import { STOCK_LOCATIONS, syncServiceTracker } from "@/server/modules/vehicles";
+import { serviceBranches, STOCK_LOCATIONS, syncServiceTracker } from "@/server/modules/vehicles";
 import { getStore, type DataStore } from "@/server/store";
 import { amount, code, date, mobile, required, RowError, text, type Cell, type SheetRow } from "./excel";
 
@@ -144,7 +144,7 @@ const pdi: Processor = async (rows, { dealer, branch }) => {
 
 const rto: Processor = async (rows, { user, dealer }) => {
   const store = getStore();
-  const [vehicles, customerTypes] = await Promise.all([store.list("vehicles", { dealerId: dealer.id }), store.list("customerTypes", { dealerId: dealer.id })]);
+  const [vehicles, customerTypes, workshops] = await Promise.all([store.list("vehicles", { dealerId: dealer.id }), store.list("customerTypes", { dealerId: dealer.id }), serviceBranches(dealer.id)]);
   const visible = user.role === "BRANCH" ? vehicles.filter((v) => v.branchId === user.branchId) : vehicles;
   const byChassis = new Map<string, Vehicle>(visible.map((v) => [normalizeFrame(v.chassisNo), v]));
   const regTaken = new Set(vehicles.map((v) => v.registrationNo ?? "").filter(Boolean));
@@ -160,6 +160,10 @@ const rto: Processor = async (rows, { user, dealer }) => {
       const customerName = required(text(r.get("customerName"), 120), "Customer Name");
       const mobileNo = mobile(r.get("mobileNo"), "Mobile Number", { required: true });
       const salesBranchName = required(text(r.get("salesBranchName"), 120), "Sales Branch");
+      const serviceBranchRaw = text(r.get("serviceBranch"), 120);
+      const serviceBranch = workshops.filter((b) => [b.name, b.code].some((x) => x.trim().toLowerCase() === serviceBranchRaw.toLowerCase()));
+      if (serviceBranchRaw && !serviceBranch.length) throw new RowError(`Service Branch "${serviceBranchRaw}" is not an active service branch of this dealer.`);
+      if (serviceBranch.length > 1) throw new RowError(`More than one branch is named "${serviceBranchRaw}"; enter the branch code.`);
       const registrationDate = date(r.get("registrationDate"), "Registration Date", { required: true, notFuture: true });
       const customerTypeRaw = text(r.get("customerType"), 60);
       const insuranceCompany = text(r.get("insuranceCompany"), 120);
@@ -198,6 +202,7 @@ const rto: Processor = async (rows, { user, dealer }) => {
           registrationDate,
           registrationNo,
           salesBranchName,
+          ...(serviceBranch[0] ? { serviceBranchId: serviceBranch[0].id } : {}),
           insuranceCompany,
           insurancePolicyNo,
           insuranceExpiryDate,
@@ -206,7 +211,7 @@ const rto: Processor = async (rows, { user, dealer }) => {
       });
       vehicle.status = "SOLD";
       if (registrationNo) regTaken.add(registrationNo);
-      results.push(ok(r.row, chassisNo, "Updated", "RTO saved: vehicle SOLD and added to Service Tracker."));
+      results.push(ok(r.row, chassisNo, "Updated", `RTO saved: vehicle SOLD and added to Service Tracker${serviceBranch[0] ? ` of ${serviceBranch[0].name}` : ""}.`));
     } catch (err) {
       results.push(ok(r.row, chassisNo, "Failed", failMessage(err)));
     }

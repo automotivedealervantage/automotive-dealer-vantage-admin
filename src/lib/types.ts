@@ -160,6 +160,8 @@ export interface Vehicle extends ScopedRecord {
   /** vehicle registration number from the RTO (e.g. MH12AB1234) */
   registrationNo?: string;
   salesBranchName: string;
+  /** branch whose Service Tracker has the vehicle (absent = the vehicle's own branch) */
+  serviceBranchId?: string;
   customerType: string;
   insuranceCompany: string;
   insurancePolicyNo?: string;

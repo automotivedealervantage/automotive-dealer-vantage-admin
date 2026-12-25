@@ -6,6 +6,7 @@ import { FORM21_SPEC_FIELDS, type BillingMaster, type BillingMasterKind, type Fo
 import { BILLING_STEPS, BODY_TYPES, EMPTY_PROFILE, EXCEL_MODELS, GST_RATES, GST_STATES, isCng, standardForm21 } from "@/lib/vehicleBilling";
 import { dateFilter, loadScoped, matches, RuleError, type SP } from "@/server/common";
 import { nameMaps } from "@/server/scope";
+import { serviceBranchField } from "./vehicles";
 import { getStore, type DataStore } from "@/server/store";
 
 /*
@@ -198,6 +199,7 @@ export const step3Sections: FormSection[] = [
     fields: [
       { name: "registrationNo", label: "Registration no.", required: true, uppercase: true, maxLength: 15, placeholder: "DL1LAB1234" },
       { name: "registrationDate", label: "Registration date", type: "date", required: true, notFuture: true, hint: "Service Tracker due dates are calculated from this date." },
+      serviceBranchField,
     ],
   },
   {
@@ -245,10 +247,10 @@ export const form21Sections = (model?: BillingMaster, savedBody = ""): FormSecti
       { name: "form21Body", label: "Type of body", type: "select", options: [...new Set([...BODY_TYPES, model?.form21Body ?? "", savedBody])].filter(Boolean) },
       { name: "otherAxle", label: "Any other axle", uppercase: true, maxLength: 80 },
       { name: "tandemAxle", label: "Tandem axle", uppercase: true, maxLength: 80 },
-      ...(isCng(model?.fuel)
+      ...(isCng(`${model?.fuel} ${model?.name}`)
         ? [
             { name: "cngKitNo", label: "CNG Kit No.", uppercase: true, maxLength: 60 },
-            { name: "cngCylinderNo", label: "CNG CYL No.", uppercase: true, maxLength: 60 },
+            { name: "cngCylinderNo", label: "CNG CYL No. (cylinder)", uppercase: true, maxLength: 60 },
           ]
         : []),
     ],

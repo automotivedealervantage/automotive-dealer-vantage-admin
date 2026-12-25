@@ -38,7 +38,7 @@ export const ROOT_COLLECTIONS: ReadonlySet<CollectionName> = new Set<CollectionN
 ]);
 
 /** Fields that hold the id of a parent record in the same dealer/branch (used to find the right folder). */
-export const PARENT_ID_FIELDS = ["vehicleId", "sourceVehicleId", "ticketId"] as const;
+export const PARENT_ID_FIELDS = ["vehicleId", "ticketId"] as const;
 
 const KEY_RE = /^[A-Za-z0-9]{8,40}$/;
 const ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";

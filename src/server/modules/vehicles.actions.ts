@@ -13,7 +13,7 @@ import { assertCustomerType, deleteRecords, fail, getOwned, guarded, parseForm, 
 import { getStore } from "@/server/store";
 import { activeSaleOf } from "./vehicleBilling";
 import { otherDealerVehiclePopup } from "./vehicleChecks";
-import { insuranceSections, pdiSections, rtoSections, syncServiceTracker, transferSections } from "./vehicles";
+import { assertServiceBranch, insuranceSections, pdiSections, rtoSections, syncServiceTracker, transferSections } from "./vehicles";
 
 async function duplicateCheck(dealerId: string, v: FormValues, exceptId?: string): Promise<Record<string, string>> {
   const list = await getStore().list("vehicles", { dealerId });
@@ -139,6 +139,7 @@ export async function rtoUpdateAction(id: string, _prev: ActionState, formData: 
     if (!v.insuranceCompany && (v.insuranceExpiryDate || v.insurancePolicyNo)) errors.insuranceCompany = "Enter the insurance company.";
     if (Object.keys(errors).length) return fail(errors);
     await assertCustomerType(vehicle.branchId, v.customerType);
+    const serviceBranch = await assertServiceBranch(vehicle, v.serviceBranchId);
 
     const gate = await alertGate(user, formData, { dealerId: vehicle.dealerId, refs: [{ frameNo: vehicle.chassisNo }], module: "RTO update", action: vehicle.status === "SOLD" ? "Edit" : "New Entry" });
     if (gate.block) return { alertGate: gate.block };
@@ -152,6 +153,7 @@ export async function rtoUpdateAction(id: string, _prev: ActionState, formData: 
         registrationDate: v.registrationDate,
         registrationNo,
         salesBranchName: v.salesBranchName,
+        serviceBranchId: serviceBranch.id,
         insuranceCompany: v.insuranceCompany,
         insurancePolicyNo: v.insurancePolicyNo,
         insuranceExpiryDate: v.insuranceExpiryDate,
@@ -162,7 +164,7 @@ export async function rtoUpdateAction(id: string, _prev: ActionState, formData: 
         "update",
         "vehicle RTO",
         id,
-        `RTO ${vehicle.status === "SOLD" ? "updated" : "entered"} for ${vehicle.chassisNo}: ${v.customerName}, ${registrationNo} reg. ${v.registrationDate}; Service Tracker ${link}`,
+        `RTO ${vehicle.status === "SOLD" ? "updated" : "entered"} for ${vehicle.chassisNo}: ${v.customerName}, ${registrationNo} reg. ${v.registrationDate}; Service Tracker of ${serviceBranch.name} ${link}`,
         { dealerId: vehicle.dealerId, branchId: vehicle.branchId },
         tx,
       );

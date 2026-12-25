@@ -5,6 +5,7 @@ import { Card, Notice, PageHeader } from "@/components/ui";
 import { valuesFrom } from "@/lib/forms";
 import { requireModule } from "@/server/auth/dal";
 import { customerTypeOptions } from "@/server/common";
+import { serviceBranchChoice } from "@/server/modules/vehicles";
 import { billingMasters, modifySections, nameOptions } from "@/server/modules/vehicleBilling";
 import { modifyInvoicedSaleAction } from "@/server/modules/vehicleBilling.actions";
 import { ensureVisible } from "@/server/scope";
@@ -19,7 +20,8 @@ export default async function ModifyBillPage({ params }: { params: Promise<{ id:
   const s = ensureVisible(user, await getStore().get("vehicleSales", id));
   const back = `/vehicle-billing/${s.id}`;
   if (s.status !== "Invoiced" || !s.invoice || !s.finance) redirect(back);
-  const [masters, customerTypes] = await Promise.all([billingMasters(s.dealerId), customerTypeOptions(user)]);
+  const vehicle = ensureVisible(user, await getStore().get("vehicles", s.vehicleId));
+  const [masters, customerTypes, serviceBranch] = await Promise.all([billingMasters(s.dealerId), customerTypeOptions(user), serviceBranchChoice(vehicle)]);
   const names = (kind: "Financier" | "Insurance", current?: string) => nameOptions(masters.filter((m) => m.kind === kind), current);
   return (
     <>
@@ -34,10 +36,11 @@ export default async function ModifyBillPage({ params }: { params: Promise<{ id:
             financePrice: String(s.finance.price),
             price: String(s.invoice.price),
             received: String(s.invoice.received),
+            serviceBranchId: serviceBranch.value,
             reason: "",
             branchId: s.branchId,
           }}
-          dynamicOptions={{ customerType: customerTypes, financierName: names("Financier", s.financierName), insuranceCompany: names("Insurance", s.insuranceCompany) }}
+          dynamicOptions={{ customerType: customerTypes, financierName: names("Financier", s.financierName), insuranceCompany: names("Insurance", s.insuranceCompany), serviceBranchId: serviceBranch.options }}
           action={modifyInvoicedSaleAction.bind(null, s.id)}
           submitLabel="Save changes"
           cancelHref={back}
