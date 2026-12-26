@@ -5,6 +5,7 @@ import { FilterBar, queryString } from "@/components/FilterBar";
 import { ButtonLink, Card, Notice, PageHeader, Stats } from "@/components/ui";
 import { monthName, weekdayNames, weeklyOffRuleOn } from "@/lib/attendance";
 import { todayIST } from "@/lib/dates";
+import { canAccess } from "@/lib/permissions";
 import { requireModule } from "@/server/auth/dal";
 import { formScope, readSP } from "@/server/common";
 import { payrollColumns, payrollHistory, payrollView } from "@/server/modules/payroll";
@@ -33,9 +34,11 @@ export default async function PayrollPage({ searchParams }: { searchParams: Prom
         actions={
           branch ? (
             <>
-            <ButtonLink href={`/payroll/entries${queryString({ dealer: branch.dealerId, branch: branch.id, month })}`} icon="rupee">
-              Advance &amp; Incentive
-            </ButtonLink>
+            {canAccess(user, "payrollEntries") && (
+              <ButtonLink href={`/payroll/entries${queryString({ dealer: branch.dealerId, branch: branch.id, month })}`} icon="rupee">
+                Advance &amp; Incentive
+              </ButtonLink>
+            )}
             <ButtonLink href={`/api/export/payroll${queryString({ ...sp, branch: branch.id, month })}`} icon="download">
               Export to Excel
             </ButtonLink>

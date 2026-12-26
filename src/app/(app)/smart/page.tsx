@@ -6,6 +6,7 @@ import { daysBetween, isValidDate } from "@/lib/dates";
 import { AGE_BANDS, ageBand, monthsBack } from "@/lib/smart";
 import type { Stat, Tone } from "@/lib/table";
 import { monthLabel } from "@/lib/wpr";
+import { canAccess } from "@/lib/permissions";
 import { requireModule } from "@/server/auth/dal";
 import { formScope, readSP } from "@/server/common";
 import { collectAlerts } from "@/server/modules/alerts";
@@ -67,14 +68,16 @@ export default async function OwnerDashboard({ searchParams }: { searchParams: P
         description="Business health from the records already in the DMS. Click any figure to see the records behind it."
         actions={
           <>
-            {user.role !== "BRANCH" && (
+            {user.role !== "BRANCH" && canAccess(user, "smartCompare") && (
               <ButtonLink href={smartHref("/smart/compare", sp)} icon="swap">
                 Compare branches
               </ButtonLink>
             )}
-            <ButtonLink href={smartHref("/smart/reports", sp)} icon="list">
-              Reports
-            </ButtonLink>
+            {canAccess(user, "smartReports") && (
+              <ButtonLink href={smartHref("/smart/reports", sp)} icon="list">
+                Reports
+              </ButtonLink>
+            )}
           </>
         }
       />
@@ -93,9 +96,11 @@ export default async function OwnerDashboard({ searchParams }: { searchParams: P
           title={`Needs attention (${urgent.length})`}
           description="Critical and High items of Follow-up & Alerts, as of today"
           actions={
-            <Link href="/alerts" className="btn btn-ghost btn-sm">
-              Open all
-            </Link>
+            canAccess(user, "alerts") && (
+              <Link href="/alerts" className="btn btn-ghost btn-sm">
+                Open all
+              </Link>
+            )
           }
         >
           {urgent.length === 0 ? (
@@ -122,9 +127,11 @@ export default async function OwnerDashboard({ searchParams }: { searchParams: P
                 title={a.title}
                 description="Balance as of today, by days since the invoice / claim date"
                 actions={
-                  <Link href={smartHref("/smart/reports", sp, { tab: a.report })} className="btn btn-ghost btn-sm">
-                    Open list
-                  </Link>
+                  canAccess(user, "smartReports") && (
+                    <Link href={smartHref("/smart/reports", sp, { tab: a.report })} className="btn btn-ghost btn-sm">
+                      Open list
+                    </Link>
+                  )
                 }
               >
                 <BarList items={a.items} format="money" />

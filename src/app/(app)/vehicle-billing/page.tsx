@@ -8,7 +8,7 @@ import { listSales, SALE_STAGES, saleColumns } from "@/server/modules/vehicleBil
 export const metadata: Metadata = { title: "Vehicle Billing" };
 
 export default async function VehicleBillingPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
-  const user = await requireModule("vehicles");
+  const user = await requireModule("vehicleBilling");
   const sp = await readSP(searchParams);
   const [{ rows, all }, scope] = await Promise.all([listSales(user, sp), formScope(user)]);
   const n = (stage: string) => String(all.filter((s) => (stage === "Invoiced" ? s.status === "Invoiced" : s.status === "In Progress")).length);

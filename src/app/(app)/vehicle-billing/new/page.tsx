@@ -17,7 +17,7 @@ export const metadata: Metadata = { title: "New vehicle billing" };
 
 /** Choose a STOCK vehicle, then fill step 1 (RTO: customer details and financier). */
 export default async function NewBillingPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
-  const user = await requireModule("vehicles");
+  const user = await requireModule("vehicleBilling");
   const sp = await readSP(searchParams);
   const store = getStore();
   const back = { href: "/vehicle-billing", label: "Vehicle Billing" };

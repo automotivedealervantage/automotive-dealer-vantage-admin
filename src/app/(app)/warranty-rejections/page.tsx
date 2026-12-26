@@ -10,7 +10,7 @@ import { reviewSelectedAction } from "@/server/modules/warrantyRejections.action
 export const metadata: Metadata = { title: "Warranty Rejection" };
 
 export default async function WarrantyRejectionsPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
-  const user = await requireModule("warranty");
+  const user = await requireModule("warrantyRejections");
   const sp = await readSP(searchParams);
   const [{ rows, stats }, scope] = await Promise.all([listOverdue(user, sp), formScope(user)]);
   return (

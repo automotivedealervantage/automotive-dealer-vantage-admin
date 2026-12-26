@@ -54,7 +54,7 @@ export async function dashboardData(user: SessionUser, sp: SP): Promise<Dashboar
     const soldMonth = rows.filter((v) => v.status === "SOLD" && v.registrationDate.startsWith(month)).length;
     const expiring = rows.filter((v) => v.status === "SOLD" && ["Expiring Soon", "Expired"].includes(insuranceStatus(v, today))).length;
     stats.push({ label: "Vehicles in stock", value: count(stock.length), tone: "blue", href: "/vehicles?status=STOCK", sub: `${soldMonth} retail sold this month` });
-    stats.push({ label: "Insurance follow-up", value: count(expiring), tone: "orange", href: "/vehicles/insurance?insurance=Expiring+Soon", sub: "expiring or expired" });
+    if (canAccess(user, "vehicleInsurance")) stats.push({ label: "Insurance follow-up", value: count(expiring), tone: "orange", href: "/vehicles/insurance?insurance=Expiring+Soon", sub: "expiring or expired" });
     data.vehicles = [
       { label: "Stock", value: stock.length, tone: "blue" },
       { label: "Retail sold", value: rows.filter((v) => v.status === "SOLD").length, tone: "green" },
@@ -67,7 +67,7 @@ export async function dashboardData(user: SessionUser, sp: SP): Promise<Dashboar
     const visible = rows.filter((c) => canAccess(user, c.claimType === "Warranty" ? "warranty" : "fsc"));
     const pending = visible.reduce((s, c) => s + claimPending(c.claimValue, c.creditValue, c.rejectionValue), 0);
     const open = visible.filter((c) => claimPending(c.claimValue, c.creditValue, c.rejectionValue) > 0 && c.status !== "Rejected").length;
-    stats.push({ label: "Warranty + FSC pending", value: moneyShort(pending), tone: "orange", href: "/claims/warranty?status=Pending", sub: `${open} open claims` });
+    stats.push({ label: "Warranty + FSC pending", value: moneyShort(pending), tone: "orange", href: `/claims/${canAccess(user, "warranty") ? "warranty" : "fsc"}?status=Pending`, sub: `${open} open claims` });
     stats.push({ label: "Credited (claims)", value: moneyShort(visible.reduce((s, c) => s + c.creditValue, 0)), tone: "green", sub: `of ${moneyShort(visible.reduce((s, c) => s + c.claimValue, 0))} claimed` });
     data.claimMix = CLAIM_STATUSES.map((s) => ({ label: s, value: visible.filter((c) => c.status === s).length, tone: STATUS_TONE[s] ?? "gray" }));
     data.trend = lastMonths(6, today).map((m) => {

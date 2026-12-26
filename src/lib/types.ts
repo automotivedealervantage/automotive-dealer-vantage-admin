@@ -59,6 +59,8 @@ export interface Dealer extends BaseRecord {
   salesModelActive?: boolean;
   salesModelChangedBy?: string;
   salesModelChangedAt?: string;
+  /** modules / features switched off by Super Admin (keys of FEATURES in lib/permissions); missing = everything on */
+  modulesOff?: string[];
 }
 
 /** Branch profile (stored under its dealer). Its login passwords live in `credentials/{code}`. */

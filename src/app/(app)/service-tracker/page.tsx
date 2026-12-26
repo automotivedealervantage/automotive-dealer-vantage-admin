@@ -3,7 +3,7 @@ import { ListLayout } from "@/components/ListLayout";
 import { ServiceOverviewPanel } from "@/components/ServiceOverviewPanel";
 import { ButtonLink } from "@/components/ui";
 import { Tabs } from "@/components/ui";
-import { canDelete } from "@/lib/permissions";
+import { canAccess, canDelete } from "@/lib/permissions";
 import { requireModule } from "@/server/auth/dal";
 import { formScope, readSP } from "@/server/common";
 import { CALL_STATUSES, callListColumns, dueColumns, listCalls, listDue, listServiceVehicles, SERVICE_BUCKETS, SERVICE_STATUSES, serviceOverview, vehicleListColumns } from "@/server/modules/service";
@@ -25,7 +25,7 @@ export default async function ServiceTrackerPage({ searchParams }: { searchParam
   const rows = vehiclesView ? await listServiceVehicles(user, sp) : callsView ? await listCalls(user, sp) : dueRows;
   const tabs = (
     <>
-      <ServiceOverviewPanel data={overview} monthParam="svcMonth" scope={{ dealer: sp.dealer, branch: sp.branch }} />
+      <ServiceOverviewPanel data={overview} monthParam="svcMonth" alerts={canAccess(user, "alerts")} scope={{ dealer: sp.dealer, branch: sp.branch }} />
       <Tabs
       active={view}
       items={[

@@ -177,7 +177,7 @@ export async function rtoUpdateAction(id: string, _prev: ActionState, formData: 
 
 export async function transferAction(id: string, _prev: ActionState, formData: FormData): Promise<ActionState> {
   const result = await guarded(async () => {
-    const user = await assertModule("vehicles");
+    const user = await assertModule("otherDealerSale");
     const vehicle = await getOwned(user, "vehicles", id);
     if (vehicle.status !== "STOCK") throw new RuleError("Only a vehicle in STOCK can be sold to another dealer.");
     await noBillingInProgress(id);
@@ -222,7 +222,7 @@ export async function resetTransfersAction(ids: string[]): Promise<ActionState> 
 
 export async function renewInsuranceAction(id: string, _prev: ActionState, formData: FormData): Promise<ActionState> {
   const result = await guarded(async () => {
-    const user = await assertModule("vehicles");
+    const user = await assertModule("vehicleInsurance");
     const vehicle = await getOwned(user, "vehicles", id);
     if (vehicle.status !== "SOLD") throw new RuleError("Insurance can be renewed only for retail sold vehicles.");
     const parsed = parseForm(insuranceSections, formData);

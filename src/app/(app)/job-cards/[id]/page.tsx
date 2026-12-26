@@ -64,7 +64,7 @@ export default async function JobCardPage({ params, searchParams }: { params: Pr
                   </ButtonLink>
                 )
               ))}
-            {j.frameNo && (
+            {j.frameNo && canAccess(user, "serviceHistory") && (
               <ButtonLink href={`/service-history?frame=${encodeURIComponent(j.frameNo)}`} icon="history">
                 Service history
               </ButtonLink>

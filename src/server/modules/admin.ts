@@ -1,6 +1,6 @@
 import "server-only";
 import type { FormSection } from "@/lib/forms";
-import type { SessionUser } from "@/lib/permissions";
+import { ALL_FEATURES, featureOn, type SessionUser } from "@/lib/permissions";
 import type { Column, Row } from "@/lib/table";
 import { latestAudit } from "@/server/audit";
 import { loadScoped, matches, type SP } from "@/server/common";
@@ -237,4 +237,26 @@ export function salesModelSections(branches: { id: string; name: string; code: s
       })),
     },
   ];
+}
+
+export const accessColumns: Column[] = [
+  { key: "name", label: "Dealer name", link: true },
+  { key: "code", label: "Dealer ID", type: "mono" },
+  { key: "on", label: "Switched on" },
+  { key: "off", label: "Switched off", wrap: true },
+  { key: "status", label: "Status", type: "badge" },
+];
+
+export async function listAccess(): Promise<Row[]> {
+  return (await getStore().list("dealers"))
+    .sort((a, b) => a.name.localeCompare(b.name))
+    .map((d) => ({
+      id: d.id,
+      href: `/admin/access/${d.id}`,
+      name: d.name,
+      code: d.code,
+      on: `${ALL_FEATURES.filter(({ feature }) => featureOn(d.modulesOff, feature.key)).length} of ${ALL_FEATURES.length}`,
+      off: ALL_FEATURES.filter(({ feature }) => d.modulesOff?.includes(feature.key)).map(({ feature }) => feature.label).join(", ") || "None",
+      status: d.active ? "Active" : "Inactive",
+    }));
 }

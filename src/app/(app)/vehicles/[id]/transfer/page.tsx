@@ -11,7 +11,7 @@ import { getStore } from "@/server/store";
 export const metadata: Metadata = { title: "Other dealer sale" };
 
 export default async function TransferPage({ params }: { params: Promise<{ id: string }> }) {
-  const user = await requireModule("vehicles");
+  const user = await requireModule("otherDealerSale");
   const { id } = await params;
   const v = ensureVisible(user, await getStore().get("vehicles", id));
   return (

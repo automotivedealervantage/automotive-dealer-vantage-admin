@@ -44,16 +44,18 @@ export default async function VehiclePage({ params, searchParams }: { params: Pr
             {v.modelDescription} · <Badge value={v.status} /> · {names.branch.get(v.branchId)} ({names.dealer.get(v.dealerId)})
           </>
         }
-        back={{ href: v.status === "SOLD" ? "/vehicles/sold" : v.status === "OTHER DEALER SOLD" ? "/vehicles/other-dealer-sales" : "/vehicles/stock", label: "Vehicles" }}
+        back={{ href: v.status === "SOLD" && canAccess(user, "soldVehicles") ? "/vehicles/sold" : v.status === "OTHER DEALER SOLD" && canAccess(user, "otherDealerSale") ? "/vehicles/other-dealer-sales" : v.status === "STOCK" && canAccess(user, "vehicleStock") ? "/vehicles/stock" : "/vehicles", label: "Vehicles" }}
         actions={
           <>
-            <ButtonLink href={`/vehicle-alerts/history?frame=${encodeURIComponent(v.chassisNo)}`} icon="alert">
-              Alerts
-            </ButtonLink>
+            {canAccess(user, "vehicleAlerts") && (
+              <ButtonLink href={`/vehicle-alerts/history?frame=${encodeURIComponent(v.chassisNo)}`} icon="alert">
+                Alerts
+              </ButtonLink>
+            )}
             <ButtonLink href={`/print/vehicle/${v.id}`} icon="download">
               Download PDF
             </ButtonLink>
-            {sale ? (
+            {!canAccess(user, "vehicleBilling") ? null : sale ? (
               <ButtonLink href={`/vehicle-billing/${sale.id}`} icon="rupee" variant={sale.status === "In Progress" ? "primary" : "secondary"}>
                 Billing {sale.invoiceNo}
               </ButtonLink>
@@ -69,12 +71,12 @@ export default async function VehiclePage({ params, searchParams }: { params: Pr
                 {v.status === "STOCK" ? "RTO update (retail sale)" : "Edit RTO details"}
               </ButtonLink>
             )}
-            {v.status === "STOCK" && (
+            {v.status === "STOCK" && canAccess(user, "otherDealerSale") && (
               <ButtonLink href={`/vehicles/${v.id}/transfer`} icon="swap">
                 Other dealer sale
               </ButtonLink>
             )}
-            {v.status === "SOLD" && (
+            {v.status === "SOLD" && canAccess(user, "vehicleInsurance") && (
               <ButtonLink href={`/vehicles/${v.id}/insurance`} icon="shield">
                 Renew insurance
               </ButtonLink>

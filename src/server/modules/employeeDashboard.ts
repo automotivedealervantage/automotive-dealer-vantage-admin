@@ -101,7 +101,7 @@ export async function employeeDashboard(user: SessionUser): Promise<EmployeeDash
   const unmarkedToday = day.rows.filter((r) => r.state === "Not marked").length;
   const payNeeds = (payroll?.rows ?? []).filter((r) => r.status === "Needs attention").length;
   const attention: AttentionItem[] = [
-    { label: "Attendance requests waiting for your approval", count: pending.length, href: "/attendance/approvals" },
+    { label: "Attendance requests waiting for your approval", count: canAccess(user, "attendanceManage") ? pending.length : 0, href: "/attendance/approvals" },
     { label: "Employees not marked today", count: unmarkedToday, href: "/attendance/register?state=Not+marked" },
     { label: `Days not marked this month (${monthName(monthly.month)})`, count: total("notMarked"), href: `/attendance/register?view=month&month=${monthly.month}` },
     { label: "Employees without a login", count: active.filter((e) => !logins.has(e.id)).length, href: "/employees?status=Active&login=Not+set" },

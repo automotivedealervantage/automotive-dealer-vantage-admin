@@ -223,7 +223,7 @@ export async function collectAlerts(user: SessionUser, sp: SP): Promise<Alert[]>
     }
   }
 
-  if (canAccess(user, "vehicles")) {
+  if (canAccess(user, "vehicleInsurance")) {
     const { rows } = await loadScoped(user, "vehicles", sp);
     for (const v of rows) {
       if (v.status !== "SOLD") continue;

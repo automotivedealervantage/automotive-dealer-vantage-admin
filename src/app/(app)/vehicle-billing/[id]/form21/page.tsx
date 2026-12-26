@@ -14,7 +14,7 @@ export const metadata: Metadata = { title: "Form 21" };
 
 /** Form 21 (Sale Certificate) from the RTO step: only what differs per vehicle is asked. */
 export default async function Form21Page({ params }: { params: Promise<{ id: string }> }) {
-  const user = await requireModule("vehicles");
+  const user = await requireModule("vehicleBilling");
   const { id } = await params;
   const s = ensureVisible(user, await getStore().get("vehicleSales", id));
   const model = modelFor(await billingMasters(s.dealerId, "Model"), s.modelDescription);

@@ -17,7 +17,7 @@ export const metadata: Metadata = { title: "Vehicle Service History" };
  * mobile, invoice or claim details, and no link into another dealer's job card.
  */
 export default async function ServiceHistoryPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
-  const user = await requireModule("jobCards");
+  const user = await requireModule("serviceHistory");
   const sp = await readSP(searchParams);
   const frame = normalizeFrame(sp.frame ?? "").slice(0, 30);
   const valid = frame.length >= 5 && /^[A-Z0-9]+$/.test(frame);

@@ -58,6 +58,8 @@ export interface SessionUser {
    * Sales / PDI / RTO / Vehicle Master are closed (read fresh on every request).
    */
   serviceOnly?: boolean;
+  /** Modules / features Super Admin switched off for this dealer (read fresh on every request, never from the cookie) */
+  off?: string[];
   /** EMPLOYEE MANAGER logins: the manager's own employee record */
   managerEmployeeId?: string;
   /** EMPLOYEE MANAGER logins: employee login version when the session was issued (password change ends it) */
@@ -98,7 +100,175 @@ export type ModuleKey =
   | "attendanceQr"
   | "smartManagement"
   | "adminSetup"
-  | "auditLog";
+  | "auditLog"
+  | FeatureKey;
+
+/** Parts of a module that can be switched off alone; a login needs the module itself to use them. */
+type FeatureKey =
+  | "vehicleStock"
+  | "vehicleBilling"
+  | "soldVehicles"
+  | "otherDealerSale"
+  | "vehicleInsurance"
+  | "warrantyLetters"
+  | "warrantyRejections"
+  | "serviceInflow"
+  | "serviceHistory"
+  | "smartCompare"
+  | "smartReports"
+  | "payrollEntries"
+  | "incentiveSchemes"
+  | "employeeApp";
+
+/** The module whose login rules (Sales / Service / Admin) a feature follows. */
+const MODULE_OF: Record<Exclude<FeatureKey, "employeeApp">, ModuleKey> = {
+  vehicleStock: "vehicles",
+  vehicleBilling: "vehicles",
+  soldVehicles: "vehicles",
+  otherDealerSale: "vehicles",
+  vehicleInsurance: "vehicles",
+  warrantyLetters: "warranty",
+  warrantyRejections: "warranty",
+  serviceInflow: "jobCards",
+  serviceHistory: "jobCards",
+  smartCompare: "smartManagement",
+  smartReports: "smartManagement",
+  payrollEntries: "payroll",
+  incentiveSchemes: "payroll",
+};
+
+export interface Feature {
+  key: ModuleKey;
+  label: string;
+  hint?: string;
+  /** off together with this one */
+  parts?: Feature[];
+}
+
+/**
+ * What Super Admin can switch on or off for a dealer (admin app, Module Access). The dealer
+ * keeps only the list of what is OFF, so a new module is on until it is switched off.
+ * The dashboard and My account cannot be switched off.
+ */
+export const FEATURES: { title: string; items: Feature[] }[] = [
+  {
+    title: "Overview",
+    items: [
+      { key: "alerts", label: "Follow-up & Alerts" },
+      { key: "vehicleAlerts", label: "Customer Vehicle Alerts", hint: "Also the alert pop-up when a job card or claim is saved" },
+      { key: "complaints", label: "Customer Complaints", hint: "Off: customers cannot choose this dealer on the website complaint form" },
+    ],
+  },
+  {
+    title: "Vehicles & Sales",
+    items: [
+      {
+        key: "vehicles",
+        label: "Vehicle Master",
+        hint: "Vehicle entry, PDI, RTO update and bulk uploads",
+        parts: [
+          { key: "vehicleStock", label: "Stock Vehicles" },
+          { key: "vehicleBilling", label: "Vehicle Billing", hint: "Billing, Form 21, tax invoice and Billing Masters" },
+          { key: "soldVehicles", label: "Sold Vehicles" },
+          { key: "otherDealerSale", label: "Other Dealer Sale" },
+          { key: "vehicleInsurance", label: "Vehicle Insurance" },
+        ],
+      },
+    ],
+  },
+  {
+    title: "Claims",
+    items: [
+      {
+        key: "warranty",
+        label: "Warranty Claim",
+        parts: [
+          { key: "warrantyLetters", label: "Warranty Letters" },
+          { key: "warrantyRejections", label: "Warranty Rejection" },
+        ],
+      },
+      { key: "fsc", label: "FSC Claim" },
+      { key: "otherClaims", label: "Other Claim" },
+      { key: "accident", label: "Accident Claim" },
+      { key: "courierDockets", label: "Courier Docket Tracking" },
+    ],
+  },
+  {
+    title: "Workshop & Service",
+    items: [
+      {
+        key: "jobCards",
+        label: "Job Cards / Inflow",
+        parts: [
+          { key: "serviceInflow", label: "Inflow vs Delivered" },
+          { key: "serviceHistory", label: "Vehicle Service History" },
+        ],
+      },
+      { key: "psf", label: "PSF / NPS" },
+      { key: "tat", label: "TAT Management" },
+      { key: "serviceTracker", label: "Service Tracker" },
+      { key: "motorChassis", label: "Motor & Chassis" },
+      { key: "workshopReport", label: "Workshop Performance", hint: "Report, invoice imports and monthly values" },
+    ],
+  },
+  {
+    title: "Employees, Attendance & Salary",
+    items: [
+      { key: "employees", label: "Employees" },
+      {
+        key: "attendance",
+        label: "Attendance",
+        parts: [
+          { key: "attendanceManage", label: "Manual attendance, approvals and employee logins" },
+          { key: "attendanceSettings", label: "Weekly Off & GPS settings" },
+          { key: "attendanceQr", label: "Branch QR Screen" },
+          { key: "employeeApp", label: "Employee app", hint: "Punch, tasks and salary slip on the employee's phone" },
+          {
+            key: "payroll",
+            label: "Salary / Payroll",
+            parts: [
+              { key: "payrollEntries", label: "Advance & Incentive" },
+              { key: "incentiveSchemes", label: "Incentive Schemes" },
+            ],
+          },
+        ],
+      },
+    ],
+  },
+  {
+    title: "Management, Finance & Support",
+    items: [
+      {
+        key: "smartManagement",
+        label: "Smart Management",
+        hint: "Owner Dashboard",
+        parts: [
+          { key: "smartCompare", label: "Branch Comparison" },
+          { key: "smartReports", label: "MIS Reports" },
+        ],
+      },
+      { key: "creditBills", label: "Credit Bills" },
+      { key: "reportOtherClaims", label: "Reports" },
+      { key: "emailFollowups", label: "Email Follow-up" },
+      { key: "support", label: "Support tickets" },
+    ],
+  },
+];
+
+/** Every switch, with the switches above it. */
+export const ALL_FEATURES: { feature: Feature; above: ModuleKey[] }[] = (function walk(list: Feature[], above: ModuleKey[]): { feature: Feature; above: ModuleKey[] }[] {
+  return list.flatMap((feature) => [{ feature, above }, ...walk(feature.parts ?? [], [...above, feature.key])]);
+})(
+  FEATURES.flatMap((g) => g.items),
+  [],
+);
+
+const ABOVE = new Map(ALL_FEATURES.map(({ feature, above }) => [feature.key, above]));
+
+/** Whether a dealer has this module or feature: neither it nor a switch above it is off. */
+export function featureOn(off: string[] | undefined, key: ModuleKey): boolean {
+  return !off?.length || ![key, ...(ABOVE.get(key) ?? [])].some((k) => off.includes(k));
+}
 
 const SALES_MODULES: ModuleKey[] = [
   "dashboard",
@@ -141,9 +311,16 @@ const ADMIN_MODULES: ModuleKey[] = Array.from(new Set<ModuleKey>([...SALES_MODUL
 
 const MANAGER_MODULES: ModuleKey[] = ["dashboard", "employees", "attendance", "attendanceManage", "attendanceQr"];
 
-export function canAccess(user: SessionUser | null, module: ModuleKey): boolean {
+export function canAccess(user: SessionUser | null, key: ModuleKey): boolean {
   if (!user || !roleAllowedHere(user.role)) return false;
   if (user.role === "SUPER_ADMIN") return true;
+  // switched off for this dealer by Super Admin
+  if (!featureOn(user.off, key)) return false;
+  return loginAllows(user, (MODULE_OF as Partial<Record<ModuleKey, ModuleKey>>)[key] ?? key);
+}
+
+/** The role and department rules of a dealer / branch login. */
+function loginAllows(user: SessionUser, module: ModuleKey): boolean {
   if (module === "adminSetup" || module === "auditLog") return false;
   if (user.department === "EMPLOYEE_MANAGER") {
     // a manager session is always one branch, with the permissions given to that manager
@@ -259,8 +436,8 @@ export const NAV: NavGroup[] = [
     tone: "green",
     items: [
       { href: "/smart", label: "Owner Dashboard", module: "smartManagement", icon: "dashboard" },
-      { href: "/smart/compare", label: "Branch Comparison", module: "smartManagement", icon: "swap", notBranch: true },
-      { href: "/smart/reports", label: "MIS Reports", module: "smartManagement", icon: "list" },
+      { href: "/smart/compare", label: "Branch Comparison", module: "smartCompare", icon: "swap", notBranch: true },
+      { href: "/smart/reports", label: "MIS Reports", module: "smartReports", icon: "list" },
     ],
   },
   {
@@ -270,12 +447,12 @@ export const NAV: NavGroup[] = [
     tone: "orange",
     items: [
       { href: "/vehicles", label: "Vehicle Master", module: "vehicles", icon: "car" },
-      { href: "/vehicles/stock", label: "Stock Vehicles", module: "vehicles", icon: "layers" },
-      { href: "/vehicle-billing", label: "Vehicle Billing", module: "vehicles", icon: "rupee" },
-      { href: "/vehicle-billing/masters", label: "Billing Masters", module: "vehicles", icon: "gear" },
-      { href: "/vehicles/sold", label: "Sold Vehicles", module: "vehicles", icon: "tag" },
-      { href: "/vehicles/other-dealer-sales", label: "Other Dealer Sale", module: "vehicles", icon: "swap" },
-      { href: "/vehicles/insurance", label: "Vehicle Insurance", module: "vehicles", icon: "shield" },
+      { href: "/vehicles/stock", label: "Stock Vehicles", module: "vehicleStock", icon: "layers" },
+      { href: "/vehicle-billing", label: "Vehicle Billing", module: "vehicleBilling", icon: "rupee" },
+      { href: "/vehicle-billing/masters", label: "Billing Masters", module: "vehicleBilling", icon: "gear" },
+      { href: "/vehicles/sold", label: "Sold Vehicles", module: "soldVehicles", icon: "tag" },
+      { href: "/vehicles/other-dealer-sales", label: "Other Dealer Sale", module: "otherDealerSale", icon: "swap" },
+      { href: "/vehicles/insurance", label: "Vehicle Insurance", module: "vehicleInsurance", icon: "shield" },
     ],
   },
   {
@@ -289,8 +466,8 @@ export const NAV: NavGroup[] = [
       { href: "/other-claims", label: "Other Claim", module: "otherClaims", icon: "file" },
       { href: "/courier-dockets", label: "Courier Docket Tracking", module: "courierDockets", icon: "send" },
       { href: "/accident-claims", label: "Accident Claim", module: "accident", icon: "alert" },
-      { href: "/warranty-letters", label: "Warranty Letters", module: "warranty", icon: "mail" },
-      { href: "/warranty-rejections", label: "Warranty Rejection", module: "warranty", icon: "alert" },
+      { href: "/warranty-letters", label: "Warranty Letters", module: "warrantyLetters", icon: "mail" },
+      { href: "/warranty-rejections", label: "Warranty Rejection", module: "warrantyRejections", icon: "alert" },
     ],
   },
   {
@@ -300,8 +477,8 @@ export const NAV: NavGroup[] = [
     tone: "teal",
     items: [
       { href: "/job-cards", label: "Job Cards / Inflow", module: "jobCards", icon: "clipboard" },
-      { href: "/service-inflow", label: "Inflow vs Delivered", module: "jobCards", icon: "chart" },
-      { href: "/service-history", label: "Vehicle Service History", module: "jobCards", icon: "history" },
+      { href: "/service-inflow", label: "Inflow vs Delivered", module: "serviceInflow", icon: "chart" },
+      { href: "/service-history", label: "Vehicle Service History", module: "serviceHistory", icon: "history" },
       { href: "/psf", label: "PSF / NPS", module: "psf", icon: "phone" },
       { href: "/tat", label: "TAT Management", module: "tat", icon: "clock" },
       { href: "/service-tracker", label: "Service Tracker", module: "serviceTracker", icon: "wrench" },
@@ -319,8 +496,8 @@ export const NAV: NavGroup[] = [
       { href: "/attendance/register", label: "Attendance Register", module: "attendance", icon: "list" },
       { href: "/attendance/approvals", label: "Manual Approval", module: "attendanceManage", icon: "check" },
       { href: "/payroll", label: "Salary / Payroll", module: "payroll", icon: "rupee" },
-      { href: "/payroll/entries", label: "Advance & Incentive", module: "payroll", icon: "plus" },
-      { href: "/payroll/schemes", label: "Incentive Schemes", module: "payroll", icon: "chart", notBranch: true },
+      { href: "/payroll/entries", label: "Advance & Incentive", module: "payrollEntries", icon: "plus" },
+      { href: "/payroll/schemes", label: "Incentive Schemes", module: "incentiveSchemes", icon: "chart", notBranch: true },
       { href: "/attendance/settings", label: "Weekly Off & GPS", module: "attendanceSettings", icon: "gear" },
       { href: "/attendance/qr", label: "Branch QR Screen", module: "attendanceQr", icon: "grid" },
     ],
@@ -361,6 +538,7 @@ export const NAV: NavGroup[] = [
     tone: "blue",
     items: [
       { href: "/admin/dealers", label: "Dealers", module: "adminSetup", icon: "building" },
+      { href: "/admin/access", label: "Module Access", module: "adminSetup", icon: "lock" },
       { href: "/admin/branches", label: "Branches", module: "adminSetup", icon: "pin" },
       { href: "/admin/customer-types", label: "Customer Types", module: "adminSetup", icon: "users" },
       { href: "/admin/complaint-masters", label: "Complaint Groups & Types", module: "adminSetup", icon: "chat" },
@@ -409,7 +587,7 @@ const MANAGER_NAV: NavGroup[] = [
     tone: "violet",
     items: [
       { href: "/payroll", label: "Salary / Payroll", module: "payroll", icon: "rupee" },
-      { href: "/payroll/entries", label: "Advance & Incentive", module: "payroll", icon: "plus" },
+      { href: "/payroll/entries", label: "Advance & Incentive", module: "payrollEntries", icon: "plus" },
     ],
   },
 ];
@@ -421,13 +599,13 @@ export function navFor(user: SessionUser): NavGroup[] {
 /** Module(s) an audit entry belongs to, so activity feeds never leak another department's work. */
 const AUDIT_ENTITY_MODULES: Record<string, ModuleKey[]> = {
   vehicle: ["vehicles"],
-  "vehicle insurance": ["vehicles"],
-  "other dealer sale": ["vehicles"],
-  "vehicle billing": ["vehicles"],
-  "vehicle billing master": ["vehicles"],
+  "vehicle insurance": ["vehicleInsurance"],
+  "other dealer sale": ["otherDealerSale"],
+  "vehicle billing": ["vehicleBilling"],
+  "vehicle billing master": ["vehicleBilling"],
   "warranty claim": ["warranty"],
-  "warranty letter": ["warranty"],
-  "warranty letter recipient": ["warranty"],
+  "warranty letter": ["warrantyLetters"],
+  "warranty letter recipient": ["warrantyLetters"],
   "fsc claim": ["fsc"],
   claim: ["warranty", "fsc"],
   "other claim": ["otherClaims"],
@@ -444,8 +622,8 @@ const AUDIT_ENTITY_MODULES: Record<string, ModuleKey[]> = {
   attendance: ["attendance"],
   "attendance settings": ["attendanceSettings"],
   "salary slip": ["payroll"],
-  "salary entry": ["payroll"],
-  "incentive scheme": ["payroll"],
+  "salary entry": ["payrollEntries"],
+  "incentive scheme": ["incentiveSchemes"],
   "workshop invoice import": ["workshopReport"],
   "counter invoice import": ["workshopReport"],
   "job card import": ["jobCards"],
@@ -468,6 +646,7 @@ const AUDIT_ENTITY_MODULES: Record<string, ModuleKey[]> = {
   "vehicle lookup": ["adminSetup"],
   "vehicle lookup conflict": ["adminSetup"],
   "sales model": ["adminSetup"],
+  "module access": ["adminSetup"],
   "service tracker sync": ["adminSetup"],
 };
 

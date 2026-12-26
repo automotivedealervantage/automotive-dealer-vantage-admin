@@ -211,7 +211,7 @@ export const EMAIL_MODULE_DEFS: EmailModuleDef[] = [
     key: "insurance",
     label: "Vehicle Insurance",
     rule: "Sold vehicles with insurance expired or expiring in 30 days",
-    permission: "vehicles",
+    permission: "vehicleInsurance",
     columns: [
       { label: "Chassis no." },
       { label: "Registration no." },

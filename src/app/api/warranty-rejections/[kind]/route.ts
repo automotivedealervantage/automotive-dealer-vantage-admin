@@ -27,7 +27,7 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
   const { kind } = await params;
   const user = await getSessionUser();
   if (!user) return refuse(401, "Not logged in");
-  if (!canAccess(user, "warranty")) return refuse(403, "You do not have access to this module.");
+  if (!canAccess(user, "warrantyRejections")) return refuse(403, "You do not have access to this module.");
   const q = request.nextUrl.searchParams;
   const ids = idList(q.get("ids"));
 

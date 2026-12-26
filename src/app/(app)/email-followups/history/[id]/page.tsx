@@ -6,6 +6,7 @@ import { EmailHtml } from "@/components/email/EmailHtml";
 import { ResendEmail } from "@/components/email/ResendEmail";
 import { SectionTabs } from "@/components/SectionTabs";
 import { Badge, Card, Details, Notice, PageHeader } from "@/components/ui";
+import { canAccess } from "@/lib/permissions";
 import { requireModule } from "@/server/auth/dal";
 import { readSP } from "@/server/common";
 import { canSeeEmailLog, EMAIL_MODULE_LABELS, emailClosing, emailIntro, emailTotals, logModules, withClaimDetails } from "@/server/modules/email";
@@ -135,7 +136,7 @@ export default async function EmailLogPage({ params, searchParams }: { params: P
                       {records.map((r) => (
                         <tr key={`${r.module}:${r.id}`}>
                           <td>{EMAIL_MODULE_LABELS[r.module] ?? r.module}</td>
-                          <td>{dockets.get(r.id) ? <Link href={`/courier-dockets/${r.id}`}>{r.reference}</Link> : r.reference}</td>
+                          <td>{dockets.get(r.id) && canAccess(user, "courierDockets") ? <Link href={`/courier-dockets/${r.id}`}>{r.reference}</Link> : r.reference}</td>
                           <td>{names.branch.get(r.branchId) ?? ""}</td>
                           {dockets.size > 0 && <td>{dockets.get(r.id) ? `${dockets.get(r.id)!.status}, ${dockets.get(r.id)!.days ?? "—"} days` : r.module === "courier" ? "Removed" : ""}</td>}
                         </tr>

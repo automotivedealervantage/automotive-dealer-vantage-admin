@@ -12,7 +12,7 @@ import { getStore } from "@/server/store";
 export const metadata: Metadata = { title: "Renew insurance" };
 
 export default async function InsurancePage({ params }: { params: Promise<{ id: string }> }) {
-  const user = await requireModule("vehicles");
+  const user = await requireModule("vehicleInsurance");
   const { id } = await params;
   const v = ensureVisible(user, await getStore().get("vehicles", id));
   return (

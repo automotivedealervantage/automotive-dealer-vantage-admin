@@ -37,7 +37,7 @@ const nameColumns: Column[] = [
 
 /** Dealer-level masters of Vehicle Billing: seller details, model & price, financiers, insurance companies. */
 export default async function BillingMastersPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
-  const user = await requireModule("vehicles");
+  const user = await requireModule("vehicleBilling");
   const sp = await readSP(searchParams);
   const dealerId = billingDealerId(user, sp.dealer);
   const editable = canEditMasters(user);

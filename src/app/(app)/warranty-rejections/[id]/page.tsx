@@ -7,6 +7,7 @@ import { ButtonLink, Card, Details, Notice, PageHeader } from "@/components/ui";
 import { formatDate, todayIST } from "@/lib/dates";
 import { serviceLabel } from "@/lib/rules";
 import type { Column } from "@/lib/table";
+import { canAccess } from "@/lib/permissions";
 import { requireModule } from "@/server/auth/dal";
 import { readSP } from "@/server/common";
 import { employeeOptions } from "@/server/modules/employees";
@@ -31,7 +32,7 @@ const followUpColumns: Column[] = [
 ];
 
 export default async function OverdueVehiclePage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<Record<string, string | string[] | undefined>> }) {
-  const user = await requireModule("warranty");
+  const user = await requireModule("warrantyRejections");
   const { id } = await params;
   const sp = await readSP(searchParams);
   const store = getStore();
@@ -56,7 +57,9 @@ export default async function OverdueVehiclePage({ params, searchParams }: { par
         back={{ href: "/warranty-rejections", label: "Warranty Rejection" }}
         actions={
           <>
-            <ButtonLink href={`/service-tracker/${sv.id}`}>Open in Service Tracker</ButtonLink>
+            {canAccess(user, "serviceTracker") && (
+              <ButtonLink href={`/service-tracker/${sv.id}`}>Open in Service Tracker</ButtonLink>
+            )}
             <ButtonLink href={`/warranty-rejections/issue?ids=${sv.id}`} icon="file" variant="primary">
               Generate letter
             </ButtonLink>

@@ -10,7 +10,7 @@ import { canDelete } from "@/lib/permissions";
 export const metadata: Metadata = { title: "Other Dealer Sale" };
 
 export default async function OtherDealerSalePage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
-  const user = await requireModule("vehicles");
+  const user = await requireModule("otherDealerSale");
   const sp = await readSP(searchParams);
   const [{ rows, stats }, scope] = await Promise.all([listVehicles(user, sp, "transfer", todayIST()), formScope(user)]);
   return (

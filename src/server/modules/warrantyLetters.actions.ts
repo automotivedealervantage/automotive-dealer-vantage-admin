@@ -16,7 +16,7 @@ import { findLetterVehicle, letterDealerId, letterSender, recipientSections, war
 /** Adds or changes a vendor / recipient of the dealer. */
 export async function saveRecipientAction(dealerId: string, id: string, _prev: ActionState, formData: FormData): Promise<ActionState> {
   const result = await guarded(async () => {
-    const user = await assertModule("warranty");
+    const user = await assertModule("warrantyLetters");
     await letterDealerId(user, dealerId);
     const parsed = parseForm(recipientSections, formData);
     if ("state" in parsed) return parsed.state;
@@ -42,7 +42,7 @@ export async function saveRecipientAction(dealerId: string, id: string, _prev: A
 /** Vehicle details of a frame number (read only; nothing is saved). */
 export async function lookupLetterVehicleAction(dealerId: string, frameNo: string): Promise<ActionState> {
   return guarded(async () => {
-    const user = await assertModule("warranty");
+    const user = await assertModule("warrantyLetters");
     await letterDealerId(user, dealerId);
     const frame = normalizeFrame(String(frameNo ?? "")).slice(0, 30);
     if (!frame) return { fieldErrors: { frameNo: "Enter the frame / chassis number." } };
@@ -62,7 +62,7 @@ export type LetterInput = { type: string; recipientId: string; branchId: string;
 export async function createWarrantyLetterAction(dealerId: string, input: LetterInput): Promise<ActionState> {
   let id = "";
   const result = await guarded(async () => {
-    const user = await assertModule("warranty");
+    const user = await assertModule("warrantyLetters");
     await letterDealerId(user, dealerId);
     const { branch } = await resolveWriteScope(user, { dealerId, branchId: String(input?.branchId ?? "") });
     const kind = letterTypeOf(String(input?.type ?? ""));

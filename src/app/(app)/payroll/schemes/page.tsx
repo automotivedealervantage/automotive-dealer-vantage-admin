@@ -28,7 +28,7 @@ const columns: Column[] = [
 
 /** The dealer's incentive schemes: added to the salary on their own when an employee's attendance qualifies. */
 export default async function SchemesPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
-  const user = await requireModule("payroll");
+  const user = await requireModule("incentiveSchemes");
   if (user.role === "BRANCH") notFound();
   const sp = await readSP(searchParams);
   const store = getStore();

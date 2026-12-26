@@ -175,7 +175,7 @@ function assertNotOwnEntry(user: SessionUser, employeeId: string): void {
 /** Enter an advance or an incentive. A wrong one is cancelled and entered again. */
 export async function saveSalaryEntryAction(_prev: ActionState, formData: FormData): Promise<ActionState> {
   return guarded(async () => {
-    const user = await assertModule("payroll");
+    const user = await assertModule("payrollEntries");
     const parsed = parseForm(salaryEntrySections, formData);
     if ("state" in parsed) return parsed.state;
     const v = parsed.values;
@@ -212,7 +212,7 @@ export async function saveSalaryEntryAction(_prev: ActionState, formData: FormDa
 /** Cancelled entries stay in the list but no longer count. */
 export async function cancelSalaryEntriesAction(ids: string[]): Promise<ActionState> {
   return guarded(async () => {
-    const user = await assertModule("payroll");
+    const user = await assertModule("payrollEntries");
     let done = 0;
     const failed: string[] = [];
     for (const id of (Array.isArray(ids) ? ids : []).slice(0, 200)) {
@@ -239,7 +239,7 @@ export async function cancelSalaryEntriesAction(ids: string[]): Promise<ActionSt
 /** Adds or changes an incentive scheme (dealer Admin or Super Admin). Final slips keep what they were finalised with. */
 export async function saveSchemeAction(dealerId: string, id: string, _prev: ActionState, formData: FormData): Promise<ActionState> {
   const result = await guarded(async () => {
-    const user = await assertModule("payroll");
+    const user = await assertModule("incentiveSchemes");
     if (user.role === "BRANCH" || (user.role === "DEALER" && user.dealerId !== dealerId)) throw new RuleError("Only the dealer can set incentive schemes.");
     const store = getStore();
     const parsed = parseForm(schemeSections, formData);

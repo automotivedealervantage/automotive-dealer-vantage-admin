@@ -11,7 +11,7 @@ import { getStore } from "@/server/store";
 export const metadata: Metadata = { title: "Warranty rejection letter" };
 
 export default async function RejectionLetterPage({ params }: { params: Promise<{ id: string }> }) {
-  const user = await requireModule("warranty");
+  const user = await requireModule("warrantyRejections");
   const { id } = await params;
   const l = ensureVisible(user, await getStore().get("rejectionLetters", id));
   const api = "/api/warranty-rejections";

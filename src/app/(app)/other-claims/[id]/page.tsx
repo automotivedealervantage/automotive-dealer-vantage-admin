@@ -6,7 +6,7 @@ import { Badge, Card, PageHeader, SavedNotice } from "@/components/ui";
 import { DELIVERY_CONFIRM } from "@/lib/courier";
 import { formatDate, todayIST } from "@/lib/dates";
 import { valuesFrom } from "@/lib/forms";
-import { otherClaimDepartmentFilter } from "@/lib/permissions";
+import { canAccess, otherClaimDepartmentFilter } from "@/lib/permissions";
 import { otherClaimView } from "@/lib/rules";
 import { requireModule } from "@/server/auth/dal";
 import { readSP } from "@/server/common";
@@ -45,7 +45,7 @@ export default async function OtherClaimPage({ params, searchParams }: { params:
       </Card>
       {claim.claimSent === "Yes" && (
         <div style={{ marginTop: 16 }}>
-          <ClaimDockets claim={claim} />
+          {canAccess(user, "courierDockets") && <ClaimDockets claim={claim} />}
         </div>
       )}
     </>

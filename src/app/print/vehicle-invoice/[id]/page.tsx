@@ -14,7 +14,7 @@ const dmy = (ymd?: string) => (ymd ? ymd.split("-").reverse().join("-") : "");
 
 /** Invoice of one billing step, laid out like the dealer's Tax Invoice sample. Amounts come from the saved bill. */
 export default async function VehicleInvoicePrint({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<Record<string, string | string[] | undefined>> }) {
-  const user = await requireModule("vehicles");
+  const user = await requireModule("vehicleBilling");
   const { id } = await params;
   const sp = await readSP(searchParams);
   const s = ensureVisible(user, await getStore().get("vehicleSales", id));

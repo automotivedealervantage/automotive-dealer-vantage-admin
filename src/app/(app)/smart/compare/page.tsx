@@ -3,6 +3,7 @@ import { redirect } from "next/navigation";
 import Link from "@/components/AppLink";
 import { SmartBar, smartHref } from "@/components/SmartBar";
 import { ButtonLink, Card, Empty, Notice, PageHeader } from "@/components/ui";
+import { canAccess } from "@/lib/permissions";
 import { requireModule } from "@/server/auth/dal";
 import { formScope, readSP, type SP } from "@/server/common";
 import { compareBranches, KPI_GROUPS, kpisFor, showRatio, showValue, type KpiView } from "@/server/smart/kpis";
@@ -21,7 +22,7 @@ function Cell({ v, href }: { v: KpiView; href: string }) {
 }
 
 export default async function BranchComparison({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
-  const user = await requireModule("smartManagement");
+  const user = await requireModule("smartCompare");
   if (user.role === "BRANCH") redirect("/smart");
   // a comparison always covers every branch of the dealer
   const sp: SP = await readSP(searchParams);
@@ -45,9 +46,11 @@ export default async function BranchComparison({ searchParams }: { searchParams:
         description="Same dates and same formulas for every branch. Percentages show the count behind them."
         back={{ href: smartHref("/smart", sp), label: "Owner Dashboard" }}
         actions={
-          <ButtonLink href={smartHref("/smart/reports", sp, { tab: "branches", leave: sp.leave })} icon="download">
-            Excel / PDF
-          </ButtonLink>
+          canAccess(user, "smartReports") && (
+            <ButtonLink href={smartHref("/smart/reports", sp, { tab: "branches", leave: sp.leave })} icon="download">
+              Excel / PDF
+            </ButtonLink>
+          )
         }
       />
       <SmartBar

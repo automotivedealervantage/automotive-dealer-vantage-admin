@@ -2,13 +2,36 @@ import { DataTable } from "@/components/DataTable";
 import { BarList, ButtonLink, Card, Notice, PageHeader, Stats } from "@/components/ui";
 import { monthName } from "@/lib/attendance";
 import { formatDate } from "@/lib/dates";
-import { canAccess, roleLabel, type SessionUser } from "@/lib/permissions";
+import { canAccess, navFor, roleLabel, type SessionUser } from "@/lib/permissions";
 import { approvalColumns } from "@/server/modules/attendance";
 import { approveManyAttendanceAction } from "@/server/modules/attendance.actions";
 import { employeeDashboard } from "@/server/modules/employeeDashboard";
 
 /** EMPLOYEE MANAGER home page: the branch's employees, attendance and (with permission) payroll. */
 export async function ManagerDashboard({ user }: { user: SessionUser }) {
+  // attendance or employees is switched off for this dealer: only what is left
+  if (!canAccess(user, "attendance") || !canAccess(user, "employees")) {
+    const left = navFor(user).flatMap((g) => g.items).filter((i) => i.module !== "dashboard");
+    return (
+      <>
+        <PageHeader title={`Welcome, ${user.displayName}`} description={`${roleLabel(user)} · ${user.dealerName ?? ""}`} />
+        <Card title="Manage">
+          {left.length === 0 ? (
+            <Notice>No module is switched on for this login. Ask your dealer&apos;s Admin.</Notice>
+          ) : (
+            <div style={{ display: "flex", flexWrap: "wrap", gap: 10 }}>
+              {left.map((i) => (
+                <ButtonLink key={i.href} href={i.href}>
+                  {i.label}
+                </ButtonLink>
+              ))}
+            </div>
+          )}
+        </Card>
+      </>
+    );
+  }
+  const manage = canAccess(user, "attendanceManage");
   const d = await employeeDashboard(user);
   const payroll = canAccess(user, "payroll");
   return (
@@ -21,9 +44,11 @@ export async function ManagerDashboard({ user }: { user: SessionUser }) {
             <ButtonLink href="/employees/new" icon="plus">
               New employee
             </ButtonLink>
-            <ButtonLink href="/attendance/new" icon="plus" variant="primary">
-              Manual attendance
-            </ButtonLink>
+            {manage && (
+              <ButtonLink href="/attendance/new" icon="plus" variant="primary">
+                Manual attendance
+              </ButtonLink>
+            )}
           </>
         }
       />
@@ -59,9 +84,11 @@ export async function ManagerDashboard({ user }: { user: SessionUser }) {
             <ButtonLink href="/attendance/register" icon="list">
               Attendance register
             </ButtonLink>
-            <ButtonLink href="/attendance/approvals" icon="check">
-              Approvals
-            </ButtonLink>
+            {manage && (
+              <ButtonLink href="/attendance/approvals" icon="check">
+                Approvals
+              </ButtonLink>
+            )}
             {canAccess(user, "attendanceQr") && (
               <ButtonLink href="/attendance/qr" icon="grid">
                 Branch QR screen
@@ -93,7 +120,7 @@ export async function ManagerDashboard({ user }: { user: SessionUser }) {
         </Card>
       </div>
 
-      {d.pending.length > 0 && (
+      {manage && d.pending.length > 0 && (
         <Card title={`Pending approvals (${d.pending.length})`} description="Manual entries, corrections and app punches outside the branch rules." flush>
           <DataTable
             columns={approvalColumns}

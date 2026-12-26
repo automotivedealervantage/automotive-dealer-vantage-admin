@@ -9,7 +9,7 @@ import { listVehicles, soldColumns } from "@/server/modules/vehicles";
 export const metadata: Metadata = { title: "Sold Vehicles" };
 
 export default async function SoldVehiclesPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
-  const user = await requireModule("vehicles");
+  const user = await requireModule("soldVehicles");
   const sp = await readSP(searchParams);
   const [{ rows, stats }, scope] = await Promise.all([listVehicles(user, sp, "sold", todayIST()), formScope(user)]);
   return (

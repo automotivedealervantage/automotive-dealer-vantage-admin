@@ -185,7 +185,7 @@ const complaints = (pick: (c: Awaited<ReturnType<SmartData["complaints"]>>[numbe
 export const KPIS: Kpi[] = [
   {
     key: "vehiclesSold", label: "Vehicles sold", group: "Sales", modules: ["vehicles"], unit: "count", basis: "period", better: "up", tone: "green",
-    source: "Vehicle Master", sourceHref: "/vehicles/sold",
+    source: "Vehicle Master", sourceHref: "/vehicles?status=SOLD",
     definition: "Vehicles with status SOLD, by registration (RTO) date. Sales to other dealers are not counted.",
     load: async (d) => {
       const rows = await d.rows("vehicles");
@@ -193,7 +193,7 @@ export const KPIS: Kpi[] = [
     },
   },
   {
-    key: "vehicleBilling", label: "Vehicle billed value", group: "Sales", modules: ["vehicles"], unit: "money", basis: "period", better: "up", tone: "green",
+    key: "vehicleBilling", label: "Vehicle billed value", group: "Sales", modules: ["vehicleBilling"], unit: "money", basis: "period", better: "up", tone: "green",
     source: "Vehicle Billing", sourceHref: "/vehicle-billing",
     definition: "Tax invoices made in Vehicle Billing, by invoice date, including GST. In-progress and cancelled bills are not counted. This is billed value, not profit.",
     load: async (d) => {
@@ -203,7 +203,7 @@ export const KPIS: Kpi[] = [
   },
   {
     key: "stock", label: "Vehicles in stock", group: "Sales", modules: ["vehicles"], unit: "count", basis: "now", better: null, tone: "blue",
-    source: "Vehicle Master", sourceHref: "/vehicles/stock",
+    source: "Vehicle Master", sourceHref: "/vehicles?status=STOCK",
     definition: "Vehicles with status STOCK today. Stock value is not shown because the DMS has no purchase cost.",
     load: async (d) => {
       const rows = await d.rows("vehicles");

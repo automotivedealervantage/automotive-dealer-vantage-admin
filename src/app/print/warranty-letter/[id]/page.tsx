@@ -10,7 +10,7 @@ export const metadata: Metadata = { title: "Warranty letter" };
 
 /** A saved warranty letter, printed from its snapshot (Print, or Save as PDF in the print dialog; nothing is uploaded). */
 export default async function WarrantyLetterPrint({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<Record<string, string | string[] | undefined>> }) {
-  const user = await requireModule("warranty");
+  const user = await requireModule("warrantyLetters");
   const { id } = await params;
   const sp = await readSP(searchParams);
   const l = ensureVisible(user, await getStore().get("warrantyLetters", id));

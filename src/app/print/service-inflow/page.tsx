@@ -13,7 +13,7 @@ export const metadata: Metadata = { title: "Service Inflow vs Delivered (PDF)" }
 
 /** Print / PDF view of the report with the same filters (and picked figure / tab) as the screen. */
 export default async function ServiceInflowPrint({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
-  const user = await requireModule("jobCards");
+  const user = await requireModule("serviceInflow");
   const sp = await readSP(searchParams);
   const [report, names] = await Promise.all([buildInflowReport(user, sp), nameMaps()]);
   const f = report.filters;

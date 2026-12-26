@@ -32,12 +32,14 @@ export const getSessionUser = cache(async (): Promise<SessionUser | null> => {
   let grants: SessionUser["grants"] = undefined;
   let mustChange = false;
   let serviceOnly = false;
+  let off: string[] | undefined;
   if (session.role === "SUPER_ADMIN") {
     const admin = await store.get("superAdmins", session.uid);
     if (!admin?.active) return null;
   } else {
     const dealer = session.dealerId ? await store.get("dealers", session.dealerId) : null;
     if (!dealer?.active) return null;
+    off = dealer.modulesOff;
     if (session.role === "BRANCH") {
       const branch = session.branchId ? await store.get("branches", session.branchId) : null;
       if (!branch?.active || branch.dealerId !== dealer.id) return null;
@@ -67,7 +69,7 @@ export const getSessionUser = cache(async (): Promise<SessionUser | null> => {
   void _cookieServiceOnly;
   // the Sales login of a Service-only branch keeps working, with Service permissions only
   const department = serviceOnly && user.department === "SALES" ? "SERVICE" : user.department;
-  return { ...user, department, ...(grants ? { grants } : {}), ...(mustChange ? { mustChange } : {}), ...(serviceOnly ? { serviceOnly } : {}) };
+  return { ...user, department, ...(grants ? { grants } : {}), ...(mustChange ? { mustChange } : {}), ...(serviceOnly ? { serviceOnly } : {}), off };
 });
 
 /** Pages: must be logged in. */

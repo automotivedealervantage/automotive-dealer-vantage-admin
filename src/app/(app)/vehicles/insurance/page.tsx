@@ -9,7 +9,7 @@ import { INSURANCE_STATUSES, listVehicles, insuranceColumns } from "@/server/mod
 export const metadata: Metadata = { title: "Vehicle Insurance" };
 
 export default async function VehicleInsurancePage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
-  const user = await requireModule("vehicles");
+  const user = await requireModule("vehicleInsurance");
   const sp = await readSP(searchParams);
   const [{ rows, stats }, scope] = await Promise.all([listVehicles(user, sp, "insurance", todayIST()), formScope(user)]);
   return (

@@ -7,7 +7,7 @@ import { listNotices, noticeColumns } from "@/server/modules/warrantyRejections"
 export const metadata: Metadata = { title: "Warranty rejection letters" };
 
 export default async function RejectionLettersPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
-  const user = await requireModule("warranty");
+  const user = await requireModule("warrantyRejections");
   const sp = await readSP(searchParams);
   const [rows, scope] = await Promise.all([listNotices(user, sp), formScope(user)]);
   return (

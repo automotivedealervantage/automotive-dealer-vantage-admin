@@ -4,6 +4,7 @@ import { redirect } from "next/navigation";
 import type { ActionState } from "@/lib/action-state";
 import { defaultAttendanceSettings, parseLocation, withBranchLocation } from "@/lib/attendance";
 import { normalizeCode } from "@/lib/format";
+import { ALL_FEATURES } from "@/lib/permissions";
 import type { DepartmentPasswords } from "@/lib/types";
 import { assertSuperAdmin } from "@/server/auth/dal";
 import { hashPassword, passwordProblem } from "@/server/auth/password";
@@ -390,5 +391,25 @@ export async function saveSalesModelAction(dealerId: string, _prev: ActionState,
       await audit(user, "update", "sales model", dealerId, `${dealer.code}: ${changes.join("; ")}`, { dealerId, branchId: "" }, tx);
     });
     return { ok: true, message: central ? `Saved. Sales, PDI, RTO and Vehicle Master are now only at ${name(centralId)}; other branches are Service-only.` : "Saved. Each branch keeps its own Sales and Service logins." };
+  });
+}
+
+/** Module Access: the switches of one dealer. Only what is off is kept, and only keys of FEATURES. */
+export async function saveModuleAccessAction(dealerId: string, _prev: ActionState, formData: FormData): Promise<ActionState> {
+  return guarded(async () => {
+    const user = await assertSuperAdmin();
+    const asked = formData.getAll("off");
+    const features = ALL_FEATURES.map((x) => x.feature);
+    const off = features.filter((f) => asked.includes(f.key));
+    const changes = await getStore().transaction(async (tx) => {
+      const dealer = await tx.get("dealers", dealerId);
+      if (!dealer) throw new RuleError("Dealer not found.");
+      const changed = features.filter((f) => !!dealer.modulesOff?.includes(f.key) !== off.includes(f));
+      if (!changed.length) return 0;
+      await tx.update("dealers", dealerId, { modulesOff: off.map((f) => f.key) });
+      await audit(user, "update", "module access", dealerId, `${dealer.code}: ${changed.map((f) => `${f.label} ${off.includes(f) ? "OFF" : "ON"}`).join(", ")}`, { dealerId, branchId: "" }, tx);
+      return changed.length;
+    });
+    return { ok: true, message: changes ? "Saved. It applies from the next page this dealer's users open." : "No changes." };
   });
 }

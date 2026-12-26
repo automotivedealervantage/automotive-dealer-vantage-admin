@@ -52,7 +52,7 @@ function Donut({ completed, due }: { completed: number; due: number }) {
  * service and completed vs due. Shown on the Service Tracker page and the
  * Dashboard. `scope` keeps the chosen dealer / branch in the links.
  */
-export function ServiceOverviewPanel({ data, monthParam, scope }: { data: ServiceOverview; monthParam: string; scope: { dealer?: string; branch?: string } }) {
+export function ServiceOverviewPanel({ data, monthParam, alerts, scope }: { data: ServiceOverview; monthParam: string; /** the login has Follow-up & Alerts */ alerts: boolean; scope: { dealer?: string; branch?: string } }) {
   const link = (q: Record<string, string>, path = "/service-tracker") => {
     const p = new URLSearchParams();
     if (scope.dealer) p.set("dealer", scope.dealer);
@@ -79,7 +79,7 @@ export function ServiceOverviewPanel({ data, monthParam, scope }: { data: Servic
     },
     { label: "Today's appointments", value: data.todaysAppointments, icon: "calendar", tone: "green", href: link({ status: "Appointment Booked" }) },
     { label: "Appointment missed", value: data.appointmentsMissed, icon: "calendar", tone: "red", href: link({ status: "Appointment Missed / Service Not Done" }), title: `Appointment date in ${name}, service not done` },
-    { label: "Follow-ups due today", value: data.followUpsDueToday, icon: "phone", tone: "orange", href: link({ module: "Follow-up call" }, "/alerts") },
+    { label: "Follow-ups due today", value: data.followUpsDueToday, icon: "phone", tone: "orange", href: alerts ? link({ module: "Follow-up call" }, "/alerts") : undefined },
     { label: "Today's calls", value: data.todaysCalls, icon: "chat", tone: "purple", href: link({ view: "calls" }), title: "Follow-up calls logged today" },
     { label: "Free services due", value: data.freeDue, icon: "tag", tone: "green", title: "1st to 3rd service" },
     { label: "Paid services due", value: data.paidDue, icon: "rupee", tone: "blue", title: "4th service onwards" },

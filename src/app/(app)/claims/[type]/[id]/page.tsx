@@ -6,7 +6,7 @@ import { SectionTabs } from "@/components/SectionTabs";
 import { Badge, Card, Details, PageHeader, SavedNotice } from "@/components/ui";
 import { DELIVERY_CONFIRM } from "@/lib/courier";
 import { valuesFrom } from "@/lib/forms";
-import { canEditClaimCore } from "@/lib/permissions";
+import { canAccess, canEditClaimCore } from "@/lib/permissions";
 import { claimExtraCredit, claimPending, stageDays } from "@/lib/rules";
 import { requireModule } from "@/server/auth/dal";
 import { readSP } from "@/server/common";
@@ -64,7 +64,7 @@ export default async function ClaimPage({ params, searchParams }: { params: Prom
                     ]}
                   />
                 </Card>
-                <ClaimDockets claim={claim} />
+                {canAccess(user, "courierDockets") && <ClaimDockets claim={claim} />}
               </>
             ),
           },

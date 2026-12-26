@@ -313,7 +313,7 @@ const MODULE_PERMISSION: Record<string, ModuleKey> = {
   motorChassis: "motorChassis",
   serviceTracker: "serviceTracker",
   jobCards: "jobCards",
-  insurance: "vehicles",
+  insurance: "vehicleInsurance",
   support: "support",
   complaints: "complaints",
   courier: "courierDockets",

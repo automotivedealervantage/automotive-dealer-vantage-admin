@@ -10,7 +10,7 @@ export const metadata: Metadata = { title: "Warranty Letters" };
 
 /** History of vendor warranty letters; a row opens the letter to print or save as PDF again. */
 export default async function WarrantyLettersPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
-  const user = await requireModule("warranty");
+  const user = await requireModule("warrantyLetters");
   const sp = await readSP(searchParams);
   const [rows, scope] = await Promise.all([listLetters(user, sp), formScope(user)]);
   return (

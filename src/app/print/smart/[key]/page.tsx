@@ -16,7 +16,7 @@ const show = (c: Column, v: CellValue | undefined) => (v === null || v === undef
 
 /** Print / PDF of a report with the same dates and scope as the screen. */
 export default async function SmartPrint({ params, searchParams }: { params: Promise<{ key: string }>; searchParams: Promise<Record<string, string | string[] | undefined>> }) {
-  const user = await requireModule("smartManagement");
+  const user = await requireModule("smartReports");
   const { key } = await params;
   const sp = await readSP(searchParams);
   const report = reportsFor(user).find((r) => r.key === key);

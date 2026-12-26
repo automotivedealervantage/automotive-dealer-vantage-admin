@@ -56,9 +56,11 @@ export default async function ServiceVehiclePage({ params, searchParams }: { par
         back={{ href: "/service-tracker", label: "Service Tracker" }}
         actions={
           <>
-            <ButtonLink href={`/vehicle-alerts/history?frame=${encodeURIComponent(sv.frameNo)}`} icon="alert">
-              Alerts
-            </ButtonLink>
+            {canAccess(user, "vehicleAlerts") && (
+              <ButtonLink href={`/vehicle-alerts/history?frame=${encodeURIComponent(sv.frameNo)}`} icon="alert">
+                Alerts
+              </ButtonLink>
+            )}
             {/* sold by another branch: a branch login cannot open that branch's Vehicle Master */}
             {sv.sourceVehicleId && canAccess(user, "vehicles") && (user.role !== "BRANCH" || sv.sourceVehicleId.startsWith(`${sv.branchId}_`)) && (
               <ButtonLink href={`/vehicles/${sv.sourceVehicleId}`}>Open in Vehicle Master</ButtonLink>

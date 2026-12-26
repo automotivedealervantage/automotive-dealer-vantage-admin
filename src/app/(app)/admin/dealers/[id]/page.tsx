@@ -29,7 +29,7 @@ export default async function DealerPage({ params, searchParams }: { params: Pro
   for (const b of activeBranches) modelDefaults[`svc_${b.id}`] = b.serviceEnabled === false ? "Disabled" : "Enabled";
   return (
     <>
-      <PageHeader title={dealer.name} description={`Dealer ID ${dealer.code}`} back={{ href: "/admin/dealers", label: "Dealers" }} />
+      <PageHeader title={dealer.name} description={`Dealer ID ${dealer.code}`} back={{ href: "/admin/dealers", label: "Dealers" }} actions={<ButtonLink href={`/admin/access/${dealer.id}`} icon="lock">Module access</ButtonLink>} />
       <SavedNotice sp={sp} text="Dealer created." />
       <SectionTabs
         tabs={[

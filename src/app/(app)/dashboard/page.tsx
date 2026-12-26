@@ -77,7 +77,7 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
         </div>
       )}
       <Stats items={data.stats} />
-      {overview && <ServiceOverviewPanel data={overview} monthParam="svcMonth" scope={{ dealer: sp.dealer, branch: sp.branch }} />}
+      {overview && <ServiceOverviewPanel data={overview} monthParam="svcMonth" alerts={canAccess(user, "alerts")} scope={{ dealer: sp.dealer, branch: sp.branch }} />}
 
       <div className="grid-2" style={{ marginBottom: 18 }}>
         {data.trend && (

@@ -69,7 +69,7 @@ const printLink = (s: VehicleSale, step: number) => (
 
 /** One vehicle sale: step 1 RTO, step 2 Finance & Insurance, step 3 Tax Invoice, with Form 21 from step 1. */
 export default async function VehicleSalePage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<Record<string, string | string[] | undefined>> }) {
-  const user = await requireModule("vehicles");
+  const user = await requireModule("vehicleBilling");
   const { id } = await params;
   const sp = await readSP(searchParams);
   const store = getStore();

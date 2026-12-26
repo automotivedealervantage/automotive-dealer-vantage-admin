@@ -11,7 +11,7 @@ import { reportsFor, smartData } from "@/server/smart/reports";
 export const metadata: Metadata = { title: "MIS Reports" };
 
 export default async function SmartReportsPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
-  const user = await requireModule("smartManagement");
+  const user = await requireModule("smartReports");
   const sp = await readSP(searchParams);
   const d = smartData(user, sp);
   const reports = reportsFor(user);

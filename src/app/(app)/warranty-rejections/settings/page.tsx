@@ -14,7 +14,7 @@ import { DealerPicker } from "../../vehicle-billing/masters/DealerPicker";
 export const metadata: Metadata = { title: "Warranty rejection settings" };
 
 export default async function RejectionSettingsPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
-  const user = await requireModule("warranty");
+  const user = await requireModule("warrantyRejections");
   const sp = await readSP(searchParams);
   const dealerId = billingDealerId(user, sp.dealer);
   const header = <PageHeader title="Warranty rejection settings" description="Contact and policy of the dealer. Changes apply to new letters only; issued letters keep the values they were made with." back={{ href: "/warranty-rejections", label: "Warranty Rejection" }} />;

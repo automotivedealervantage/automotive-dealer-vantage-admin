@@ -15,7 +15,7 @@ import { nameMaps } from "@/server/scope";
 export const metadata: Metadata = { title: "Advance & Incentive" };
 
 export default async function SalaryEntriesPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
-  const user = await requireModule("payroll");
+  const user = await requireModule("payrollEntries");
   const sp = await readSP(searchParams);
   const month = monthParam(sp);
   // Super Admin first picks a dealer: the employee list would hold every dealer's employees

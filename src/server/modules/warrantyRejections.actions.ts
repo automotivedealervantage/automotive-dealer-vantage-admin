@@ -17,7 +17,7 @@ import { configSections, idList, noticeDraft, rejectionConfig, rejectionConfigId
 /** Contact and policy of the dealer. Notices already issued keep the values they were made with. */
 export async function saveRejectionConfigAction(dealerId: string, _prev: ActionState, formData: FormData): Promise<ActionState> {
   return guarded(async () => {
-    const user = await assertModule("warranty");
+    const user = await assertModule("warrantyRejections");
     if (!canEditMasters(user)) throw new RuleError("Only the dealer login can change these settings.");
     await letterDealerId(user, dealerId);
     const parsed = parseForm(configSections, formData);
@@ -40,7 +40,7 @@ export async function saveRejectionConfigAction(dealerId: string, _prev: ActionS
 
 /** Selected vehicles of the list: open the review page. */
 export async function reviewSelectedAction(ids: string[]): Promise<ActionState> {
-  await assertModule("warranty");
+  await assertModule("warrantyRejections");
   const list = Array.isArray(ids) ? ids : [];
   if (list.length > REJECTION_BATCH) return { error: `Select up to ${REJECTION_BATCH} vehicles at a time (${list.length} selected).` };
   redirect(`/warranty-rejections/issue?ids=${idList(list.join(",")).join(",")}`);
@@ -52,7 +52,7 @@ export async function reviewSelectedAction(ids: string[]): Promise<ActionState> 
  */
 export async function issueNoticeAction(vehicleId: string, reviewed: string, confirmed: boolean, reissueReason: string): Promise<ActionState> {
   return guarded(async () => {
-    const user = await assertModule("warranty");
+    const user = await assertModule("warrantyRejections");
     if (confirmed !== true) throw new RuleError("Confirm that you have checked the vehicle, its service history and the policy.");
     const d = await noticeDraft(user, vehicleId);
     if (d.problems.length) throw new RuleError(d.problems.join(" "));
@@ -82,7 +82,7 @@ export async function issueNoticeAction(vehicleId: string, reviewed: string, con
 /** Cancels an issued notice; it stays in the history and prints with a CANCELLED mark. */
 export async function cancelNoticeAction(id: string, _prev: ActionState, formData: FormData): Promise<ActionState> {
   return guarded(async () => {
-    const user = await assertModule("warranty");
+    const user = await assertModule("warrantyRejections");
     const l = await getOwned(user, "rejectionLetters", id);
     const reason = String(formData.get("reason") ?? "").trim().slice(0, 300);
     if (!reason) return fail({ reason: "Give the reason." });

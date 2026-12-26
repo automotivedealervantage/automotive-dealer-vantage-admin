@@ -1,6 +1,6 @@
 import "server-only";
 import type { FieldDef, FormSection } from "@/lib/forms";
-import type { SessionUser } from "@/lib/permissions";
+import { canAccess, type SessionUser } from "@/lib/permissions";
 import { insuranceStatus, INSURANCE_STATUSES, serviceDueDates, serviceType } from "@/lib/rules";
 import type { Column, Row, Stat } from "@/lib/table";
 import type { Branch, Vehicle } from "@/lib/types";
@@ -261,8 +261,8 @@ export async function listVehicles(user: SessionUser, sp: SP, view: VehicleView,
     stats = [
       { label: "Total vehicles", value: String(all.length), tone: "blue" },
       { label: "In stock", value: String(all.filter((v) => v.status === "STOCK").length), tone: "orange", href: "/vehicles?status=STOCK" },
-      { label: "Retail sold", value: String(all.filter((v) => v.status === "SOLD").length), tone: "green", href: "/vehicles/sold" },
-      { label: "Other dealer sold", value: String(all.filter((v) => v.status === "OTHER DEALER SOLD").length), tone: "purple", href: "/vehicles/other-dealer-sales" },
+      { label: "Retail sold", value: String(all.filter((v) => v.status === "SOLD").length), tone: "green", href: canAccess(user, "soldVehicles") ? "/vehicles/sold" : "/vehicles?status=SOLD" },
+      { label: "Other dealer sold", value: String(all.filter((v) => v.status === "OTHER DEALER SOLD").length), tone: "purple", href: canAccess(user, "otherDealerSale") ? "/vehicles/other-dealer-sales" : undefined },
     ];
   } else if (view === "stock") {
     const stock = all.filter((v) => v.status === "STOCK");
@@ -276,12 +276,13 @@ export async function listVehicles(user: SessionUser, sp: SP, view: VehicleView,
   } else if (view === "insurance" || view === "sold") {
     const sold = all.filter((v) => v.status === "SOLD");
     const by = (s: string) => sold.filter((v) => insuranceStatus(v, today) === s).length;
+    const insuranceList = (s: string) => (canAccess(user, "vehicleInsurance") ? `/vehicles/insurance?insurance=${s}` : undefined);
     stats = [
       { label: "Sold vehicles", value: String(sold.length), tone: "blue" },
-      { label: "Valid insurance", value: String(by("Valid")), tone: "green", href: "/vehicles/insurance?insurance=Valid" },
-      { label: "Expiring in 30 days", value: String(by("Expiring Soon")), tone: "orange", href: "/vehicles/insurance?insurance=Expiring+Soon" },
-      { label: "Expired", value: String(by("Expired")), tone: "red", href: "/vehicles/insurance?insurance=Expired" },
-      { label: "Details pending", value: String(by("Details Pending")), tone: "gray", href: "/vehicles/insurance?insurance=Details+Pending" },
+      { label: "Valid insurance", value: String(by("Valid")), tone: "green", href: insuranceList("Valid") },
+      { label: "Expiring in 30 days", value: String(by("Expiring Soon")), tone: "orange", href: insuranceList("Expiring+Soon") },
+      { label: "Expired", value: String(by("Expired")), tone: "red", href: insuranceList("Expired") },
+      { label: "Details pending", value: String(by("Details Pending")), tone: "gray", href: insuranceList("Details+Pending") },
     ];
   } else {
     stats = [{ label: "Other dealer sales", value: String(list.length), tone: "purple" }];

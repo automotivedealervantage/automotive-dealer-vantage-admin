@@ -10,7 +10,7 @@ export const metadata: Metadata = { title: "Generate warranty rejection letters"
 
 /** Review before issue: one vehicle or a batch. Nothing is saved until the user confirms. */
 export default async function IssuePage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
-  const user = await requireModule("warranty");
+  const user = await requireModule("warrantyRejections");
   const ids = idList((await searchParams).ids);
   const drafts = (
     await Promise.all(

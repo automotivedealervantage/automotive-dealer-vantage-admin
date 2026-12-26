@@ -44,7 +44,7 @@ const PAN_RE = /^[A-Z]{5}\d{4}[A-Z]$/;
 
 export async function saveBillingProfileAction(dealerId: string, _prev: ActionState, formData: FormData): Promise<ActionState> {
   return guarded(async () => {
-    const user = await assertModule("vehicles");
+    const user = await assertModule("vehicleBilling");
     assertMastersEditable(user, dealerId);
     if (!(await getStore().get("dealers", dealerId))) throw new RuleError("Dealer not found.");
     const parsed = parseForm(profileSections, formData);
@@ -71,7 +71,7 @@ function modelData(v: FormValues, common: Form21Specs) {
 /** Creates or changes a model, financier or insurance company of a dealer. Price changes are kept in the model's history. */
 export async function saveBillingMasterAction(dealerId: string, kind: BillingMaster["kind"], id: string, _prev: ActionState, formData: FormData): Promise<ActionState> {
   const result = await guarded(async () => {
-    const user = await assertModule("vehicles");
+    const user = await assertModule("vehicleBilling");
     assertMastersEditable(user, dealerId);
     const parsed = parseForm(kind === "Model" ? modelSections : nameMasterSections(kind), formData);
     if ("state" in parsed) return parsed.state;
@@ -108,7 +108,7 @@ export async function saveBillingMasterAction(dealerId: string, kind: BillingMas
 /** Super Admin: Form 21 details of a model for all dealers. `oldName` is empty for a new model. Form 21s already made keep their values. */
 export async function saveForm21ModelAction(oldName: string, _prev: ActionState, formData: FormData): Promise<ActionState> {
   const result = await guarded(async () => {
-    const user = await assertModule("vehicles");
+    const user = await assertModule("vehicleBilling");
     if (user.role !== "SUPER_ADMIN") throw new RuleError("Only the Super Admin can change the common Form 21 list.");
     const parsed = parseForm(form21ModelSections, formData);
     if ("state" in parsed) return parsed.state;
@@ -147,7 +147,7 @@ const activeName = (masters: BillingMaster[], kind: BillingMaster["kind"], name:
 export async function saveStep1Action(vehicleId: string, saleId: string, _prev: ActionState, formData: FormData): Promise<ActionState> {
   let savedId = saleId;
   const result = await guarded(async () => {
-    const user = await assertModule("vehicles");
+    const user = await assertModule("vehicleBilling");
     const vehicle = await getOwned(user, "vehicles", vehicleId);
     if (!saleId) {
       const current = await activeSaleOf(vehicle.id);
@@ -237,7 +237,7 @@ export async function saveStep1Action(vehicleId: string, saleId: string, _prev: 
 }
 
 async function openSale(saleId: string) {
-  const user = await assertModule("vehicles");
+  const user = await assertModule("vehicleBilling");
   const sale = await getOwned(user, "vehicleSales", saleId);
   if (sale.status === "Cancelled") throw new RuleError("This billing is cancelled.");
   if (sale.status === "Invoiced") throw new RuleError("This vehicle is already invoiced.");
@@ -365,7 +365,7 @@ export async function saveStep3Action(saleId: string, _prev: ActionState, formDa
  */
 export async function modifyInvoicedSaleAction(saleId: string, _prev: ActionState, formData: FormData): Promise<ActionState> {
   const result = await guarded(async () => {
-    const user = await assertModule("vehicles");
+    const user = await assertModule("vehicleBilling");
     const sale = await getOwned(user, "vehicleSales", saleId);
     if (sale.status !== "Invoiced") throw new RuleError("Only an invoiced bill is modified here.");
     const vehicle = await getOwned(user, "vehicles", sale.vehicleId);
@@ -479,7 +479,7 @@ export async function modifyInvoicedSaleAction(saleId: string, _prev: ActionStat
 /** Form 21 from the RTO step: details are saved with the sale (history kept) and printed. */
 export async function saveForm21Action(saleId: string, _prev: ActionState, formData: FormData): Promise<ActionState> {
   const result = await guarded(async () => {
-    const user = await assertModule("vehicles");
+    const user = await assertModule("vehicleBilling");
     const sale = await getOwned(user, "vehicleSales", saleId);
     if (sale.status === "Cancelled") throw new RuleError("This billing is cancelled.");
     const model = modelFor(await billingMasters(sale.dealerId, "Model"), sale.modelDescription);

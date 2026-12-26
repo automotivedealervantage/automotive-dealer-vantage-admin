@@ -15,7 +15,7 @@ export const metadata: Metadata = { title: "Modify bill" };
 
 /** Changes a bill after its Tax Invoice (a bill in progress is changed in its own steps). */
 export default async function ModifyBillPage({ params }: { params: Promise<{ id: string }> }) {
-  const user = await requireModule("vehicles");
+  const user = await requireModule("vehicleBilling");
   const { id } = await params;
   const s = ensureVisible(user, await getStore().get("vehicleSales", id));
   const back = `/vehicle-billing/${s.id}`;

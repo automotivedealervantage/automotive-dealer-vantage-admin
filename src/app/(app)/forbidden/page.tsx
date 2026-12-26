@@ -12,7 +12,7 @@ export default async function ForbiddenPage() {
       <div className="empty">
         <strong>You do not have access to that page</strong>
         <p>
-          Your login ({roleLabel(user)}) cannot open this module. If you need it, log in with the right department or ask Super Admin.
+          Your login ({roleLabel(user)}) cannot open this module. If you need it, log in with the right department, or ask Super Admin to switch it on for your dealership.
         </p>
         <ButtonLink href="/dashboard" variant="primary">
           Go to dashboard

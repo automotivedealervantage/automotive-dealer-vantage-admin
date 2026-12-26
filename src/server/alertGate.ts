@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import type { AlertGate } from "@/lib/action-state";
 import { todayIST } from "@/lib/dates";
 import { normalizeFrame, normalizeRegNo } from "@/lib/format";
-import { roleLabel, type SessionUser } from "@/lib/permissions";
+import { featureOn, roleLabel, type SessionUser } from "@/lib/permissions";
 import type { VehicleAlert } from "@/lib/types";
 import { dueState, GATE_FIELDS, MAX_REASON } from "@/lib/vehicleAlerts";
 import { RuleError } from "@/server/common";
@@ -61,7 +61,7 @@ async function activeAlerts(dealerId: string, refs: VehicleRef[]): Promise<Vehic
 }
 
 export async function alertGate(user: SessionUser, formData: FormData, t: { dealerId: string; refs: VehicleRef[]; module: string; action: "New Entry" | "Edit" }): Promise<Gate> {
-  const alerts = await activeAlerts(t.dealerId, t.refs);
+  const alerts = featureOn(user.off, "vehicleAlerts") ? await activeAlerts(t.dealerId, t.refs) : [];
   if (!alerts.length) return { commit: (save) => save() };
 
   const reg = await currentRegNos(alerts);

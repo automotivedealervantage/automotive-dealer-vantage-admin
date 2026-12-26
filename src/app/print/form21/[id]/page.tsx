@@ -12,7 +12,7 @@ const dmy = (ymd?: string) => (ymd ? ymd.split("-").reverse().join("-") : "");
 
 /** Form 21 Sale Certificate in the order of the dealer's Word sample, from the saved Form 21 of a billing. */
 export default async function Form21Print({ params }: { params: Promise<{ id: string }> }) {
-  const user = await requireModule("vehicles");
+  const user = await requireModule("vehicleBilling");
   const { id } = await params;
   const s = ensureVisible(user, await getStore().get("vehicleSales", id));
   const f = s.form21;

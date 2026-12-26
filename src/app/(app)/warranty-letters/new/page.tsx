@@ -14,7 +14,7 @@ export const metadata: Metadata = { title: "New warranty letter" };
 
 /** Type → recipient → frame number → check details → preview → generate. */
 export default async function NewWarrantyLetterPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
-  const user = await requireModule("warranty");
+  const user = await requireModule("warrantyLetters");
   const sp = await readSP(searchParams);
   const dealerId = billingDealerId(user, sp.dealer);
   const header = <PageHeader title="New warranty letter" description="Tyre or Aux Battery warranty request to a vendor. Only the subject differs." back={{ href: "/warranty-letters", label: "Warranty Letters" }} />;

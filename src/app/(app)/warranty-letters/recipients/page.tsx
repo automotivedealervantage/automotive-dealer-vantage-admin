@@ -22,7 +22,7 @@ const columns: Column[] = [
 
 /** The dealer's short list of vendors / recipients of warranty letters (add or change; no approval). */
 export default async function RecipientsPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
-  const user = await requireModule("warranty");
+  const user = await requireModule("warrantyLetters");
   const sp = await readSP(searchParams);
   const dealerId = billingDealerId(user, sp.dealer);
   const header = <PageHeader title="Warranty letter recipients" description="Vendors the letters are addressed to. Changes apply to new letters only; old letters keep the details they were made with." back={{ href: "/warranty-letters", label: "Warranty Letters" }} />;

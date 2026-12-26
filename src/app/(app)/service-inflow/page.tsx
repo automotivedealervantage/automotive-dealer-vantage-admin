@@ -8,6 +8,7 @@ import { ButtonLink, Card, Empty, Notice, PageHeader, Tabs } from "@/components/
 import type { ReactNode } from "react";
 import { formatDate, formatTimestamp } from "@/lib/dates";
 import { INFLOW_TYPES, METRIC_LABELS, type InflowMetric, type InflowType } from "@/lib/serviceInflow";
+import { canAccess } from "@/lib/permissions";
 import { requireModule } from "@/server/auth/dal";
 import { formScope, readSP } from "@/server/common";
 import { buildInflowReport, inflowDetailColumns } from "@/server/modules/serviceInflow";
@@ -35,7 +36,7 @@ function Fold({ title, description, actions, open, id, children }: { title: stri
 }
 
 export default async function ServiceInflowPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
-  const user = await requireModule("jobCards");
+  const user = await requireModule("serviceInflow");
   const sp = await readSP(searchParams);
   const [report, scope] = await Promise.all([buildInflowReport(user, sp), formScope(user)]);
   const f = report.filters;
@@ -54,9 +55,11 @@ export default async function ServiceInflowPage({ searchParams }: { searchParams
         description="Workshop inflow control from Job Cards / Inflow: vehicles reported, delivered (Closed) and still pending, by date and service type. Free Service, Paid Service and Running Repair only. Updates by itself every 5 minutes; reload for the latest."
         actions={
           <>
-            <ButtonLink href="/workshop-report" icon="chart">
-              Workshop report
-            </ButtonLink>
+            {canAccess(user, "workshopReport") && (
+              <ButtonLink href="/workshop-report" icon="chart">
+                Workshop report
+              </ButtonLink>
+            )}
             {!report.problem && (
               <ButtonLink href={`/print/service-inflow${exportQs}`} icon="printer">
                 Export to PDF

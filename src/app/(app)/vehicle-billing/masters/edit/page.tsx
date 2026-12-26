@@ -16,7 +16,7 @@ export const metadata: Metadata = { title: "Billing master" };
 const TITLES: Record<BillingMasterKind, string> = { Model: "model", Financier: "financier", Insurance: "insurance company" };
 
 export default async function BillingMasterEditPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
-  const user = await requireModule("vehicles");
+  const user = await requireModule("vehicleBilling");
   const sp = await readSP(searchParams);
   const bodyTypes = BODY_TYPES.map((b) => ({ value: b, label: b }));
   if (sp.kind === "Form21") {
