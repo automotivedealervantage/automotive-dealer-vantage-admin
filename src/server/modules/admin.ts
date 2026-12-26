@@ -1,7 +1,8 @@
 import "server-only";
 import type { FormSection } from "@/lib/forms";
-import { ALL_FEATURES, featureOn, type SessionUser } from "@/lib/permissions";
+import { ALL_FEATURES, branchOff, featureOn, type SessionUser } from "@/lib/permissions";
 import type { Column, Row } from "@/lib/table";
+import type { Branch, Dealer } from "@/lib/types";
 import { latestAudit } from "@/server/audit";
 import { loadScoped, matches, type SP } from "@/server/common";
 import { nameMaps } from "@/server/scope";
@@ -239,24 +240,59 @@ export function salesModelSections(branches: { id: string; name: string; code: s
   ];
 }
 
-export const accessColumns: Column[] = [
-  { key: "name", label: "Dealer name", link: true },
-  { key: "code", label: "Dealer ID", type: "mono" },
+const accessTail: Column[] = [
   { key: "on", label: "Switched on" },
   { key: "off", label: "Switched off", wrap: true },
   { key: "status", label: "Status", type: "badge" },
 ];
 
+export const accessColumns: Column[] = [
+  { key: "name", label: "Dealer name", link: true },
+  { key: "code", label: "Dealer ID", type: "mono" },
+  { key: "branches", label: "Branches" },
+  ...accessTail,
+];
+
+export const branchAccessColumns: Column[] = [
+  { key: "name", label: "Branch name", link: true },
+  { key: "code", label: "Branch ID", type: "mono" },
+  ...accessTail.map((c) => (c.key === "off" ? { ...c, label: "Switched off for this branch only" } : c)),
+];
+
+const onLabel = (off?: string[]) => `${ALL_FEATURES.filter(({ feature }) => featureOn(off, feature.key)).length} of ${ALL_FEATURES.length}`;
+const offLabel = (off?: string[]) =>
+  ALL_FEATURES.filter(({ feature }) => off?.includes(feature.key))
+    .map(({ feature }) => feature.label)
+    .join(", ") || "None";
+
 export async function listAccess(): Promise<Row[]> {
-  return (await getStore().list("dealers"))
+  const [dealers, branches] = await Promise.all([getStore().list("dealers"), getStore().list("branches")]);
+  return dealers
     .sort((a, b) => a.name.localeCompare(b.name))
-    .map((d) => ({
-      id: d.id,
-      href: `/admin/access/${d.id}`,
-      name: d.name,
-      code: d.code,
-      on: `${ALL_FEATURES.filter(({ feature }) => featureOn(d.modulesOff, feature.key)).length} of ${ALL_FEATURES.length}`,
-      off: ALL_FEATURES.filter(({ feature }) => d.modulesOff?.includes(feature.key)).map(({ feature }) => feature.label).join(", ") || "None",
-      status: d.active ? "Active" : "Inactive",
-    }));
+    .map((d) => {
+      const own = branches.filter((b) => b.dealerId === d.id);
+      const limited = own.filter((b) => b.modulesOff?.length).length;
+      return {
+        id: d.id,
+        href: `/admin/access/${d.id}`,
+        name: d.name,
+        code: d.code,
+        branches: limited ? `${own.length} (${limited} with own limits)` : String(own.length),
+        on: onLabel(d.modulesOff),
+        off: offLabel(d.modulesOff),
+        status: d.active ? "Active" : "Inactive",
+      };
+    });
+}
+
+export function branchAccessRows(dealer: Dealer, branches: Branch[]): Row[] {
+  return branches.map((b) => ({
+    id: b.id,
+    href: `/admin/access/${dealer.id}/${b.id}`,
+    name: b.name,
+    code: b.code,
+    on: onLabel(branchOff(dealer, b)),
+    off: offLabel(b.modulesOff),
+    status: b.active ? "Active" : "Inactive",
+  }));
 }

@@ -3881,7 +3881,12 @@ table.table {
   font-weight: 500;
 }
 .access-row small {
+  display: block;
   color: var(--ink-mute);
+}
+.access-row .access-note {
+  color: var(--ink);
+  font-weight: 500;
 }
 .switch {
   position: relative;
@@ -3935,4 +3940,12 @@ table.table {
   border-radius: var(--radius-lg);
   background: var(--surface);
   box-shadow: var(--shadow-sm);
+}
+.access-title {
+  margin: 28px 0 4px;
+  font-size: 1.1rem;
+}
+.access-lead {
+  margin: 0 0 16px;
+  color: var(--ink-mute);
 }

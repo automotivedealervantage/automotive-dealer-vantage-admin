@@ -74,6 +74,8 @@ export interface Branch extends BaseRecord {
   inactiveReason?: string;
   /** false = no workshop here: its Service login cannot sign in (default: enabled) */
   serviceEnabled?: boolean;
+  /** switched off for this branch only, on top of its dealer's `modulesOff` */
+  modulesOff?: string[];
   /** weekly off, GPS / QR verification and branch permissions for employee attendance */
   attendance?: BranchAttendanceSettings;
   /**

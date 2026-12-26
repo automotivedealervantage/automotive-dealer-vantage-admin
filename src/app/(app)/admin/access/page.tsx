@@ -10,7 +10,7 @@ export default async function ModuleAccessPage() {
   await requireModule("adminSetup");
   return (
     <>
-      <PageHeader title="Module Access" description="Which modules and features each dealer can use. Open a dealer to switch them on or off. A new dealer starts with everything on." />
+      <PageHeader title="Module Access" description="Which modules and features each dealer and branch can use. Open a dealer to switch them on or off for the whole dealer, or for one of its branches. Everything starts switched on." />
       <Card flush>
         <DataTable columns={accessColumns} rows={await listAccess()} emptyText="Add the first dealer to start." />
       </Card>

@@ -156,7 +156,7 @@ export const FEATURES: { title: string; items: Feature[] }[] = [
     items: [
       { key: "alerts", label: "Follow-up & Alerts" },
       { key: "vehicleAlerts", label: "Customer Vehicle Alerts", hint: "Also the alert pop-up when a job card or claim is saved" },
-      { key: "complaints", label: "Customer Complaints", hint: "Off: customers cannot choose this dealer on the website complaint form" },
+      { key: "complaints", label: "Customer Complaints", hint: "Off: customers cannot choose it on the website complaint form" },
     ],
   },
   {
@@ -270,6 +270,11 @@ export function featureOn(off: string[] | undefined, key: ModuleKey): boolean {
   return !off?.length || ![key, ...(ABOVE.get(key) ?? [])].some((k) => off.includes(k));
 }
 
+/** What is off for one branch: what is off for its dealer, plus its own. A branch can only have less than its dealer. */
+export function branchOff(dealer: { modulesOff?: string[] }, branch: { modulesOff?: string[] }): string[] {
+  return [...(dealer.modulesOff ?? []), ...(branch.modulesOff ?? [])];
+}
+
 const SALES_MODULES: ModuleKey[] = [
   "dashboard",
   "vehicles",
@@ -314,7 +319,7 @@ const MANAGER_MODULES: ModuleKey[] = ["dashboard", "employees", "attendance", "a
 export function canAccess(user: SessionUser | null, key: ModuleKey): boolean {
   if (!user || !roleAllowedHere(user.role)) return false;
   if (user.role === "SUPER_ADMIN") return true;
-  // switched off for this dealer by Super Admin
+  // switched off for this dealer or branch by Super Admin
   if (!featureOn(user.off, key)) return false;
   return loginAllows(user, (MODULE_OF as Partial<Record<ModuleKey, ModuleKey>>)[key] ?? key);
 }

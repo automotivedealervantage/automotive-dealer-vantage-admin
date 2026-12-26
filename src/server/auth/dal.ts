@@ -2,7 +2,7 @@ import "server-only";
 import { cache } from "react";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
-import { canAccess, type ModuleKey, type SessionUser } from "@/lib/permissions";
+import { branchOff, canAccess, type ModuleKey, type SessionUser } from "@/lib/permissions";
 import { normalizeCode } from "@/lib/format";
 import { getStore } from "@/server/store";
 import { credentialHash, passwordMark } from "./accounts";
@@ -43,6 +43,7 @@ export const getSessionUser = cache(async (): Promise<SessionUser | null> => {
     if (session.role === "BRANCH") {
       const branch = session.branchId ? await store.get("branches", session.branchId) : null;
       if (!branch?.active || branch.dealerId !== dealer.id) return null;
+      off = branchOff(dealer, branch);
       if (session.department === "EMPLOYEE_MANAGER") {
         // EMPLOYEE MANAGER: the employee must still be active, still hold manager access to this
         // branch, and still have the same password (a reset or "sign out everywhere" ends the session)

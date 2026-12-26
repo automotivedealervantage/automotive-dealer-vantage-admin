@@ -3,7 +3,7 @@ import Link from "@/components/AppLink";
 import { notFound } from "next/navigation";
 import { EntityForm } from "@/components/EntityForm";
 import { SectionTabs } from "@/components/SectionTabs";
-import { Card, Details, PageHeader, SavedNotice } from "@/components/ui";
+import { ButtonLink, Card, Details, PageHeader, SavedNotice } from "@/components/ui";
 import { attendanceSettingsOf } from "@/lib/attendance";
 import { valuesFrom } from "@/lib/forms";
 import { requireModule } from "@/server/auth/dal";
@@ -26,7 +26,7 @@ export default async function BranchPage({ params, searchParams }: { params: Pro
   const defaults = { ...valuesFrom(sections, branch), active: branch.active ? "Active" : "Inactive" };
   return (
     <>
-      <PageHeader title={branch.name} description={`Branch ID ${branch.code}`} back={{ href: "/admin/branches", label: "Branches" }} />
+      <PageHeader title={branch.name} description={`Branch ID ${branch.code}`} back={{ href: "/admin/branches", label: "Branches" }} actions={<ButtonLink href={`/admin/access/${branch.dealerId}/${branch.id}`} icon="lock">Module access</ButtonLink>} />
       <SavedNotice sp={sp} text="Branch created." />
       <SectionTabs
         tabs={[

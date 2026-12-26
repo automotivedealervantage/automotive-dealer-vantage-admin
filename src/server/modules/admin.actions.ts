@@ -394,22 +394,22 @@ export async function saveSalesModelAction(dealerId: string, _prev: ActionState,
   });
 }
 
-/** Module Access: the switches of one dealer. Only what is off is kept, and only keys of FEATURES. */
-export async function saveModuleAccessAction(dealerId: string, _prev: ActionState, formData: FormData): Promise<ActionState> {
+/** Module Access: the switches of one dealer, or of one of its branches. Only what is off is kept, and only keys of FEATURES. */
+export async function saveModuleAccessAction(dealerId: string, branchId: string | null, _prev: ActionState, formData: FormData): Promise<ActionState> {
   return guarded(async () => {
     const user = await assertSuperAdmin();
     const asked = formData.getAll("off");
     const features = ALL_FEATURES.map((x) => x.feature);
     const off = features.filter((f) => asked.includes(f.key));
     const changes = await getStore().transaction(async (tx) => {
-      const dealer = await tx.get("dealers", dealerId);
-      if (!dealer) throw new RuleError("Dealer not found.");
-      const changed = features.filter((f) => !!dealer.modulesOff?.includes(f.key) !== off.includes(f));
+      const target = branchId ? await tx.get("branches", branchId) : await tx.get("dealers", dealerId);
+      if (!target || ("dealerId" in target && target.dealerId !== dealerId)) throw new RuleError(branchId ? "Branch not found." : "Dealer not found.");
+      const changed = features.filter((f) => !!target.modulesOff?.includes(f.key) !== off.includes(f));
       if (!changed.length) return 0;
-      await tx.update("dealers", dealerId, { modulesOff: off.map((f) => f.key) });
-      await audit(user, "update", "module access", dealerId, `${dealer.code}: ${changed.map((f) => `${f.label} ${off.includes(f) ? "OFF" : "ON"}`).join(", ")}`, { dealerId, branchId: "" }, tx);
+      await tx.update(branchId ? "branches" : "dealers", target.id, { modulesOff: off.map((f) => f.key) });
+      await audit(user, "update", "module access", target.id, `${target.code}: ${changed.map((f) => `${f.label} ${off.includes(f) ? "OFF" : "ON"}`).join(", ")}`, { dealerId, branchId: branchId ?? "" }, tx);
       return changed.length;
     });
-    return { ok: true, message: changes ? "Saved. It applies from the next page this dealer's users open." : "No changes." };
+    return { ok: true, message: changes ? `Saved. It applies from the next page this ${branchId ? "branch" : "dealer"}'s users open.` : "No changes." };
   });
 }
