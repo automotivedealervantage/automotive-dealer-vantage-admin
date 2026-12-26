@@ -2,9 +2,9 @@
 
 import Image from "next/image";
 import Link from "@/components/AppLink";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
-import type { NavGroup } from "@/lib/permissions";
+import { navKey, type NavGroup } from "@/lib/permissions";
 import { Icon } from "./Icon";
 import { QuickMenu } from "./QuickMenu";
 
@@ -66,6 +66,20 @@ export function AppShell({ nav, user, logout, children }: { nav: NavGroup[]; use
   useEffect(() => () => void (peekTimer.current && clearTimeout(peekTimer.current)), []);
   // compact = icon-only content (collapsed and not slid out)
   const compact = collapsed && !peek;
+  // Super Admin can switch modules on or off while a page is open. Next.js keeps the menu between pages,
+  // so on every page change, and on coming back to this tab, ask whether it is still right.
+  const router = useRouter();
+  const shown = navKey(nav);
+  useEffect(() => {
+    if (user.isSuper) return;
+    const check = async () => {
+      const res = await fetch("/api/menu", { cache: "no-store" }).catch(() => null);
+      if (res?.ok && (await res.text()) !== shown) router.refresh();
+    };
+    void check();
+    window.addEventListener("focus", check);
+    return () => window.removeEventListener("focus", check);
+  }, [pathname, shown, user.isSuper, router]);
   const closeMenu = useCallback(() => setMenu(false), []);
   const closeNav = () => {
     setOpen(false);

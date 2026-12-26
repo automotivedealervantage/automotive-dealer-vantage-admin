@@ -275,6 +275,12 @@ export function branchOff(dealer: { modulesOff?: string[] }, branch: { modulesOf
   return [...(dealer.modulesOff ?? []), ...(branch.modulesOff ?? [])];
 }
 
+/** What is off for the dealer's own login: what is off for the whole dealer, plus what every active branch has off. */
+export function dealerLoginOff(dealer: { modulesOff?: string[] }, activeBranches: { modulesOff?: string[] }[]): string[] {
+  const everywhere = activeBranches.length ? ALL_FEATURES.map((x) => x.feature.key).filter((k) => activeBranches.every((b) => !featureOn(b.modulesOff, k))) : [];
+  return [...(dealer.modulesOff ?? []), ...everywhere];
+}
+
 const SALES_MODULES: ModuleKey[] = [
   "dashboard",
   "vehicles",
@@ -596,6 +602,9 @@ const MANAGER_NAV: NavGroup[] = [
     ],
   },
 ];
+
+/** The menu entries as one text, to see whether an open page still shows the right menu. */
+export const navKey = (nav: NavGroup[]) => nav.flatMap((g) => g.items.map((i) => i.href)).join(",");
 
 export function navFor(user: SessionUser): NavGroup[] {
   return (user.department === "EMPLOYEE_MANAGER" ? MANAGER_NAV : NAV).map((g) => ({ ...g, items: g.items.filter((i) => canAccess(user, i.module) && !(i.notBranch && user.role === "BRANCH")) })).filter((g) => g.items.length > 0);

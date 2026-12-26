@@ -18,7 +18,7 @@ export default async function BranchAccessPage({ params }: { params: Promise<{ i
     <>
       <PageHeader
         title={branch.name}
-        description={`A branch of ${dealer.name}. Applies to this branch's logins, its Employee Managers and its employees' app. The dealer's own login is not changed here: it still sees this branch's records.`}
+        description={`A branch of ${dealer.name}. Applies to this branch's logins, its Employee Managers and its employees' app. The dealer's own login loses a module only when it is off at every active branch.`}
         back={{ href: `/admin/access/${dealer.id}`, label: dealer.name }}
         actions={
           <ButtonLink href={`/admin/branches/${branch.id}`} icon="building">

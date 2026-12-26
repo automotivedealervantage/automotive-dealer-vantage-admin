@@ -2,7 +2,7 @@ import "server-only";
 import { cache } from "react";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
-import { branchOff, canAccess, type ModuleKey, type SessionUser } from "@/lib/permissions";
+import { branchOff, canAccess, dealerLoginOff, type ModuleKey, type SessionUser } from "@/lib/permissions";
 import { normalizeCode } from "@/lib/format";
 import { getStore } from "@/server/store";
 import { credentialHash, passwordMark } from "./accounts";
@@ -39,7 +39,12 @@ export const getSessionUser = cache(async (): Promise<SessionUser | null> => {
   } else {
     const dealer = session.dealerId ? await store.get("dealers", session.dealerId) : null;
     if (!dealer?.active) return null;
-    off = dealer.modulesOff;
+    if (session.role === "DEALER") {
+      // ids from the short list cache, switches read fresh: a change by Super Admin applies at once
+      const ids = (await store.list("branches", { dealerId: dealer.id })).map((b) => b.id);
+      const branches = await Promise.all(ids.map((id) => store.get("branches", id)));
+      off = dealerLoginOff(dealer, branches.filter((b) => !!b?.active).map((b) => b!));
+    }
     if (session.role === "BRANCH") {
       const branch = session.branchId ? await store.get("branches", session.branchId) : null;
       if (!branch?.active || branch.dealerId !== dealer.id) return null;
